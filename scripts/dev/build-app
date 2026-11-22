@@ -24,8 +24,7 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 [[ "$engines" == all || "$engines" == goose ]] || { echo "--engines is all or goose" >&2; exit 2; }
-# Each build's URL scheme (agneta://, agneta-dev://): opening it only launches that Agneta, for an app whose user asks
-# to (docs/APP_PROTOCOL.md, Connecting).
+# Each build's URL scheme (agneta://, agneta-dev://) presents existing UI only (docs/APP_PROTOCOL.md, Connecting).
 if $release; then id=com.objectivecoder.agneta name=Agneta app="build/Agneta.app" scheme=agneta; else id=com.objectivecoder.agneta.dev name="Agneta Dev" app="build/Agneta Dev.app" scheme=agneta-dev; fi
 arch=$(uname -m); [[ "$arch" == aarch64 ]] && arch=arm64
 scripts/fetch-engines "$arch" --engine goose >/dev/null

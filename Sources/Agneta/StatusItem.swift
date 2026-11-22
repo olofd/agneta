@@ -49,6 +49,10 @@ final class StatusItemController: NSObject {
     }
 
     func open() {
+        if let panel, panel.isVisible {
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
         let panel = self.panel ?? makePanel()
         self.panel = panel
         position(panel)

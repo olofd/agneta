@@ -18,6 +18,7 @@ struct AgnetaApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
     private var statusItem: StatusItemController?
+    private var presentation = PresentationInbox()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A menu bar app has no windows most of the time, which macOS reads as idle: Automatic Termination ended
@@ -30,14 +31,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             await model.start()
             model.updates.start(model)
-            if model.accounts.isEmpty { WindowPresenter.shared.showWelcome(model) }
+            if let destination = presentation.start() {
+                present(destination)
+            } else if model.accounts.isEmpty {
+                WindowPresenter.shared.showWelcome(model)
+            }
         }
     }
 
-    /// `agneta://` (`agneta-dev://` for a development build): an app opened Agneta because its user asked to. Opening it
-    /// is all a URL does: any page or program can open one, so nothing in it is acted on.
+    /// Presentation only: any page or program can send a URL; none can change a grant or setting through it.
     func application(_ application: NSApplication, open urls: [URL]) {
         model.log.log("opened-by-url", ["scheme": .string(urls.first?.scheme ?? "")])
+        if let destination = presentation.receive(urls) { present(destination) }
+    }
+
+    private func present(_ destination: PresentationRequest) {
+        switch destination {
+        case .panel: statusItem?.open()
+        case .apps: WindowPresenter.shared.showSettings(model, section: .apps)
+        }
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
