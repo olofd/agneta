@@ -535,6 +535,16 @@ extension Router {
                     error = await rateLimited(id, account: session.account, limit: limit, error: error)
                 } else if Self.isAuthRequired(error) {
                     error = signInNeeded(error, account: session.account)
+                } else if Self.isRenewalFailure(error) {
+                    // Claude Code couldn't save a renewed login inside its sandbox (a Mac that slept past the renewal
+                    // window): Agneta renews it outside, so the next prompt has it. Signed out, the renewal says so.
+                    let current = await engines.renewSignIn(account: session.account)
+                    error = RPCError(
+                        code: error.code,
+                        message: current
+                            ? "\(error.message) Agneta renewed the login outside the sandbox: send the prompt again."
+                            : error.message,
+                        data: error.data)
                 }
                 if let summary = await trace?.turnEnded(stopReason: "error", usage: nil, error: error.message) {
                     noteTokens(id, summary)
@@ -614,14 +624,28 @@ extension Router {
     static func isAuthRequired(_ error: RPCError) -> Bool {
         error.code == -32000
             || error.message.range(
-                of: "auth(entication)? required|not (signed|logged) in|please (log|sign) in",
+                // Claude Code's words for a login only signing in again fixes (2.1.330).
+                of: "auth(entication)? required|not (signed|logged) in|please (log|sign) in|run /login|login expired|"
+                    + "token (has been )?revoked|reached its time limit",
                 options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Claude Code's own renewal of a plan's login failed inside its sandbox, where it can't save one
+    /// (ClaudeCodeSignIn.renew), rather than the login running out for good.
+    static func isRenewalFailure(_ error: RPCError) -> Bool {
+        error.message.range(
+            of: "(refresh (oauth token|your login)).*keychain", options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// A plan's login that can't be renewed (ClaudeCodeSignIn.renew outside the sandbox said so): the user must sign in.
+    public func loginExpired(account: String) {
+        onEvent(.needsSignIn(account: account))
+        if needsSignIn.insert(account).inserted { accessChanged() }
     }
 
     /// Says so to Agneta's UI and puts it in the app's error data, so the app can ask the user to open Agneta.
     func signInNeeded(_ error: RPCError, account: String) -> RPCError {
-        onEvent(.needsSignIn(account: account))
-        if needsSignIn.insert(account).inserted { accessChanged() }
+        loginExpired(account: account)
         let data = (error.data?.objectValue != nil ? error.data! : [:]).setting(
             "agneta", to: ["needsSignIn": .string(account)])
         return RPCError(

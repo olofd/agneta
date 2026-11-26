@@ -102,6 +102,19 @@ public actor AgnetaRuntime {
         supervisor.onReachLost { [weak router] lease, reason in
             Task { await router?.reachLost(lease: lease, reason: reason) }
         }
+        // A Claude plan's login, renewed outside the sandbox before and while its engines run (EngineSupervisor
+        // renewLogin): every renewal in the log; one that can't be renewed is the user's to sign in again.
+        supervisor.onLogin { [weak router] account, renewal, ms in
+            switch renewal {
+            case .current:
+                log?.log("plan-login-current", ["account": .string(account), "ms": .double(ms)])
+            case .signedOut(let why):
+                log?.error("plan-login-expired", ["account": .string(account), "ms": .double(ms), "said": .string(why)])
+                Task { await router?.loginExpired(account: account) }
+            case .unknown(let why):
+                log?.error("plan-login-unknown", ["account": .string(account), "ms": .double(ms), "said": .string(why)])
+            }
+        }
         // A grant whose limits can't be read isn't restored rather than left unlimited: its app pairs again. Said in the log.
         let unreadable = Self.attempt(log, "read-limits") { try database.unreadableLimits() } ?? []
         for id in unreadable {

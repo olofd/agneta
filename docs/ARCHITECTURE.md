@@ -163,7 +163,7 @@ Known limits, each bounded:
 | --- | --- | --- |
 | API keys | Agneta's Keychain items (service = the app's bundle identifier) | Nobody; passed to the engine in its environment, which other processes of the user's can read (a known limit) |
 | ChatGPT plan on Codex | Codex's own entry in the login Keychain ("Codex Auth", keyed by the account's `CODEX_HOME`) | Codex |
-| Claude plan | Claude Code's own login Keychain entry, keyed by the account's configuration folder | Claude Code |
+| Claude plan | Claude Code's own login Keychain entry, keyed by the account's configuration folder | Claude Code, run by Agneta outside any sandbox before and while its engines run (an engine can't save a renewed login: [ENGINES.md](ENGINES.md)) |
 | Diagnostics token | Agneta's Keychain items | The user, in Settings |
 
 Each account's folder is used only by that account's engines. Claude Code's transcripts of other tasks are denied to each Claude Code engine ([ENGINES.md](ENGINES.md#claude-code)). What Claude Code and Codex would act on outside any sandbox (Claude Code's settings files, hooks and skills; Codex's `.env`, `AGENTS.md`, hooks, skills, rules and prompts) is read-only to their engines. Before sign-in, status or sign-out runs either outside the sandbox, Agneta makes the account folder a real folder again and clears those files; Codex's are cleared before each start too.

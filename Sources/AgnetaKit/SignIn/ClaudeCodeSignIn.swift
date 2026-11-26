@@ -369,6 +369,83 @@ public struct ClaudeCodeSignIn: Sendable {
         try Self.linkKeychains(into: configDirectory.deletingLastPathComponent())
     }
 
+    /// What renewing a plan's login found (`renew`).
+    public enum Renewal: Sendable, Equatable {
+        /// Claude Code holds a current login: renewed and saved if it was within its renewal window, else as it was.
+        case current
+        /// Claude Code can't renew it: the user must sign in again. Its words.
+        case signedOut(String)
+        /// No conclusion (offline, a timeout, a locked keychain): its words, for the log.
+        case unknown(String)
+    }
+
+    /// Lets Claude Code renew this account's login outside any sandbox, where it can save the result.
+    ///
+    /// Claude Code renews a plan's login itself once it has 5 minutes or less left, and saves the new one in the login
+    /// keychain. Inside an engine's sandbox it can't save: macOS writes the keychain database in the calling process
+    /// (measured: a keychain write with the keychain's folder read-only fails with `SecKeychainItemModifyContent:
+    /// Operation not permitted`), and no engine may write the user's keychains. So a login that ran out failed every
+    /// request ("Failed to refresh OAuth token: can't save to the Keychain") while Agneta still showed the account as
+    /// ready. Here Claude Code runs as it does to sign in, outside any sandbox: `-p /usage` renews a login that needs it
+    /// and saves it, then reads the plan's usage, with no model call (measured on 2.1.330: no turns, no cost, the
+    /// keychain entry rewritten). Engines pick the new login up: Claude Code reads the keychain again around a renewal
+    /// of its own. Agneta still never handles a token.
+    public func renew(timeout: Duration = .seconds(45)) async -> Renewal {
+        guard (try? prepareFolders()) != nil,
+            let child = try? ChildProcess(
+                executable: cli.path(percentEncoded: false),
+                arguments: [
+                    "-p", "/usage", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config",
+                    "--tools", ""
+                ],
+                environment: environment,
+                directory: configDirectory.deletingLastPathComponent().path(percentEncoded: false))
+        else { return .unknown("Claude Code couldn't be started") }
+        try? child.stdin.close()
+        let late = OnceFlag()
+        let watchdog = Task {
+            try await Task.sleep(for: timeout)
+            _ = late.take()
+            await child.stop()
+        }
+        async let out = Self.collect(child.stdout)
+        async let err = Self.collect(child.stderr)
+        let (stdout, stderr) = await (out, err)
+        _ = await child.waitForExit()
+        watchdog.cancel()
+        if !late.take() { return .unknown("Claude Code didn't answer within \(timeout)") }
+        let answer = try? JSONCoding.decode(Data(stdout.utf8))
+        if answer?["is_error"]?.boolValue == false { return .current }
+        let words = [answer?["result"]?.stringValue ?? (answer == nil ? stdout : nil), stderr]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return Self.classify(String(words.prefix(500)))
+    }
+
+    /// Claude Code's words about a failed renewal: a login only signing in again fixes, or anything else.
+    static func classify(_ said: String) -> Renewal {
+        // Saving failed (a locked keychain): signing in again wouldn't help, though the words name `claude auth login`.
+        if said.range(of: "keychain", options: .caseInsensitive) != nil { return .unknown(said) }
+        if said.range(
+            of: "run /login|login expired|token (has been )?revoked|reached its time limit|not (signed|logged) in|"
+                + "sign in again|please (log|sign) in",
+            options: [.regularExpression, .caseInsensitive]) != nil
+        {
+            return .signedOut(said)
+        }
+        return .unknown(said.isEmpty ? "Claude Code said nothing" : said)
+    }
+
+    private static func collect(_ handle: FileHandle) async -> String {
+        var text = ""
+        do {
+            for try await line in LineStream.lines(from: handle) {
+                text += (String(data: line, encoding: .utf8) ?? "") + "\n"
+            }
+        } catch {}
+        return text
+    }
+
     public func isSignedIn() async throws -> Bool {
         try prepareFolders()
         let child = try ChildProcess(

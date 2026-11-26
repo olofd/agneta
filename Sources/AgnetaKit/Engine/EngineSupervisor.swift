@@ -32,6 +32,13 @@ public protocol EngineSource: Sendable {
     ) async throws -> EngineLease
     /// Called when a session ends; a dedicated engine stops, a shared one stays.
     func release(_ lease: EngineLease) async
+    /// An engine said its plan's login ran out: renew it now, outside any sandbox (ClaudeCodeSignIn.renew). Whether
+    /// the login is current now.
+    func renewSignIn(account: String) async -> Bool
+}
+
+extension EngineSource {
+    public func renewSignIn(account: String) async -> Bool { false }
 }
 
 public actor EngineSupervisor: EngineSource {
@@ -101,11 +108,82 @@ public actor EngineSupervisor: EngineSource {
     private var broker: ToolBroker?
     private let grants = GrantTable()
     private let reachLost = ReachLost()
+    private let loginEvents = LoginEvents()
+    /// Claude plan logins kept current outside the sandbox (ClaudeCodeSignIn.renew): when each was last found current,
+    /// the renewal running for it, and the loop that renews it while engines run on it.
+    private var loginCurrentAt: [String: ContinuousClock.Instant] = [:]
+    private var loginRenewals: [String: Task<ClaudeCodeSignIn.Renewal, Never>] = [:]
+    private var loginKeepers: [String: Task<Void, Never>] = [:]
+    /// How often a plan's login is renewed while its engines run: inside Claude Code's 5-minute renewal window, so
+    /// Agneta renews it, outside the sandbox, before an engine has to and can't save the result.
+    static let loginInterval: Duration = .seconds(240)
 
     /// Called with an engine's lease when the broker refused a command because a contained session's socket or port
     /// is no longer served by its app: every session on that engine must stop (the router does).
     public nonisolated func onReachLost(_ handler: @escaping @Sendable (_ lease: String, _ reason: String) -> Void) {
         reachLost.set(handler)
+    }
+
+    /// Called after each renewal of a plan's login (`renewSignIn`): its account, what it found and how long it took.
+    /// A `signedOut` result means the user must sign in again (the router says so to Agneta's UI and the apps).
+    public nonisolated func onLogin(
+        _ handler: @escaping @Sendable (_ account: String, _ renewal: ClaudeCodeSignIn.Renewal, _ ms: Double) -> Void
+    ) {
+        loginEvents.set(handler)
+    }
+
+    /// The account's Claude Code login, when it's a Claude plan run on the user's Claude Code (directly or by Goose).
+    private func planLogin(_ account: String) -> ClaudeCodeSignIn? {
+        guard let plan = accounts[account]?.subscription, plan.route == .claudeCode, let cli = plan.claudeCode else {
+            return nil
+        }
+        return ClaudeCodeSignIn(cli: cli, configDirectory: plan.claudeConfig)
+    }
+
+    /// Renews a Claude plan's login outside any sandbox, unless it was found current within `loginInterval`
+    /// (`force` renews anyway). One renewal per account at a time; nil for other accounts.
+    @discardableResult
+    func renewLogin(_ account: String, force: Bool) async -> ClaudeCodeSignIn.Renewal? {
+        guard let login = planLogin(account) else { return nil }
+        if !force, let at = loginCurrentAt[account], ContinuousClock.now - at < Self.loginInterval { return .current }
+        if let running = loginRenewals[account] { return await running.value }
+        let started = ContinuousClock.now
+        let renewal = Task { await login.renew() }
+        loginRenewals[account] = renewal
+        let result = await renewal.value
+        loginRenewals[account] = nil
+        if case .current = result { loginCurrentAt[account] = .now } else { loginCurrentAt[account] = nil }
+        let elapsed = ContinuousClock.now - started
+        loginEvents.call(
+            account, result,
+            Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15)
+        return result
+    }
+
+    public func renewSignIn(account: String) async -> Bool { await renewLogin(account, force: true) == .current }
+
+    /// Keeps a Claude plan's login current while engines run on it, then ends.
+    private func keepLogin(_ account: String) {
+        guard planLogin(account) != nil, loginKeepers[account] == nil else { return }
+        loginKeepers[account] = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.loginInterval)
+                guard let self, await self.hasEngines(on: account) else { break }
+                await self.renewLogin(account, force: true)
+            }
+            await self?.keeperEnded(account)
+        }
+    }
+
+    private func hasEngines(on account: String) -> Bool {
+        running.values.contains { $0.account == account && !$0.process.hasExited }
+            || starting.keys.contains { $0.hasPrefix(account + "/") }
+    }
+
+    private func keeperEnded(_ account: String) {
+        loginKeepers[account] = nil
+        // An engine that started while the loop was ending gets a loop of its own.
+        if hasEngines(on: account) { keepLogin(account) }
     }
 
     public init(_ configuration: Configuration, accounts: [String: ProviderSetup] = [:]) {
@@ -179,6 +257,12 @@ public actor EngineSupervisor: EngineSource {
         guard let provider = accounts[account] else {
             throw RPCError(code: RPCError.invalidParams, message: "Unknown account \(account)")
         }
+        // A Claude plan's login made current before an engine needs it, outside the sandbox: an engine can't save a
+        // renewed one. One that can't be renewed is the user's to sign in again (-32000: the router names the account).
+        if case .signedOut(let why) = await renewLogin(account, force: false) {
+            throw RPCError(code: -32000, message: "Sign in to this Claude account again in Agneta: \(why)")
+        }
+        keepLogin(account)
         // A session gets its own engine when the engine is configured per process, when it may use built-in
         // tools (the sandbox profile is per process), and on the Claude Code route (it reads its working folder).
         // A resumed session returns to its earlier engine home, where the engine keeps its sessions.
@@ -513,6 +597,17 @@ public actor EngineSupervisor: EngineSource {
 }
 
 /// The handler for a session whose sockets or ports its app stopped serving, set once the router exists.
+final class LoginEvents: @unchecked Sendable {
+    private let lock = NSLock()
+    private var handler: (@Sendable (String, ClaudeCodeSignIn.Renewal, Double) -> Void)?
+    func set(_ handler: @escaping @Sendable (String, ClaudeCodeSignIn.Renewal, Double) -> Void) {
+        lock.withLock { self.handler = handler }
+    }
+    func call(_ account: String, _ renewal: ClaudeCodeSignIn.Renewal, _ ms: Double) {
+        lock.withLock { handler }?(account, renewal, ms)
+    }
+}
+
 final class ReachLost: @unchecked Sendable {
     private let lock = NSLock()
     private var handler: (@Sendable (String, String) -> Void)?
