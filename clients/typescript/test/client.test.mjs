@@ -172,6 +172,31 @@ test('accessChanged keeps the access report current', async (t) => {
   assert.equal((await client.refreshAccess()).providers[0].paused, false, 'agneta/access reads it again');
 });
 
+test('requestAccess asks for more, shows the code, and keeps the access it gets', async (t) => {
+  const more = accessReport({ scope: { tools: 'workspace', folders: ['/Users/me/Music/Klang/'], sandbox: 'developer' } });
+  const { agneta } = await setUp(t, {
+    handlers: {
+      'agneta/requestAccess': (message, peer) => {
+        if (message.params.scope.providers?.includes('chatgpt')) return { error: { code: -32002, message: 'Example wasn\'t given more access' } };
+        peer.notify('agneta/pairingCode', { code: '654321', name: 'Example' });
+        return { result: { changed: true, access: more, unmet: [] } };
+      }
+    }
+  });
+  const client = await connect({ name: 'Example', port: agneta.port });
+  t.after(() => client.close());
+  const codes = [];
+  client.on('pairingCode', (code) => codes.push(code));
+  const result = await client.requestAccess({ tools: 'workspace', folders: ['/Users/me/Music/Klang'], sandbox: 'developer' });
+  assert.equal(result.changed, true);
+  assert.deepEqual(client.access.scope, more.scope);
+  assert.deepEqual(codes, ['654321']);
+  assert.equal(client.pairingCode, null, 'cleared once answered');
+  assert.deepEqual(agneta.calls('agneta/requestAccess')[0].params, { scope: { tools: 'workspace', folders: ['/Users/me/Music/Klang'], sandbox: 'developer' } });
+  await assert.rejects(client.requestAccess({ providers: ['chatgpt'] }), NotAllowedError);
+  assert.deepEqual(client.access.scope, more.scope, 'a no changes nothing');
+});
+
 test('when Agneta isn\'t running and there\'s no environment: NotRunningError, and nothing is opened', async () => {
   const port = await freePort();
   const plain = new AgnetaClient({ name: 'Example', port });

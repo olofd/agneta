@@ -193,6 +193,13 @@ public struct UnmetItem: Codable, Sendable, Equatable {
     public let sandbox: SandboxLevel?
     public let reason: String
 }
+/// `agneta/requestAccess`: what the app may use after asking for more, and what of the ask it didn't get.
+public struct RequestAccessResult: Codable, Sendable, Equatable {
+    /// False when the grant already gave everything asked: no window was shown.
+    public let changed: Bool
+    public let access: Access
+    public let unmet: [UnmetItem]
+}
 public struct PairResult: Codable, Sendable, Equatable {
     /// A credential. Keep it only when `remembered` is true. Do not log this value.
     public let token: String

@@ -484,6 +484,21 @@ final class AppModel {
     /// none) one provider to start with, which the user adds to deliberately. The engines it named, or every one: the
     /// app picks per task.
     private func askForApproval(_ pairing: Router.PairingRequest) async -> Router.PairingAnswer? {
+        // More for an app that has access: what it has, ticked, and the first provider of each kind it adds.
+        if let current = pairing.current {
+            let usable = accounts.filter { !$0.paused }
+            let had = Set(current.accounts)
+            let kinds = Set(current.accounts.compactMap { account($0)?.kind })
+            let added = (pairing.providers ?? []).filter { !kinds.contains($0) }.compactMap { kind in
+                usable.first { $0.kind == kind }?.id
+            }
+            let engines: Set<String> =
+                switch current.engines {
+                case .all: Set(library.catalog.entries.keys)
+                case .only(let some): some.union(pairing.engines ?? [])
+                }
+            return await approvals.ask(pairing, allowed: had.union(added), engines: engines)
+        }
         let verified = pairing.code == nil
         let replaces = grants.values.contains {
             Router.sameApp(

@@ -94,6 +94,18 @@ export interface UnmetItem {
   reason: string;
 }
 
+/** `agneta/requestAccess`: more than the app has, in the same terms as pairing's scope. */
+export interface RequestAccessParams {
+  scope: PairingScope;
+}
+/** What the app may use after asking for more, and what of the ask it didn't get. */
+export interface RequestAccessResult {
+  /** False when the grant already gave everything asked: no window was shown. */
+  changed: boolean;
+  access: Access;
+  unmet: UnmetItem[];
+}
+
 export interface PairResult {
   /** Send it in `initialize`. Keep it only when `remembered`. */
   token: string;
@@ -216,7 +228,7 @@ export interface InitializeParams {
 export type AgnetaExtension =
   | 'agneta/policy' | 'agneta/access' | 'agneta/catalog' | 'agneta/setup' | 'agneta/task' | 'agneta/instructions'
   | 'agneta/steer' | 'agneta/usage' | 'agneta/limit' | 'agneta/queue' | 'agneta/fork' | 'agneta/rateLimited' | 'agneta/trace'
-  | 'agneta/appLimits' | 'agneta/appTools' | 'agneta/result'
+  | 'agneta/appLimits' | 'agneta/appTools' | 'agneta/result' | 'agneta/requestAccess'
   | (string & {});
 
 export interface InitializeResult {
@@ -709,6 +721,7 @@ export interface AgnetaRequests {
   'agneta/pair': { params: PairParams; result: PairResult };
   'initialize': { params: InitializeParams; result: InitializeResult };
   'agneta/access': { params: Record<string, never>; result: Access };
+  'agneta/requestAccess': { params: RequestAccessParams; result: RequestAccessResult };
   'session/new': { params: NewSessionParams; result: SessionResult };
   'session/load': { params: LoadSessionParams; result: SessionResult };
   'agneta/fork': { params: ForkParams; result: SessionResult };

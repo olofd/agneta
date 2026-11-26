@@ -445,9 +445,11 @@ struct ApprovalView: View {
     var body: some View {
         if let approval = model.approvals.current {
             DialogLayout(
-                title: "Let \(approval.app) use your AI?",
-                message:
-                    "Its tasks count against your plan or API credit. You can watch and stop them, and remove access, at any time."
+                title: approval.more == nil ? "Let \(approval.app) use your AI?" : "Give \(approval.app) more access?",
+                message: approval.more.map { adds in
+                    "It asks for \(adds.isEmpty ? "more than it has" : adds.joined(separator: ", ")), beside what you allowed before. You can change it, and remove access, at any time."
+                }
+                    ?? "Its tasks count against your plan or API credit. You can watch and stop them, and remove access, at any time."
             ) {
                 HStack(spacing: 14) {
                     AppIcon(name: approval.app, identifier: approval.verified ? approval.identifier : nil, size: 56)
@@ -490,6 +492,17 @@ struct ApprovalView: View {
                     // none for one Agneta can't verify, so nothing draws the eye to letting it in.
                     // A provider that can't run yet (Codex not installed) may still be allowed: it runs once it can.
                     let nothing = approval.allowed.isEmpty
+                    // More for an app that has access: one Allow, which keeps its access as remembered as it was.
+                    if approval.more != nil {
+                        Button {
+                            model.approvals.answer(remember: approval.remembered, for: approval.id)
+                        } label: {
+                            Text("Allow").frame(maxWidth: .infinity)
+                        }
+                        .glassButton(prominent: approval.verified)
+                        .defaultAction(when: approval.verified)
+                        .disabled(nothing)
+                    } else {
                     Button {
                         model.approvals.answer(remember: false, for: approval.id)
                     } label: {
@@ -505,6 +518,7 @@ struct ApprovalView: View {
                     }
                     .glassButton()
                     .disabled(nothing)
+                    }
                 }
                 .controlSize(.large)
             }

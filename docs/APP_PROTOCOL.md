@@ -76,7 +76,22 @@ Two calls work on a connection that hasn't paired, so an app can find out whethe
    - Several apps asking at once are shown one at a time. An app that disconnects while waiting withdraws its request.
 2. Agneta identifies the connecting process by its code signature (see [ARCHITECTURE.md](ARCHITECTURE.md#pairing)). An app signed with an Apple-issued certificate and a team ID is shown as verified, by its signing identifier (for example `com.example.app`).
 3. If Agneta can't verify the app (ad hoc or unsigned builds), it first sends `agneta/pairingCode {"code", "name"}` with six digits. Show the code prominently while the request waits. Agneta's approval window shows the same code, and the user allows the app only if the two match.
-4. **Every session must fit the grant.** No more built-in tools than granted, no more than the grant's [sandbox](#sandbox), and every folder a session names (`cwd`, `readable`, `writable`, `readOnly`) inside a granted folder or the app's own workspace. Anything else is refused with `-32602`, `data.agneta.unenforceable` naming the field. To need more, pair again with a wider scope.
+4. **Every session must fit the grant.** No more built-in tools than granted, no more than the grant's [sandbox](#sandbox), and every folder a session names (`cwd`, `readable`, `writable`, `readOnly`) inside a granted folder or the app's own workspace. Anything else is refused with `-32602`, `data.agneta.unenforceable` naming the field. To need more, ask for it ([More access](#more-access)).
+
+### More access
+
+A paired app that needs more than it was given (another provider or engine, workspace tools, folders of the user's, developer access) asks for it on its connection, in pairing's terms:
+
+```json
+{"method": "agneta/requestAccess", "params": {"scope": {"folders": ["/Users/me/Music/Projects"], "providers": ["chatgpt"], "sandbox": "developer"}}}
+```
+
+- **Nothing new:** when the grant already gives everything asked, the answer comes at once, `{"changed": false, "access": {…}, "unmet": […]}`, and nothing is shown.
+- **Otherwise Agneta asks the user**, in the approval window, which starts from what the app has (its providers ticked, its folders listed) and names what it adds. An app Agneta can't verify gets `agneta/pairingCode` first, as when pairing; show it while the request waits.
+- **A yes changes the grant in place:** the same token, workspace, tasks and limits, kept across launches as before (Always Allow) or for this connection (Allow Once). The reply is `{"changed": true, "access": {…}, "unmet": […]}`, and every connection holding the grant hears `agneta/accessChanged`. The user may give less than asked: `unmet` says what, as for pairing.
+- **A no** (Don't Allow, closing the window, five minutes unanswered) is `-32002`, and nothing changes.
+- One request at a time per connection; another while one waits is refused with `-32600`.
+- Pairing again still works, but it replaces the grant, and for an app Agneta can't verify starts afresh (a new workspace, no tasks to resume) and closes its other connections: ask for more instead.
 
 ## Every connection
 
@@ -122,6 +137,7 @@ What the user allows an app is two lists: the **providers** (each an account: a 
 | --- | --- |
 | `agneta/policy` | The session policy: tools, folders, sandbox, network, approval, command environment and ports, limits |
 | `agneta/access` | `agneta/access` and `agneta/accessChanged`: the providers and engines the app may use ([Access](#access)) |
+| `agneta/requestAccess` | `agneta/requestAccess`: more than the app was given, which the user approves ([More access](#more-access)) |
 | `agneta/catalog` | `agneta/catalog` and `agneta/catalogChanged`: what Agneta offers, and its version, before pairing too ([Before pairing](#before-pairing-what-agneta-offers)) |
 | `agneta/setup` | `agneta/setup`: Agneta's add-provider window, for the user to connect one |
 | `agneta/task` | A title and a stop warning shown in Agneta's menu |
@@ -457,6 +473,8 @@ The result:
 **Provider limits.** The engine first retries a provider's 429 itself. If the limit holds, the turn fails with the engine's error, and Agneta adds `data.agneta.rateLimited {"account", "message", "resetsAt"}`. It also sends `agneta/rateLimited` with the same fields and the `sessionId`, and Agneta's menu marks the account. `resetsAt` (UTC) is read from the provider's own words, such as "try again in 20s" or "resets 3pm", and is null when they give none. Retry after it, or use another account.
 
 **Signed out.** When the engine says the account isn't signed in, the error keeps the engine's code (usually `-32000`, ACP's `auth_required`) and gains `data.agneta.needsSignIn: "<account id>"`. Agneta's menu asks the user to sign in again; tell the user to open Agneta.
+
+**A Claude plan's login** is renewed by Claude Code itself, which can't save a renewed login inside its sandbox. So Agneta has Claude Code renew it outside any sandbox before a task starts on the account and every few minutes while tasks run there ([ENGINES.md](ENGINES.md)). A login that can't be renewed is signed out: a new task on it fails with `-32000` and `needsSignIn`, before its engine starts. A turn whose login ran out before Agneta could renew it (a Mac that slept) fails with Claude Code's words and "Agneta renewed the login outside the sandbox: send the prompt again": send it again.
 
 **Stopped by the user.** Someone may press Stop in Agneta's menu. The app then gets `agneta/sessionStopped {"sessionId", "stoppedBy": "user"}`, and the running turn ends as cancelled. Show it as stopped by the user, not as an error.
 

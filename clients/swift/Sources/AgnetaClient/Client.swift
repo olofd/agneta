@@ -249,6 +249,23 @@ public enum ClientEvent: Sendable, Equatable {
         access = result
         return result
     }
+    /// `agneta/requestAccess`: asks for more than the app has (another provider or engine, workspace tools, folders of
+    /// the user's, developer access), in pairing's terms. Agneta's approval window asks the user, starting from what the
+    /// app has; a yes changes the grant in place (the same token, workspace and tasks) and every connection of the app
+    /// hears `agneta/accessChanged`. When the grant already gives all of it, nothing is shown and `changed` is false. A
+    /// no throws `.notAllowed`. An app Agneta can't verify gets a `pairingCode` to show while it waits.
+    @discardableResult public func requestAccess(scope: PairingScope) async throws -> RequestAccessResult {
+        let connection = try requireConnection(), epoch = generation
+        defer { pairingCode = nil }
+        let raw = try await connection.request(
+            "agneta/requestAccess", params: ["scope": try JSONValue(encoding: scope)],
+            options: .init(timeout: options.timeouts.pair))
+        let result: RequestAccessResult = try decodeResult(raw, method: "agneta/requestAccess")
+        try ensure(epoch)
+        guard self.connection === connection else { throw AgnetaError(.connectionClosed, "The connection was replaced.") }
+        access = result.access
+        return result
+    }
     public func forgetToken() async throws { remembered = false; try await options.tokens.clear() }
     public func close() {
         intentionalClose = true; generation = UUID()

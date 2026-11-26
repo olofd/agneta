@@ -30,6 +30,10 @@ final class Approvals {
         var kinds: [AccountKind]?
         var namedEngines = false
         var sandboxFixed = false
+        /// An app that has access asking for more (`agneta/requestAccess`): what it adds, in words, and whether its
+        /// access is kept across launches (the answer keeps that as it is).
+        var more: [String]? = nil
+        var remembered = false
     }
 
     /// A request nobody answers is refused after this long: a window nobody saw shouldn't keep its app waiting.
@@ -61,7 +65,8 @@ final class Approvals {
                 folders: pairing.folders,
                 replaces: replaces, sandbox: pairing.sandbox, kinds: pairing.providers,
                 namedEngines: pairing.engines != nil,
-                sandboxFixed: pairing.sandboxAsked == .contained)
+                sandboxFixed: pairing.sandboxAsked == .contained,
+                more: pairing.current == nil ? nil : pairing.adds, remembered: pairing.current?.remembered ?? false)
             if queue.add(id: pairing.id, request, answer: { continuation.resume(returning: $0) }) { show(pairing.id) }
         }
     }

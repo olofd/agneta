@@ -15,7 +15,7 @@ import {
 } from './install.js';
 import {
   builds, protocolVersion, type Access, type AgnetaNotifications, type AgnetaRequests, type Build, type Catalog,
-  type InitializeResult, type JsonSchema, type PairingCodeParams, type PairingScope, type PairResult, type ProviderKind, type QueuedParams,
+  type InitializeResult, type JsonSchema, type PairingCodeParams, type PairingScope, type PairResult, type ProviderKind, type QueuedParams, type RequestAccessResult,
   type RateLimitedParams, type SessionRequestMeta, type SessionResult, type SessionStoppedParams, type TraceReadParams,
   type TraceReadResult, type TraceRecord
 } from './protocol.js';
@@ -646,6 +646,21 @@ export class AgnetaClient extends Emitter<ClientEvents> {
     const access = await this.#require().request('agneta/access', {}, options);
     this.#access = access;
     return access;
+  }
+
+  /**
+   * `agneta/requestAccess`: asks for more than the app has: another provider or engine, workspace tools, folders of the
+   * user's, or developer access, in pairing's terms. Agneta's approval window asks the user, starting from what the
+   * app has; a yes changes the grant in place (the same token, workspace and tasks), and every connection of the app
+   * hears `accessChanged`. When the grant already gives all of it, no window shows and `changed` is false. A no
+   * rejects with `NotAllowedError`. An app Agneta can't verify gets a `pairingCode` to show while it waits.
+   */
+  async requestAccess(scope: PairingScope, options?: RequestOptions): Promise<RequestAccessResult> {
+    const result = await this.#require().request('agneta/requestAccess', { scope }, { timeout: this.timeouts.pair, ...options });
+    if (!result?.access || !Array.isArray(result.access.providers)) throw new ProtocolError('Agneta returned an incomplete access response.', result);
+    this.#access = result.access;
+    this.#pairingCode = null;
+    return result;
   }
 
   /** Forgets the kept token (the user's access in Agneta stays until they remove it there). */

@@ -322,6 +322,9 @@ extension Router {
         }
         guard let grant = app.grant else { return .failure(Self.notPaired) }
         if method == "agneta/access" { return .success(access(grant)) }
+        if method == "agneta/requestAccess" {
+            return await requestAccess(appID, grant: grant, port: port, serverPort: serverPort, params: params)
+        }
         if method == "session/new" { return await newSession(appID, grant: grant, params: params) }
         if method == "agneta/trace/read" { return await readTrace(appID, grant: grant, params: params) }
         if method == "session/load" { return await loadSession(appID, grant: grant, params: params) }
@@ -778,7 +781,7 @@ extension Router {
         SessionPolicy.key, "agneta/access", "agneta/catalog", "agneta/setup", "agneta/task", "agneta/instructions",
         "agneta/steer", "agneta/usage",
         "agneta/trace", "agneta/limit", "agneta/queue", "agneta/rateLimited", "agneta/fork", "agneta/appLimits",
-        AppToolsLoad.key, ResultDeclaration.key
+        "agneta/requestAccess", AppToolsLoad.key, ResultDeclaration.key
     ]
 
     static func newToken() -> String { SecureRandom.token() }

@@ -150,6 +150,10 @@ public actor Router {
         public var providers: [AccountKind]?
         public var engines: [String]?
         public var sandboxAsked: Sandbox?
+        /// An app that has access asking for more (`agneta/requestAccess`): what it has now, which the window starts
+        /// from, and what it adds, in words, for the window to name.
+        public var current: Grant?
+        public var adds: [String] = []
 
         public init(
             id: UUID = UUID(), app: String, peer: PeerIdentity? = nil, code: String? = nil,

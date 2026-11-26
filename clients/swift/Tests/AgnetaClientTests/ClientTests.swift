@@ -24,6 +24,28 @@ import Testing
         host.transport.notify("agneta/accessChanged", ["access": accessFixture])
         try await eventually { client.access != nil }
     }
+    @Test func requestAccessAsksForMoreAndKeepsWhatItGets() async throws {
+        let host = StandIn()
+        host.overrides = { method, message, socket in
+            guard method == "agneta/requestAccess" else { return false }
+            if message["params"]?["scope"]?["providers"] == ["chatgpt"] {
+                socket.fail(message, code: -32002, message: "Example wasn't given more access"); return true
+            }
+            socket.notify("agneta/pairingCode", ["code": "654321", "name": "Example"])
+            socket.reply(message, result: ["changed": true, "access": accessFixture, "unmet": []])
+            return true
+        }
+        let client = try host.client()
+        defer { client.close() }
+        _ = try await client.connect()
+        var codes: [String] = []
+        _ = client.onEvent { if case .pairingCode(let code) = $0 { codes.append(code) } }
+        let result = try await client.requestAccess(
+            scope: PairingScope(tools: .workspace, folders: ["/Users/me/Music/Klang"], sandbox: "developer"))
+        #expect(result.changed); #expect(codes == ["654321"]); #expect(client.pairingCode == nil)
+        #expect(host.transport.calls("agneta/requestAccess")[0]["params"]?["scope"]?["sandbox"] == "developer")
+        await expectKind(.notAllowed) { try await client.requestAccess(scope: PairingScope(providers: .only(["chatgpt"]))) }
+    }
     @Test func allowOnceAndRejectedTokens() async throws {
         let host = StandIn(), tokens = MemoryTokenStore("stale")
         host.remembered = false

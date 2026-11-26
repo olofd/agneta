@@ -203,6 +203,9 @@ access.workspace;                    // your app's own folder
 client.on('accessChanged', (access) => updatePickers(access));
 await client.refreshAccess();        // agneta/access
 
+// More than the app was given: Agneta asks the user, and the grant changes in place (agneta/requestAccess).
+const { changed, unmet } = await client.requestAccess({ folders: ['/Users/me/Music/Projects'], sandbox: 'developer' });
+
 import { chooseProvider, providerEngines } from '@agneta-ai/client';
 const choice = chooseProvider(access, { kind: 'claude', sandbox: 'contained' });  // { account, provider, engine } | null
 const engines = providerEngines(access, access.providers[0]);  // each with name, state, sandboxLevels, uncontained, isDefault

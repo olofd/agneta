@@ -2,6 +2,10 @@
 
 Notable changes to `@agneta-ai/client`, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, a minor version may change the API, and each change says how. Agneta's own changes are in [its changelog](https://github.com/olofd/agneta/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+- `requestAccess(scope)` (`agneta/requestAccess`): a paired app asks for more (a provider, an engine, workspace tools, folders, developer access); the user approves in Agneta, and the grant changes in place, with the same token. Resolves with `{ changed, access, unmet }`; a no rejects with `NotAllowedError`. Needs an Agneta that lists `agneta/requestAccess` in its extensions.
+
 ## 0.1.0 (2026-11-22)
 
 The first release on npm. Structured results need Agneta 0.8.0 or later (pass `minimumVersion: '0.8.0'`); the rest works with the Agneta versions each feature names in the README.
