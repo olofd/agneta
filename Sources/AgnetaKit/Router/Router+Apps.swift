@@ -147,6 +147,14 @@ extension Router {
         await engines.release(session.lease)
     }
 
+    /// The engine has answered this prompt: it is no longer in flight. Said at once, before the router awaits anything
+    /// (the trace, the usage): a session ending in that wait found the answered prompt still in flight, marked it cut
+    /// off, and the mark, never read by this prompt, stayed for the next one, which then came back cancelled although
+    /// its engine ended the turn (a Klang session resumed for its exit survey, 26 November 2026).
+    func answered(_ id: String, _ call: Task<JSONValue, Error>) {
+        if inFlight[id] == call { inFlight[id] = nil }
+    }
+
     /// The answer to a prompt whose limit Agneta enforced by ending the session: stopped by that limit, as when the
     /// engine stops in time, and marked so the app knows the session is gone.
     static func enforced(_ hit: LimitHit, session id: String) -> JSONValue {
@@ -469,6 +477,7 @@ extension Router {
             }
             if method == "session/prompt" {
                 watchdog?.cancel()
+                answered(id, call)
                 let wasCutOff = cutOff.remove(id) != nil
                 if let hit = enforcedLimits.removeValue(forKey: id) {
                     let report = closeResult(id, generation: generation, stopReason: "cancelled", stopped: true)
@@ -522,6 +531,7 @@ extension Router {
             return .success(result["sessionId"] == nil ? result : result.setting("sessionId", to: .string(id)))
         } catch let error as RPCError {
             var error = error
+            if method == "session/prompt" { answered(id, call) }
             let wasCutOff = method == "session/prompt" && cutOff.remove(id) != nil
             if method == "session/prompt", let hit = enforcedLimits.removeValue(forKey: id) {
                 let report = closeResult(id, generation: generation, stopReason: "cancelled", stopped: true)
@@ -566,6 +576,7 @@ extension Router {
             record(method, params: params, result: .failure(error), in: trace)
             return .failure(error)
         } catch {
+            if method == "session/prompt" { answered(id, call) }
             let wasCutOff = method == "session/prompt" && cutOff.remove(id) != nil
             if method == "session/prompt", let hit = enforcedLimits.removeValue(forKey: id) {
                 let report = closeResult(id, generation: generation, stopReason: "cancelled", stopped: true)

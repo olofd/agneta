@@ -1069,6 +1069,31 @@ actor FakeEngines: EngineSource {
         await #expect(throws: RPCError.self) { _ = try await app.prompt(session, "hello") }
     }
 
+    /// A session ended at any moment around its prompt's answer leaves nothing for the next turn: reopened, it ends
+    /// as its engine ends it, not cancelled. The fault this guards (Klang's exit survey after a round's stop, 26
+    /// November 2026) was a session ending while the router recorded an already answered turn, which then looked in
+    /// flight and was marked cut off for good; `answered` now clears it first. That window is a few awaits wide and
+    /// this test doesn't force it: it holds the contract around it.
+    @Test func aSessionEndedAroundAnAnswerLeavesNothingForTheNextTurn() async throws {
+        let stack = try await Stack.start(port: 47810)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Race")
+        let work = stack.root.appending(path: "work").path(percentEncoded: false)
+        for delay in 0..<12 {
+            let session = try await stack.session(app, account: "brokered")
+            async let answered = app.prompt(session, "hello")
+            try await Task.sleep(for: .microseconds(delay * 500))
+            await stack.router.stop(session)
+            _ = try? await answered
+            _ = try await app.request(
+                "session/load", ["sessionId": .string(session), "cwd": .string(work), "mcpServers": []])
+            let next = try await app.prompt(session, "hello")
+            #expect(next["stopReason"]?.stringValue == "end_turn", "ended \(delay * 500) µs in")
+        }
+    }
+
     /// turns beyond the limits wait in order, the app is told, cancel takes a waiting
     /// turn out, and a full queue is a clear error.
     @Test func turnsBeyondTheLimitsWaitInOrder() async throws {
