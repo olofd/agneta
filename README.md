@@ -82,7 +82,7 @@ Agneta is a free, open-source menu bar app that runs AI agents for your other Ma
                        accounts · consent · policy · limits · traces
 ```
 
-1. **Pair once.** The app connects and calls `agneta/pair` with the scope it needs (tools and folders, and optionally providers, engines and sandbox mode). Agneta identifies the process by its code signature; the user sees the scope, ticks the providers it may use, chooses Developer access or Contained, and allows it once or always. The app keeps a token in its Keychain, and `agneta/access` tells it which providers and engines it may use.
+1. **Pair once.** The app connects and calls `agneta/pair` with the scope it needs (tools and folders, and optionally providers, engines and sandbox mode). Agneta identifies the process by its code signature; the user sees the scope, ticks the providers it may use, chooses Developer access or Contained, and allows it once or always. The app keeps a token in its Keychain, and `agneta/access` tells it which providers and engines it may use. When it needs more later (another provider or engine, folders, developer access), `agneta/requestAccess` asks the user to widen the same grant, without pairing again.
 2. **Start a session.** It calls `session/new` with a provider and, if it wants, an engine, a workspace, the app's MCP server and a policy, for example `{"tools": "workspace", "sandbox": "contained", "network": "none", "limits": {"maxTurns": 200}}`. Agneta refuses any policy it can't enforce rather than quietly weakening it.
 3. **Prompt.** Agneta queues the turn within the account's limits and the ones you set for the app and starts or reuses an engine under the right sandbox profile. It streams the engine's ACP updates back, answers permission requests from the policy (or asks the app), and returns usage with the result.
 4. **Watch and stop.** The task appears in the menu bar panel, its trace is written as it runs, and the user can stop it at any time.
@@ -205,7 +205,7 @@ The `scope` says what your app will need: the most built-in tools, and the user'
                                    "allowedEngines": "all", "scope": {…}, "workspace": "…"}}}}}
 ```
 
-`access` is what your app may use: each provider with the engines its tasks there may run on (default first), and each engine's state on this Mac (`ready`, `downloading`, `downloadable`, `failed` or `unavailable`, with why). `agneta/access` returns it again at any time, and `agneta/accessChanged` arrives when it changes. Error `-32001` with `needsPairing` means the user removed your app, or the token is unknown: forget the token, and pair again when the user asks to connect.
+`access` is what your app may use: each provider with the engines its tasks there may run on (default first), and each engine's state on this Mac (`ready`, `downloading`, `downloadable`, `failed` or `unavailable`, with why). `agneta/access` returns it again at any time, and `agneta/accessChanged` arrives when it changes. Error `-32001` with `needsPairing` means the user removed your app, or the token is unknown: forget the token, and pair again when the user asks to connect. To use more than `access` lists, call `agneta/requestAccess` with a scope as in pairing ([More access](docs/APP_PROTOCOL.md#more-access)): the user approves in Agneta, and the grant widens in place, with the same token and tasks.
 
 **4. Start a session** in a workspace folder, with your own tools and a policy:
 
