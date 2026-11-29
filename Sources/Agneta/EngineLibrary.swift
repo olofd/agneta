@@ -75,12 +75,7 @@ import Observation
                 key: "codex", title: "Codex install", missing: "Install Codex to use it.",
                 locate: { CLILocator.codex() }),
             // A development build bundles Node and codex-acp; a release downloads them (`codex-runtime.lock`).
-            download: {
-                $0.codexBundled
-                    ? nil
-                    : $0.download(
-                        lock: "codex-runtime", name: "codex-runtime", executable: "node", title: "Codex's runtime")
-            },
+            download: { $0.codexBundled ? nil : $0.codexRuntimeDownload },
             make: { library in
                 guard let cli = library.program("codex") else {
                     return .failure(.unavailable("Install Codex \(CLILocator.codexMinimum) or later"))
@@ -209,8 +204,12 @@ final class EngineLibrary {
         refresh()
     }
 
-    /// Finds the user's installs without a runtime: a reset interrupted at launch signs plans out before anything starts.
-    func findInstalls() async { installs = await lookUpInstalls() }
+    /// Finds CLIs without a runtime so an interrupted reset can sign plans out before deleting the managed CLI.
+    func findInstalls() async {
+        async let found = lookUpInstalls()
+        async let verified = checkDownloads()
+        (installs, checked) = await (found, verified)
+    }
 
     /// Reset: stops every download and install (and waits until each has stopped, so none puts files back after the
     /// reset deletes them), then forgets everything; `start` begins again.
@@ -233,8 +232,9 @@ final class EngineLibrary {
     /// takes most of a second.
     private func checkDownloads() async -> [String: URL?] {
         let downloads = sources.compactMap { source in source.download(self).map { (source.id, $0) } }
+        let programs = downloads + (codexCLIDownload.map { [("codex-cli", $0)] } ?? [])
         return await withTaskGroup(of: (String, URL?).self) { group in
-            for (id, download) in downloads {
+            for (id, download) in programs {
                 group.addTask(priority: .userInitiated) {
                     (id, download.installer.verified(download.name, executable: download.executable))
                 }
@@ -397,9 +397,24 @@ final class EngineLibrary {
     /// The install of a program engines run through: the one chosen in Settings, else the newest; only ones new
     /// enough for Agneta.
     func program(_ key: String) -> InstalledCLI? {
-        let usable = (installs[key] ?? []).filter(\.supported)
+        let usable = availableInstalls(key).filter(\.supported)
         return usable.first { $0.id == chosenPrograms[key] } ?? usable.first
     }
+
+    func availableInstalls(_ key: String) -> [InstalledCLI] {
+        let external = installs[key] ?? []
+        guard key == "codex", let path = verified("codex-cli"), let pin = codexCLIDownload?.asset else {
+            return external
+        }
+        let managed = InstalledCLI(path: path, version: pin.version, source: "agneta", minimum: CLILocator.codexMinimum)
+        return external + [managed]
+    }
+
+    private var codexCLIDownload: Download? {
+        download(lock: "codex-cli", name: "codex-cli", executable: "bin/codex", title: "Codex")
+    }
+
+    var codexInstallSize: Int? { codexCLIDownload?.asset?.size }
 
     /// New engines use this install from now on; running ones keep theirs.
     func choose(_ key: String, install: InstalledCLI) {
@@ -479,7 +494,10 @@ final class EngineLibrary {
     /// before it can finish. Shares a download already going. While bytes arrive it's a download like any other
     /// (`downloads`), so the sign-in window, the panel and Settings all show how far along it is.
     func install(_ engine: String, progress: SignInProgress? = nil) async throws -> URL {
-        guard let download = sources.first(where: { $0.id == engine })?.download(self) else {
+        let source =
+            engine == "codex-cli"
+            ? codexCLIDownload : sources.first(where: { $0.id == engine })?.download(self)
+        guard let download = source else {
             throw SignInError.provider("\(name(engine)) isn't pinned in this build")
         }
         let tracked =
@@ -552,11 +570,22 @@ final class EngineLibrary {
     /// install, never trusted from the file being there.
     func verified(_ engine: String) -> URL? { checked[engine] ?? nil }
 
+    fileprivate var codexRuntimeDownload: Download? {
+        download(lock: "codex-runtime", name: "codex-runtime", executable: "node", title: "Codex's runtime")
+    }
+
+    var supportsCodex: Bool { codexBundled || codexRuntimeDownload?.asset != nil }
+
     /// Node and codex-acp inside the bundle (a development build).
-    var codexBundled: Bool { FileManager.default.isExecutableFile(atPath: bundled("node").path(percentEncoded: false)) }
+    var codexBundled: Bool {
+        FileManager.default.isExecutableFile(atPath: bundled("node").path())
+            && FileManager.default.isReadableFile(atPath: bundledCodexScript.path())
+    }
+
+    private var bundledCodexScript: URL { bundled.resources.appending(path: "codex-acp/dist/index.js") }
     /// Node and codex-acp: bundled, or downloaded and checked.
     var codexRuntime: (node: URL, script: URL)? {
-        if codexBundled { return (bundled("node"), bundled.resources.appending(path: "codex-acp/dist/index.js")) }
+        if codexBundled { return (bundled("node"), bundledCodexScript) }
         guard let node = verified("codex") else { return nil }
         return (node, node.deletingLastPathComponent().appending(path: "codex-acp/dist/index.js"))
     }

@@ -79,6 +79,10 @@ for pin in resolved["pins"]:
     components.append(component(pin["identity"], pin["state"]["version"], {"grdb.swift": "MIT", "sparkle": "MIT"}.get(pin["identity"], "NOASSERTION"),
                                 f"pkg:swift/{pin['location'].removeprefix('https://').removesuffix('.git')}@{pin['state']['version']}",
                                 kind="library", delivery="linked"))
+codex_cli = load("codex-cli.lock")
+components.append(component("codex", codex_cli["version"], codex_cli["license"],
+                            f"pkg:github/openai/codex@rust-v{codex_cli['version']}",
+                            [("SHA-256", codex_cli["assets"][arch]["sha256"])], delivery="optional download"))
 runtimes = load("runtimes.lock")
 for name, pin in runtimes.items():
     components.append(component(name, pin["version"], "Apache-2.0", f"pkg:github/agentclientprotocol/{name}@v{pin['version']}",

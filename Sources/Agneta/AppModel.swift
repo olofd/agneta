@@ -804,9 +804,8 @@ final class AppModel {
             _ = await EngineReaper.reap(recorded)
             try? leftover.close()
         }
-        // At launch (an interrupted reset) nothing has looked for the user's Claude Code and Codex yet, and only their
-        // own logout removes a plan's sign-in.
-        if library.installs.isEmpty { await library.findInstalls() }
+        // Reset clears the runtime cache. Rediscover the CLIs, including managed Codex, before their own logout.
+        await library.findInstalls()
         let leftovers = await signOutOfPlans(homes: accountHomes)
         do {
             try reset.wipe()

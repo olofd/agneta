@@ -106,28 +106,27 @@ public struct RuntimeInstaller: Sendable {
         let staging = runtimes.appending(path: ".staging-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: staging) }
-        let unzip = try ChildProcess(
-            executable: "/usr/bin/ditto",
-            arguments: ["-x", "-k", download.path(percentEncoded: false), staging.path(percentEncoded: false)],
+        let tarball = asset.url.lastPathComponent.hasSuffix(".tar.gz")
+        let archivePath = download.path(percentEncoded: false)
+        let stagingPath = staging.path(percentEncoded: false)
+        let unpack = try ChildProcess(
+            executable: tarball ? "/usr/bin/tar" : "/usr/bin/ditto",
+            arguments: tarball ? ["-xzf", archivePath, "-C", stagingPath] : ["-x", "-k", archivePath, stagingPath],
             environment: [:])
-        guard await unzip.waitForExit() == 0 else { throw SignInError.provider("couldn't unpack \(name)") }
-        // The program is the executable file of that name nearest the archive's top: a folder of the same name deeper
-        // down (codex-acp's dependencies have one called "node") isn't it.
-        guard
-            let found = FileManager.default.enumerator(at: staging, includingPropertiesForKeys: [.isRegularFileKey])?
-                .compactMap({ $0 as? URL })
-                .filter({
-                    $0.lastPathComponent == program
-                        && (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
-                        && FileManager.default.isExecutableFile(atPath: $0.path(percentEncoded: false))
-                })
-                .min(by: { $0.pathComponents.count < $1.pathComponents.count })
-        else {
-            throw SignInError.provider("\(name) wasn't in its archive")
+        guard await unpack.waitForExit() == 0 else { throw SignInError.provider("couldn't unpack \(name)") }
+        let prepared: URL
+        if tarball {
+            // The pin names an executable relative to the package root. Keep its sibling binaries and resources.
+            let entry = staging.appending(path: program)
+            guard (try? entry.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+                FileManager.default.isExecutableFile(atPath: entry.path(percentEncoded: false))
+            else { throw SignInError.provider("\(name) wasn't in its archive") }
+            prepared = staging
+        } else {
+            prepared = try Self.zipRoot(in: staging, program: program, name: name)
         }
         // The markers go in before the folder is published: the archive's hash and the whole installed tree's, checked
         // on every later use.
-        let prepared = found.deletingLastPathComponent()
         guard let contents = Self.treeHash(prepared) else {
             throw SignInError.provider("couldn't read \(name) after unpacking it")
         }
@@ -151,6 +150,24 @@ public struct RuntimeInstaller: Sendable {
             guard Self.isInstalled(executable: executable, folder: folder, asset: asset) else { throw error }
         }
         return executable
+    }
+
+    private static func zipRoot(in staging: URL, program: String, name: String) throws -> URL {
+        // The program is the executable file of that name nearest the archive's top: a folder of the same name deeper
+        // down (codex-acp's dependencies have one called "node") isn't it.
+        guard
+            let found = FileManager.default.enumerator(at: staging, includingPropertiesForKeys: [.isRegularFileKey])?
+                .compactMap({ $0 as? URL })
+                .filter({
+                    $0.lastPathComponent == program
+                        && (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+                        && FileManager.default.isExecutableFile(atPath: $0.path(percentEncoded: false))
+                })
+                .min(by: { $0.pathComponents.count < $1.pathComponents.count })
+        else {
+            throw SignInError.provider("\(name) wasn't in its archive")
+        }
+        return found.deletingLastPathComponent()
     }
 
     /// Installed, and still what was installed: the archive pin matches and everything installed with the program

@@ -25,8 +25,8 @@ Everything an engine does its own way lives behind one adapter (`Sources/AgnetaK
 
 | | Goose | OpenCode | Claude Code | Codex |
 | --- | --- | --- | --- | --- |
-| Version | `goose-acp` 1.59.2 | 2.3.0 | The user's install (2.1.x measured), through `claude-agent-acp` 0.107.2 | The user's install (0.166 or later), through `codex-acp` 2.7.0 on Node 24.19.0 |
-| Shipped | Bundled, pinned (`Engines/goose.lock`) | Downloaded when first picked or asked for, pinned (`Engines/opencode.lock`) | Adapter downloaded on first use, pinned (`Engines/runtimes.lock`); Claude Code is the user's own | Adapter and Node pinned (`Engines/codex.lock`): bundled in development builds, downloaded on first use in releases; Codex is the user's own |
+| Version | `goose-acp` 1.59.2 | 2.3.0 | The user's install (2.1.x measured), through `claude-agent-acp` 0.107.2 | Codex CLI (0.166 or later), through `codex-acp` 2.7.0 on Node 24.19.0 |
+| Shipped | Bundled, pinned (`Engines/goose.lock`) | Downloaded when first picked or asked for, pinned (`Engines/opencode.lock`) | Adapter downloaded on first use, pinned (`Engines/runtimes.lock`); Claude Code is the user's own | Adapter and Node pinned (`Engines/codex.lock`): bundled in development builds, downloaded on first use in releases; Codex CLI is the user's own install or an optional pinned OpenAI download at ChatGPT sign-in |
 | Providers | Claude plan, OpenAI key, Anthropic key | OpenAI key, Anthropic key | Claude plan, Anthropic key | ChatGPT plan, OpenAI key |
 | Processes | One per session with built-in tools; app-only sessions share one per account | One per session | One per session | One per session |
 | Commands run by | Agneta's tool broker (Goose's shell) | Agneta's tool broker (OpenCode's shell) | Agneta's tool broker (Bash, behind `CLAUDE_CODE_SHELL_PREFIX`) | Agneta's tool broker (`mcp__agneta__shell`; Codex's own shell is off) |

@@ -1,5 +1,4 @@
-// Finds the user's own Claude Code and Codex. Agneta doesn't install either:
-// it uses what's on the Mac, and lets the user pick when there's more than one.
+// Finds the user's own Claude Code and Codex installations, separately from runtimes Agneta manages.
 // Claude Code comes bundled with the Claude desktop app or as a CLI install.
 import Foundation
 
@@ -29,6 +28,7 @@ public struct InstalledCLI: Sendable, Equatable, Identifiable {
         let origin =
             switch source {
             case "claude-app": "Claude app"
+            case "agneta": "Installed by Agneta"
             case "override": "chosen"
             default:
                 path.deletingLastPathComponent().path(percentEncoded: false).replacingOccurrences(

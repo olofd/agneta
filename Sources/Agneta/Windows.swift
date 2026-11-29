@@ -352,11 +352,9 @@ struct SignInView: View {
                                 .keyboardShortcut(.defaultAction)
                         }
                         .padding(.horizontal, 30)
-                    } else if !signIn.finished {
-                        // Claude Code's adapter downloading first: how far along, as the panel shows it.
-                        if signIn.kind == .claude, let download = model.library.downloads["claude-code"],
-                            download.problem == nil
-                        {
+                    } else if !signIn.finished && !signIn.offersCodexInstall {
+                        let downloadID = signIn.kind == .claude ? "claude-code" : "codex-cli"
+                        if let download = model.library.downloads[downloadID], download.problem == nil {
                             VStack(spacing: 6) {
                                 if let fraction = download.fraction {
                                     ProgressView(value: fraction)
@@ -383,7 +381,15 @@ struct SignInView: View {
                             Text("Open the Page Again").frame(maxWidth: .infinity)
                         }.glassButton()
                     }
-                    if signIn.finished || signIn.failed != nil {
+                    if signIn.offersCodexInstall {
+                        Button("Cancel", action: model.signIn.cancel)
+                            .frame(maxWidth: .infinity)
+                            .glassButton().keyboardShortcut(.cancelAction)
+                        Button(action: model.signIn.installCodex) {
+                            Text(signIn.failed == nil ? "Install Codex" : "Try Again").frame(maxWidth: .infinity)
+                        }
+                        .glassButton(prominent: true).tint(Palette.fill).keyboardShortcut(.defaultAction)
+                    } else if signIn.finished || signIn.failed != nil {
                         Button {
                             model.signIn.cancel()
                         } label: {
@@ -394,8 +400,9 @@ struct SignInView: View {
                         Button {
                             model.signIn.cancel()
                         } label: {
-                            Text("Cancel").frame(maxWidth: .infinity)
+                            Text(signIn.installingCodex ? "Cancel Sign-In" : "Cancel").frame(maxWidth: .infinity)
                         }.glassButton().keyboardShortcut(.cancelAction)
+                            .help(signIn.installingCodex ? "The Codex installation will continue." : "")
                     }
                 }
                 .controlSize(.large)
@@ -1476,7 +1483,7 @@ struct SettingsView: View {
 
     /// Which of the user's installs an engine runs through, when they have more than one.
     @ViewBuilder private func programPicker(_ program: EngineSource.UserProgram) -> some View {
-        let installs = model.library.installs[program.key] ?? []
+        let installs = model.library.availableInstalls(program.key)
         if installs.isEmpty {
             LabeledContent(program.title) { Text(program.missing).foregroundStyle(.secondary) }
         } else if installs.count == 1 {

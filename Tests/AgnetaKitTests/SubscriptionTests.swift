@@ -99,6 +99,45 @@ import Testing
         #expect(FileManager.default.isExecutableFile(atPath: tool.path(percentEncoded: false)))
     }
 
+    @Test func installsTarPackageWithoutMovingItsExecutableOutOfBin() async throws {
+        let (_, root, _) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let payload = root.appending(path: "package", directoryHint: .isDirectory)
+        let bin = payload.appending(path: "bin", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let executable = bin.appending(path: "codex")
+        try "#!/bin/sh\nexit 0\n".write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path())
+        try "manifest".write(to: payload.appending(path: "codex-package.json"), atomically: true, encoding: .utf8)
+
+        let archive = root.appending(path: "codex.tar.gz")
+        let tar = Process()
+        tar.executableURL = URL(filePath: "/usr/bin/tar")
+        tar.arguments = ["-czf", archive.path(), "-C", payload.path(), "bin", "codex-package.json"]
+        try tar.run()
+        tar.waitUntilExit()
+        try #require(tar.terminationStatus == 0)
+        let lock = root.appending(path: "codex-cli.lock")
+        let asset: JSONValue = [
+            "url": .string(archive.absoluteString),
+            "sha256": .string(RuntimeInstaller.sha256(try Data(contentsOf: archive)))
+        ]
+        try JSONCoding.encode(
+            ["engine": "codex-cli", "version": "1", "assets": .object([RuntimeInstaller.architecture: asset])]
+                as JSONValue
+        ).write(to: lock)
+        let installer = RuntimeInstaller(lockFile: lock, runtimes: root.appending(path: "Runtimes"))
+        let program = try await installer.install("codex-cli", executable: "bin/codex")
+        #expect(program.path().hasSuffix("codex-cli/1/bin/codex"))
+        #expect(installer.verified("codex-cli", executable: "bin/codex") == program)
+
+        let installedRoot = program.deletingLastPathComponent().deletingLastPathComponent()
+        let manifest = installedRoot.appending(path: "codex-package.json")
+        #expect(try String(contentsOf: manifest, encoding: .utf8) == "manifest")
+        try "changed".write(to: manifest, atomically: true, encoding: .utf8)
+        #expect(installer.verified("codex-cli", executable: "bin/codex") == nil)
+    }
+
     /// Codex's runtime: a program (node) with a folder beside it (codex-acp), installed together under the lock's name.
     @Test func installsAProgramWithWhatSitsBesideIt() async throws {
         let root = FileManager.default.temporaryDirectory.appending(

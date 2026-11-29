@@ -9,12 +9,18 @@ import Observation
 
 @MainActor @Observable
 final class SignInFlow {
+    private struct SetupError: Error, CustomStringConvertible {
+        var description: String
+    }
+
     /// What the sign-in window shows.
     struct State {
         var kind: AccountKind
         var text: String
         var page: URL?
         var needsCode = false
+        var offersCodexInstall = false
+        var installingCodex = false
         var finished = false
         var failed: String?
     }
@@ -25,6 +31,7 @@ final class SignInFlow {
     private(set) var attempt = UUID()
     private var task: _Concurrency.Task<Void, Never>?
     private var codeAnswer: CheckedContinuation<String?, Never>?
+    private var installAnswer: CheckedContinuation<Void, Never>?
     /// Undoes what the attempt under way made (a new provider's folder) if it ends without signing in.
     private var discard: (@MainActor () -> Void)?
     private let library: EngineLibrary
@@ -53,7 +60,7 @@ final class SignInFlow {
                 _Concurrency.Task { @MainActor in self.show(step, attempt: attempt) }
             }
             do {
-                try await signIn(kind, home: home, progress: progress)
+                try await signIn(kind, home: home, attempt: attempt, progress: progress)
                 guard self.attempt == attempt, !_Concurrency.Task.isCancelled else { return }
                 log.log("signed-in", ["account": .string(account), "kind": .string(kind.rawValue)])
                 self.discard = nil
@@ -72,17 +79,12 @@ final class SignInFlow {
     }
 
     /// Each plan's own login, with the user's own program.
-    private func signIn(_ kind: AccountKind, home: URL, progress: @escaping SignInProgress) async throws {
+    private func signIn(
+        _ kind: AccountKind, home: URL, attempt: UUID, progress: @escaping SignInProgress
+    ) async throws {
         switch kind {
         case .chatGPT:
-            // A ChatGPT plan runs on the user's own Codex, signed in with Codex's own login.
-            guard let cli = library.program("codex") else {
-                throw SignInError.provider(
-                    (library.installs["codex"] ?? []).isEmpty
-                        ? "Codex isn't installed. Install Codex, then try again"
-                        : "Your Codex is older than \(CLILocator.codexMinimum), which Agneta needs. Update Codex, then try again"
-                )
-            }
+            let cli = try await codexForSignIn(attempt: attempt)
             try await CodexSignIn(cli: cli.path, codexHome: CodexAdapter.codexHome(account: home)).run(
                 progress: progress)
         case .claude:
@@ -99,6 +101,57 @@ final class SignInFlow {
         case .openAIKey, .anthropicKey:
             throw SignInError.provider("An API key is added, not signed in to")
         }
+    }
+
+    /// Keeps the same account attempt open while the user chooses to install and can retry a failed download.
+    private func codexForSignIn(attempt: UUID) async throws -> InstalledCLI {
+        guard library.supportsCodex else {
+            throw SetupError(
+                description: "Open a build of Agneta that includes the Codex runtime to sign in to ChatGPT.")
+        }
+        var problem: String?
+        while library.program("codex") == nil {
+            try _Concurrency.Task.checkCancellation()
+            guard self.attempt == attempt else { throw CancellationError() }
+            let missing =
+                library.availableInstalls("codex").isEmpty
+                ? "Codex CLI is needed to sign in to ChatGPT."
+                : "Agneta needs Codex \(CLILocator.codexMinimum) or later."
+            guard let size = library.codexInstallSize else {
+                throw SetupError(description: "\(missing) Install Codex, then try again.")
+            }
+            let amount = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+            state?.text = "\(missing) Agneta can install it for you (\(amount))."
+            state?.failed = problem
+            state?.offersCodexInstall = true
+            await withCheckedContinuation { installAnswer = $0 }
+            try _Concurrency.Task.checkCancellation()
+            guard self.attempt == attempt else { throw CancellationError() }
+            state?.offersCodexInstall = false
+            state?.failed = nil
+            state?.text = "Installing Codex…"
+            state?.installingCodex = true
+            do {
+                _ = try await library.install("codex-cli")
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch SignInError.provider(let reason) {
+                problem = "Couldn't install Codex. \(reason)"
+            } catch {
+                problem = "Couldn't install Codex. \(error.localizedDescription)"
+            }
+            if self.attempt == attempt { state?.installingCodex = false }
+        }
+        guard self.attempt == attempt, let cli = library.program("codex") else { throw CancellationError() }
+        try _Concurrency.Task.checkCancellation()
+        state?.text = "Starting Codex sign-in…"
+        return cli
+    }
+
+    func installCodex() {
+        let answer = installAnswer
+        installAnswer = nil
+        answer?.resume()
     }
 
     /// Shows a sign-in's failure on its own window; a cancelled or replaced one shows nothing. True when shown.
@@ -168,6 +221,7 @@ final class SignInFlow {
         codeAnswer?.resume(returning: nil)
         codeAnswer = nil
         task?.cancel()
+        installCodex()
         task = nil
         attempt = UUID()
         discard?()

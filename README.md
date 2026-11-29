@@ -100,7 +100,7 @@ Plain ACP works unchanged. Agneta's own extensions (`agneta/policy`, `agneta/usa
 
 **Without Claude Code or Codex,** Agneta still works with an OpenAI or Anthropic API key, on Goose (bundled) or OpenCode (downloaded when first needed). A Claude plan needs Claude Code (the Claude desktop app includes it), and a ChatGPT plan needs Codex 0.166 or later.
 
-Goose comes bundled; OpenCode, which would be over half of Agneta's size, is downloaded the first time it's needed. Both are pinned by version and SHA-256. Claude Code and Codex are your own installs: Agneta finds them, including the copy inside the Claude desktop app, and never redistributes them. Engines differ in what they can do (steering, forking, cost reporting), and Agneta exposes each one's extras instead of hiding them behind a common subset. See [docs/ENGINES.md](docs/ENGINES.md).
+Goose comes bundled; OpenCode, which would be over half of Agneta's size, is downloaded the first time it's needed. Both are pinned by version and SHA-256. Agneta can use your own Claude Code or Codex, including Claude Code inside the Claude desktop app. If a compatible Codex CLI is missing, ChatGPT sign-in offers to download a pinned copy from OpenAI into Agneta's own storage. Once you approve the download, it can finish even if you cancel sign-in. Engines differ in what they can do (steering, forking, cost reporting), and Agneta exposes each one's extras instead of hiding them behind a common subset. See [docs/ENGINES.md](docs/ENGINES.md).
 
 ## Install
 

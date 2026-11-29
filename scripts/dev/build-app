@@ -49,7 +49,7 @@ if [[ "$engines" == all ]]; then
   cp -R "Engines/bin/$arch/codex-acp" "$app/Contents/Resources/codex-acp"
   cp Engines/codex.lock "$app/Contents/Resources/codex.lock"
 fi
-cp Engines/runtimes.lock "$app/Contents/Resources/runtimes.lock"
+cp Engines/runtimes.lock Engines/codex-cli.lock "$app/Contents/Resources/"
 cp Engines/opencode.lock "$app/Contents/Resources/opencode.lock"
 # The app icon: Liquid Glass on macOS 26 (Assets.car), a rendered .icns before. Compiled from packaging/AppIcon.icon
 # (AppIconDev.icon for development builds: the same with a small hammer, so Agneta and Agneta Dev running side by side

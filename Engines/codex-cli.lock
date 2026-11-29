@@ -1,0 +1,18 @@
+{
+  "engine": "codex-cli",
+  "version": "0.172.0",
+  "source": "https://github.com/openai/codex/releases/tag/rust-v0.172.0",
+  "license": "Apache-2.0",
+  "assets": {
+    "arm64": {
+      "url": "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-aarch64-apple-darwin.tar.gz",
+      "sha256": "0970016d48209a09c4039139629ed79b4a31c5e3d864e792c043419d98fa6466",
+      "size": 179280925
+    },
+    "x86_64": {
+      "url": "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-x86_64-apple-darwin.tar.gz",
+      "sha256": "b5e94828f45171f13d81de2b96cae05c0b7e6a7f2f7d3c9d4e748be3d3906c02",
+      "size": 194297241
+    }
+  }
+}

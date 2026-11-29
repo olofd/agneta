@@ -228,6 +228,99 @@ import Testing
         for _ in 0..<100 where !condition() { try await Task.sleep(for: .milliseconds(50)) }
     }
 
+    @Test func chatGPTSignInWaitsForInstallConsentThenUsesTheInstalledCLI() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "agneta-codex-\(UUID())").realFileURL
+        defer { try? FileManager.default.removeItem(at: root) }
+        let resources = root.appending(path: "Resources")
+        let payload = root.appending(path: "payload")
+        let bin = payload.appending(path: "bin")
+        let accounts = root.appending(path: "Accounts")
+        let programs = root.appending(path: "MacOS")
+        let adapter = resources.appending(path: "codex-acp/dist")
+        for folder in [bin, accounts, programs, adapter] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+
+        let fake = bin.appending(path: "codex")
+        try "#!/bin/sh\ntest \"$1\" = login\n".write(to: fake, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path())
+        let package = root.appending(path: "codex.tar.gz")
+        let tar = Process()
+        tar.executableURL = URL(filePath: "/usr/bin/tar")
+        tar.arguments = ["-czf", package.path(), "-C", payload.path(), "bin"]
+        try tar.run()
+        tar.waitUntilExit()
+        try #require(tar.terminationStatus == 0)
+        let data = try Data(contentsOf: package)
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let server = try SlowServer(delay: 0)
+        defer { server.stop() }
+        server.body = Data("damaged package".utf8)
+        let asset: JSONValue = [
+            "url": .string("http://127.0.0.1:\(server.port)/codex.tar.gz"), "sha256": .string(hash),
+            "size": .int(Int64(data.count))
+        ]
+        try JSONCoding.encode(
+            ["engine": "codex-cli", "version": "0.172.0", "assets": .object([RuntimeInstaller.architecture: asset])]
+                as JSONValue
+        ).write(to: resources.appending(path: "codex-cli.lock"))
+
+        let log = OperationalLog(folder: root)
+        let runtimes = root.appending(path: "Runtimes")
+        let library = EngineLibrary(
+            runtimes: runtimes, log: log,
+            bundled: Bundled(programs: programs, resources: resources))
+        let flow = SignInFlow(library: library, log: log)
+        defer { flow.abandon() }
+        var signedIn = false
+        let home = accounts.appending(path: "account")
+        _ = flow.start(.chatGPT, home: home, account: "account") { signedIn = true }
+        try await waitUntil { flow.state?.failed != nil }
+        #expect(flow.state?.failed?.contains("includes the Codex runtime") == true)
+        #expect(flow.state?.offersCodexInstall == false)
+        #expect(!server.asked)
+
+        // A development bundle needs both Node and the ACP adapter to offer the CLI install.
+        try FileManager.default.copyItem(at: fake, to: programs.appending(path: "node"))
+        #expect(!library.supportsCodex)
+        try Data().write(to: adapter.appending(path: "index.js"))
+        #expect(library.supportsCodex)
+        var attempt = flow.start(.chatGPT, home: home, account: "account") { signedIn = true }
+        try await waitUntil { flow.state?.offersCodexInstall == true }
+        try #require(flow.state?.offersCodexInstall == true)
+        flow.windowClosed(attempt)
+        #expect(flow.state == nil)
+        #expect(!FileManager.default.fileExists(atPath: runtimes.path()))
+        #expect(!server.asked)
+        #expect(!signedIn)
+
+        attempt = flow.start(.chatGPT, home: home, account: "account") { signedIn = true }
+        try await waitUntil { flow.state?.offersCodexInstall == true }
+        try #require(flow.state?.offersCodexInstall == true)
+        flow.installCodex()
+        try await waitUntil { flow.state?.failed != nil }
+        #expect(flow.state?.failed?.contains("pinned checksum") == true)
+        #expect(flow.state?.offersCodexInstall == true)
+        #expect(!signedIn)
+
+        server.body = data
+        flow.installCodex()
+        try await waitUntil { flow.state?.finished == true }
+        #expect(flow.state?.finished == true, Comment(rawValue: flow.state?.failed ?? "Sign-in did not finish."))
+        #expect(signedIn)
+        let installed = try #require(library.program("codex"))
+        #expect(installed.path.path().hasSuffix("codex-cli/0.172.0/bin/codex"))
+        #expect(flow.attempt == attempt)
+
+        // Normal Reset stops downloads and clears the cache before rechecking the CLI needed for logout.
+        await library.findInstalls()
+        #expect(!library.installs.isEmpty)
+        await library.reset()
+        #expect(library.availableInstalls("codex").allSatisfy { $0.source != "agneta" })
+        await library.findInstalls()
+        #expect(library.availableInstalls("codex").contains(installed))
+    }
+
     /// A sign-in's install (Claude Code's adapter, for a Claude plan) is a download like any other while it runs, so the
     /// sign-in window and the panel show its progress; once installed it leaves no card, and installing again
     /// downloads nothing.
