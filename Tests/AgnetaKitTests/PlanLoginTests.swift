@@ -76,14 +76,16 @@ import Testing
 
     @Test func aClaudeCodeThatHangsIsStopped() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        let fake = try fakeClaude("sleep 30")
+        // Stopped, not waited out: well under the hang's minute. The bound leaves room for a busy runner, where the
+        // 500 ms watchdog and the 3 s grace came back after 12.5 s (GitHub's 3-core Intel, 29 November 2026).
+        let fake = try fakeClaude("sleep 60")
         let login = ClaudeCodeSignIn(cli: fake.cli, configDirectory: fake.account.claudeConfig)
         let started = ContinuousClock.now
         guard case .unknown = await login.renew(timeout: .milliseconds(500)) else {
             Issue.record("a timeout concludes nothing")
             return
         }
-        #expect(ContinuousClock.now - started < .seconds(10))
+        #expect(ContinuousClock.now - started < .seconds(30))
     }
 
     /// Before an engine starts the login is renewed, at most once per interval; every renewal is reported, and a

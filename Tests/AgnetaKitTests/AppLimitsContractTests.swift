@@ -436,7 +436,9 @@ final class TestLedger: UsageLedger, @unchecked Sendable {
             slowest = max(slowest, ContinuousClock.now - started)
         }
         #expect(await stack.router.waiting.count == 30)
-        #expect(slowest < .milliseconds(100), "the slowest took \(slowest)")
+        // The recursion took seconds (24 turns: 20 s). One turn joining the queue took up to 190 ms on GitHub's
+        // 3-core Intel runner with the other suites running (29 November 2026), under 100 ms elsewhere.
+        #expect(slowest < .milliseconds(500), "the slowest took \(slowest)")
     }
 
     /// Each of the app's turns stopped by its spending limit says so, however their watchdogs' checks fall: here the
