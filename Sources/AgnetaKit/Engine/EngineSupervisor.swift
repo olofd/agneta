@@ -596,7 +596,7 @@ public actor EngineSupervisor: EngineSource {
     static func newToken() -> String { SecureRandom.token() }
 }
 
-/// The handler for a session whose sockets or ports its app stopped serving, set once the router exists.
+/// The handler for each renewal of a plan's login (EngineSupervisor.onLogin), set once the router exists.
 final class LoginEvents: @unchecked Sendable {
     private let lock = NSLock()
     private var handler: (@Sendable (String, ClaudeCodeSignIn.Renewal, Double) -> Void)?
@@ -608,6 +608,7 @@ final class LoginEvents: @unchecked Sendable {
     }
 }
 
+/// The handler for a session whose sockets or ports its app stopped serving, set once the router exists.
 final class ReachLost: @unchecked Sendable {
     private let lock = NSLock()
     private var handler: (@Sendable (String, String) -> Void)?

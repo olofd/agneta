@@ -48,16 +48,18 @@ final class StatusItemController: NSObject {
         if let panel, panel.isVisible { close() } else { open() }
     }
 
-    func open() {
+    /// `quiet`: asked for by a URL. The panel takes clicks without Agneta being active, so it takes none for a moment
+    /// (WindowPresenter.bringForward), and it isn't made key.
+    func open(quiet: Bool = false) {
         if let panel, panel.isVisible {
-            panel.makeKeyAndOrderFront(nil)
+            bringForward(panel, quiet: quiet)
             return
         }
         let panel = self.panel ?? makePanel()
         self.panel = panel
         position(panel)
         panel.alphaValue = 0
-        panel.makeKeyAndOrderFront(nil)
+        bringForward(panel, quiet: quiet)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.14
             panel.animator().alphaValue = 1
@@ -71,6 +73,15 @@ final class StatusItemController: NSObject {
             if event.keyCode == 53 { self?.close(); return nil }
             return event
         }
+    }
+
+    private func bringForward(_ panel: NSPanel, quiet: Bool) {
+        guard quiet else {
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        panel.orderFrontRegardless()
+        WindowPresenter.holdClicks(panel)
     }
 
     func close() {

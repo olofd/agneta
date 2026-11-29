@@ -45,12 +45,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let destination = presentation.receive(urls) { present(destination) }
     }
 
+    /// Someone with no provider yet gets Welcome, however Agneta was opened: the website's Open Agneta and an app's
+    /// install flow both open `agneta://open`. Otherwise what the URL names comes in front quietly (bringForward).
     private func present(_ destination: PresentationRequest) {
-        switch destination {
-        case .panel: statusItem?.open()
-        case .apps: WindowPresenter.shared.showSettings(model, section: .apps)
+        if model.accounts.isEmpty {
+            WindowPresenter.shared.showWelcome(model)
+            return
         }
-        NSApp.activate(ignoringOtherApps: true)
+        switch destination {
+        case .panel: statusItem?.open(quiet: true)
+        case .apps: WindowPresenter.shared.showSettings(model, section: .apps, quiet: true)
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

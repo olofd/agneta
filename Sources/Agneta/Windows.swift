@@ -18,13 +18,12 @@ final class WindowPresenter {
     /// A borderless-looking glass dialog, or a standard window for Settings.
     /// `onClose` runs when the window closes for any reason (its close button, Command-W, or code).
     private func show<Content: View>(
-        _ key: String, title: String, size: NSSize, glass: Bool = true, resizable: Bool = false,
+        _ key: String, title: String, size: NSSize, glass: Bool = true, resizable: Bool = false, quiet: Bool = false,
         onClose: (@MainActor () -> Void)? = nil, @ViewBuilder content: () -> Content
     ) {
         if Self.replacesWelcome(key) { closeWelcome() }
         if let window = windows[key] {
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            bringForward(window, quiet: quiet)
             return
         }
         var style: NSWindow.StyleMask = [.titled, .closable, .fullSizeContentView]
@@ -69,8 +68,29 @@ final class WindowPresenter {
                 onClose?()
             }
         }
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        bringForward(window, quiet: quiet)
+    }
+
+    /// `quiet`: a window a URL asked for (any page or program can open one). It comes in front without Agneta taking
+    /// focus, and takes no clicks for a moment, so a page can't open it just as the user clicks and land that click on a
+    /// control. Keys go where they went.
+    private func bringForward(_ window: NSWindow, quiet: Bool) {
+        guard quiet else {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        window.orderFrontRegardless()
+        Self.holdClicks(window)
+    }
+
+    /// How long a window a URL brought forward ignores the mouse: longer than a click, short enough not to be noticed.
+    static let quietClickHold: TimeInterval = 0.6
+    static func holdClicks(_ window: NSWindow) {
+        window.ignoresMouseEvents = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + quietClickHold) { [weak window] in
+            window?.ignoresMouseEvents = false
+        }
     }
 
     private func close(_ key: String) { windows[key]?.close() }
@@ -130,11 +150,16 @@ final class WindowPresenter {
     /// The approval window stops floating, so a sign-in or Settings opened from it comes in front of it.
     func lowerApproval() { windows["approval"]?.level = .normal }
     /// `defaults` opens Settings on a provider's model and effort sheet.
-    func showSettings(_ model: AppModel, section: SettingsView.Pane = .providers, defaults: AccountRecord? = nil) {
+    /// `quiet`: asked for by a URL (see `bringForward`).
+    func showSettings(
+        _ model: AppModel, section: SettingsView.Pane = .providers, defaults: AccountRecord? = nil, quiet: Bool = false
+    ) {
         model.library.refreshInstalls()
         close("settings")
-        show("settings", title: "Agneta Settings", size: NSSize(width: 780, height: 540), glass: false, resizable: true)
-        {
+        show(
+            "settings", title: "Agneta Settings", size: NSSize(width: 780, height: 540), glass: false, resizable: true,
+            quiet: quiet
+        ) {
             SettingsView(model: model, section: section, opening: defaults)
         }
     }
@@ -503,21 +528,21 @@ struct ApprovalView: View {
                         .defaultAction(when: approval.verified)
                         .disabled(nothing)
                     } else {
-                    Button {
-                        model.approvals.answer(remember: false, for: approval.id)
-                    } label: {
-                        Text("Allow Once").frame(maxWidth: .infinity)
-                    }
-                    .glassButton(prominent: approval.verified)
-                    .defaultAction(when: approval.verified)
-                    .disabled(nothing)
-                    Button {
-                        model.approvals.answer(remember: true, for: approval.id)
-                    } label: {
-                        Text("Always Allow").frame(maxWidth: .infinity)
-                    }
-                    .glassButton()
-                    .disabled(nothing)
+                        Button {
+                            model.approvals.answer(remember: false, for: approval.id)
+                        } label: {
+                            Text("Allow Once").frame(maxWidth: .infinity)
+                        }
+                        .glassButton(prominent: approval.verified)
+                        .defaultAction(when: approval.verified)
+                        .disabled(nothing)
+                        Button {
+                            model.approvals.answer(remember: true, for: approval.id)
+                        } label: {
+                            Text("Always Allow").frame(maxWidth: .infinity)
+                        }
+                        .glassButton()
+                        .disabled(nothing)
                     }
                 }
                 .controlSize(.large)

@@ -2,10 +2,20 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
-## Unreleased
+## 0.9.0 (2026-11-29)
+
+**For you**
+
+- **A Claude plan stays signed in.** Claude Code renews a plan's login in its last 5 minutes and saves it in your keychain, which it can't do inside a task's sandbox: once the login ran out, every task failed ("Failed to refresh OAuth token") while Agneta still showed the account as ready. Agneta now lets Claude Code renew it outside the sandbox, as signing in does, before an engine starts and every 4 minutes while engines run, with no model call and no cost; Agneta never handles the token. A login that can't be renewed shows the account as **Sign in again**.
+- **Opening Agneta from a link shows it.** `agneta://open` brings up Agneta's panel, and `agneta://open?view=apps` Settings → Apps. Such a window comes in front without taking focus and ignores clicks for a moment, so a page can't open it just as you click; a link can't change anything. Someone who hasn't connected a provider yet gets the Welcome window, as before.
+
+**For apps**
+
+- **More access without pairing again** (`agneta/requestAccess`, in `initialize`'s extensions). An app that has access asks for more in pairing's terms: another provider or engine, workspace tools, folders, developer access. Agneta asks the user in the approval window, starting from what the app has and naming what it adds (an app Agneta can't verify shows a code again). A yes changes the grant in place: the same token, workspace, tasks and limits, and every connection holding it is told (`accessChanged`). A no is `-32002` and changes nothing; nothing new is answered at once with `changed: false` ([APP_PROTOCOL.md](https://github.com/olofd/agneta/blob/v0.9.0/docs/APP_PROTOCOL.md#more-access)). Additive. The TypeScript client has `requestAccess(scope)` and the Swift client `requestAccess(scope:)`.
 
 **Fixes**
 
+- **A prompt after a stopped round no longer comes back cancelled.** When a session ended while Agneta was still recording an already answered turn, that turn was marked cut off, and the mark stayed for the session's next prompt after `session/load`, which then came back `cancelled` although its engine ended the turn.
 - **Shell commands no longer hang when Agneta is busy.** The tool broker waited for each command's end through Swift's shared threads; with all of them taken (a 3-core Mac running several tasks), every command could hang. It now waits on its own thread. Engines' usage records are read off those threads too, so a slow read can't hold up the rest of Agneta.
 - **A session's last cost is counted when it ends during a usage read:** the read in flight is waited for before the final one, so its rows count toward the app's spending.
 
