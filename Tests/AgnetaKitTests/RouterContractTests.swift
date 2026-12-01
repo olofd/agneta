@@ -1054,6 +1054,51 @@ actor FakeEngines: EngineSource {
         #expect(next["_meta"]?["agneta/limit"] == nil)
     }
 
+    /// A per-turn cap on the model's output: the turn's calls summed as the engine records them; past it the turn
+    /// stops as ACP's `max_tokens`, and `agneta/limit` says which limit. The next turn counts afresh.
+    @Test func anOutputCapStopsTheTurn() async throws {
+        let limits = SessionPolicy.Limits(maxTurns: 10, maxSeconds: 60, maxCostUSD: nil, maxOutputTokens: 100)
+        #expect(limits.breached(seconds: 1, modelCalls: 1, cost: 0, outputTokens: 100) == nil)
+        #expect(limits.breached(seconds: 1, modelCalls: 1, cost: 0, outputTokens: 101)?.limit == "maxOutputTokens")
+        let context = PolicyContext(userHome: FileManager.default.homeDirectoryForCurrentUser, agnetaRoots: [])
+        for bad: JSONValue in [0, -5, 1.5, "100"] {
+            #expect(throws: PolicyRejection.self) {
+                _ = try SessionPolicy.parse(["limits": ["maxOutputTokens": bad]], cwd: "/tmp", context: context)
+            }
+        }
+
+        let stack = try await Stack.start(port: 47787)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Capped")
+        let created = try await app.request(
+            "session/new",
+            [
+                "cwd": .string(stack.root.appending(path: "work").path(percentEncoded: false)), "mcpServers": [],
+                "_meta": [
+                    SessionPolicy.key: [
+                        "tools": "app-only", "approval": "never-ask", "limits": ["maxOutputTokens": 100]
+                    ],
+                    "agneta": ["account": "brokered"]
+                ]
+            ])
+        let capped = try #require(created["sessionId"]?.stringValue)
+        let turn = Task { try await app.prompt(capped, "slow") }
+        try await Task.sleep(for: .milliseconds(200))
+        stack.traces.session(capped)?.ingest(modelCall: ["id": "c1", "output_tokens": 60])
+        try await Task.sleep(for: .milliseconds(700))
+        stack.traces.session(capped)?.ingest(modelCall: ["id": "c2", "output_tokens": 60])
+        let started = ContinuousClock.now
+        let result = try await turn.value
+        #expect(ContinuousClock.now - started < .milliseconds(1_500))
+        #expect(result["stopReason"]?.stringValue == "max_tokens")
+        #expect(result["_meta"]?["agneta/limit"]?["limit"]?.stringValue == "maxOutputTokens")
+        #expect(result["_meta"]?["agneta/limit"]?["value"]?.intValue == 100)
+        let next = try await app.prompt(capped, "hello")
+        #expect(next["_meta"]?["agneta/limit"] == nil)
+    }
+
     /// A limit holds even when the engine ignores the cancel: after the grace the session ends, which stops a
     /// dedicated engine, and the prompt comes back stopped by that limit, marked as having ended the session.
     @Test func aLimitTheEngineIgnoresEndsTheSession() async throws {

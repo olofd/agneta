@@ -159,9 +159,19 @@ extension Router {
     /// engine stops in time, and marked so the app knows the session is gone.
     static func enforced(_ hit: LimitHit, session id: String) -> JSONValue {
         [
-            "sessionId": .string(id), "stopReason": hit.limit == "maxTurns" ? "max_turn_requests" : "cancelled",
+            "sessionId": .string(id), "stopReason": .string(stopReason(for: hit)),
             "_meta": ["agneta/limit": hit.report.setting("sessionEnded", to: true)]
         ]
+    }
+
+    /// ACP's stop reason for a turn a limit stopped: too many model calls, too much output, or cancelled (time, cost,
+    /// the user's limits), with `agneta/limit` saying which.
+    static func stopReason(for hit: LimitHit) -> String {
+        switch hit.limit {
+        case "maxTurns": "max_turn_requests"
+        case "maxOutputTokens": "max_tokens"
+        default: "cancelled"
+        }
     }
 
     static let notPaired = RPCError(
@@ -518,7 +528,9 @@ extension Router {
                 let limited = sessions[id]?.limitHit != nil
                 if let hit = sessions[id]?.limitHit {
                     // ACP has a stop reason for too many model turns; time and cost stop as cancelled, with the reason beside it.
-                    if hit.limit == "maxTurns" { result = result.setting("stopReason", to: "max_turn_requests") }
+                    if hit.limit == "maxTurns" || hit.limit == "maxOutputTokens" {
+                        result = result.setting("stopReason", to: .string(Self.stopReason(for: hit)))
+                    }
                     result = result.setting(
                         "_meta", to: (result["_meta"] ?? [:]).setting("agneta/limit", to: hit.report))
                     sessions[id]?.limitHit = nil

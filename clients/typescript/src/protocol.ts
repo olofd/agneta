@@ -299,6 +299,8 @@ export interface PolicyLimits {
   maxSeconds?: number;
   /** The task's known cost so far, across resumes. Only on engines that report cost while a turn runs. */
   maxCostUSD?: number;
+  /** The model's output within one prompt, in tokens, over all its calls; past it the turn stops as `max_tokens`. */
+  maxOutputTokens?: number;
 }
 
 /** `_meta["agneta/task"]`: shown in Agneta's menu. */
@@ -425,7 +427,7 @@ export interface AgnetaUsage {
 
 /** Which limit stopped a turn: the app's policy's, or the spending limit the user set for the app (`appSpend`). */
 export interface LimitHit {
-  limit: 'maxTurns' | 'maxSeconds' | 'maxCostUSD' | 'appSpend';
+  limit: 'maxTurns' | 'maxSeconds' | 'maxCostUSD' | 'maxOutputTokens' | 'appSpend';
   value: number;
   /** `app` for the policy's limits, `user` for the limit the user set in Agneta. */
   setBy?: 'app' | 'user';

@@ -432,6 +432,17 @@ public final class TraceSession: @unchecked Sendable {
         lock.withLock { (turnModelCalls.count + held.count, taskCost) }
     }
 
+    /// The running turn's output tokens so far: its recorded calls', a held call's from the stream, and what the
+    /// engine's own totals grew by (Claude Code's at a result).
+    public var turnOutputTokens: Int {
+        lock.withLock {
+            let recorded = turnModelCalls.reduce(0) { $0 + Int($1["output"]?.intValue ?? 0) }
+            let streaming = held.reduce(0) { $0 + Int($1.row["output_tokens"]?.intValue ?? 0) }
+            let totals = turnTotals?.values.reduce(0.0) { $0 + ($1["output"] ?? 0) } ?? 0
+            return max(recorded + streaming, Int(totals))
+        }
+    }
+
     // MARK: Turns
 
     public func turnStarted(prompt: JSONValue?) {
