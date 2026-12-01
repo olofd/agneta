@@ -44,6 +44,8 @@ public actor AgnetaRuntime {
     public nonisolated let supervisor: EngineSupervisor
     public nonisolated let traces: Traces
     public nonisolated let database: AgnetaDatabase
+    /// Grants Remove Access took away: no save brings one back (the router may be saving a change of it meanwhile).
+    nonisolated let removed: RemovedGrants
     /// What opening found after a crash: engines it stopped, and tasks it marked interrupted.
     public nonisolated let recovered: (engines: Int, tasks: Int)
     private let store: AgnetaStore
@@ -91,12 +93,17 @@ public actor AgnetaRuntime {
                 shellTool: configuration.shellTool, root: store.root,
                 engineLoopbackPorts: configuration.engineLoopbackPorts, ledger: database, traces: traces,
                 agnetaRoots: [store.root] + (configuration.appWorkspaces.map { [$0] } ?? [])))
+        let removed = RemovedGrants()
         let router = Router(
             context: PolicyContext(
                 userHome: FileManager.default.homeDirectoryForCurrentUser, agnetaRoots: [store.root],
                 appWorkspaces: configuration.appWorkspaces),
             engines: supervisor, traces: traces, concurrency: configuration.concurrency,
-            commit: { hash, grant, replacing in try database.save(grant, tokenHash: hash, replacing: replacing) },
+            commit: { hash, grant, replacing in
+                try removed.unlessRemoved(grant.id) {
+                    try database.save(grant, tokenHash: hash, replacing: replacing)
+                }
+            },
             approve: approve)
         // A contained session whose socket or port its app stopped serving stops at its next command (ToolReach).
         supervisor.onReachLost { [weak router] lease, reason in
@@ -137,6 +144,7 @@ public actor AgnetaRuntime {
         self.store = store
         self.log = log
         self.database = database
+        self.removed = removed
         self.traces = traces
         self.supervisor = supervisor
         self.router = router
@@ -184,8 +192,6 @@ public actor AgnetaRuntime {
     /// Changes which providers and engines an app may use, and the most its tasks may do, and saves it.
     public func setAccess(grant: String, accounts: [String], engines: EngineAllowance, sandbox: Sandbox) async throws {
         try await router.setAccess(grant: grant, accounts: accounts, engines: engines, sandbox: sandbox)
-        // Removed meanwhile (Remove Access while the change was saved): its row must not come back on the next launch.
-        if await !router.hasGrant(grant) { try database.deleteGrant(id: grant) }
     }
 
     /// Serves an account: its provider, how its tools run, and whether it's paused. Replaces what was there.
@@ -225,7 +231,6 @@ public actor AgnetaRuntime {
     /// Sets the limits the user chose for an app (AppLimits), and saves them.
     public func setLimits(grant: String, limits: AppLimits) async throws {
         try await router.setLimits(grant: grant, limits: limits)
-        if await !router.hasGrant(grant) { try database.deleteGrant(id: grant) }
     }
 
     /// An app's usage and where it stands against its limits, for Settings.
@@ -234,12 +239,13 @@ public actor AgnetaRuntime {
     /// How long each app's usage by hour is kept: the longest limit period (a month) and some.
     static let usageDays = 35.0
 
-    /// Removes an app's access: forgotten first, so it can't come back at the next launch, then cut off now.
-    /// The token stops working now, whatever happens to the saved row; a row that couldn't be deleted throws, so the
-    /// app can say so (it would work again at the next launch).
+    /// Removes an app's access: cut off now, then forgotten, so it can't come back at the next launch. A change of the
+    /// grant being saved meanwhile (Settings, the app asking for more, pairing again) is refused from here on, or, if
+    /// it was saved first, deleted with it. A row that couldn't be deleted throws, so the app can say so (it would work
+    /// again at the next launch).
     public func revoke(grant id: String) async throws {
         await router.revoke(grant: id)
-        try database.deleteGrant(id: id)
+        try removed.remove(id) { try database.deleteGrant(id: id) }
     }
 
     // MARK: Tasks
@@ -493,5 +499,23 @@ public actor AgnetaRuntime {
         sink.finish()
         await consumer?.value
         write("close") { try database.close() }
+    }
+}
+
+/// The grants removed while Agneta runs, and the lock that orders saving a grant against removing it: a save either
+/// lands first and is deleted with the grant, or finds it removed and saves nothing.
+final class RemovedGrants: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ids: Set<String> = []
+
+    func unlessRemoved(_ id: String, _ save: () throws -> Void) rethrows {
+        try lock.withLock { if !ids.contains(id) { try save() } }
+    }
+
+    func remove(_ id: String, _ delete: () throws -> Void) rethrows {
+        try lock.withLock {
+            ids.insert(id)
+            try delete()
+        }
     }
 }

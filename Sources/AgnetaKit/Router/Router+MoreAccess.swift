@@ -34,6 +34,27 @@ extension Router {
         return nothing ? nil : more
     }
 
+    /// The grant as it is now (`current`), with what the user allowed of what was asked. The window showed the grant as
+    /// it was when asked (`shown`); what changed since (Settings took a provider or engine away, chose Contained, or
+    /// another request added a folder) stays changed: the answer adds what was asked, and takes away only what the
+    /// user unticked.
+    static func granting(
+        _ answer: PairingAnswer, more: MoreAccess, to current: Grant, shown: Grant, workspace: String?
+    ) -> Grant {
+        var changed = current
+        let takenMeanwhile = Set(shown.accounts).subtracting(current.accounts)
+        changed.accounts = answer.accounts.filter { !takenMeanwhile.contains($0) }
+        // Engines the window offered: the current allowance and what was asked; the user's answer within that.
+        let offered = more.engines.isEmpty ? current.engines : current.engines.union(.only(Set(more.engines)))
+        changed.engines = answer.engines.intersection(offered)
+        changed.tools = more.tools.rank > current.tools.rank ? more.tools : current.tools
+        changed.sandbox = more.developer ? answer.sandbox : min(answer.sandbox, current.sandbox)
+        let added = more.folders.map { $0.path(percentEncoded: false) }
+        let held = current.folders.filter { $0 != workspace }
+        changed.folders = held + added.filter { !held.contains($0) } + (workspace.map { [$0] } ?? [])
+        return changed
+    }
+
     /// `agneta/requestAccess {"scope"}`: the same scope as pairing, asked by a connection that holds a grant.
     func requestAccess(
         _ appID: UUID, grant: Grant, port: Int?, serverPort: Int?, params: JSONValue?
@@ -53,6 +74,10 @@ extension Router {
             return .failure(
                 RPCError(code: RPCError.invalidRequest, message: "An earlier request is waiting for the user"))
         }
+        // Taken before anything waits (sending the code), so a second request at once finds this one.
+        let requestID = UUID()
+        pairing[appID] = requestID
+        defer { if pairing[appID] == requestID { pairing[appID] = nil } }
         // The app's own workspace stays the grant's last folder; the user's folders are what the window lists.
         let workspace = context.appWorkspaces.map {
             $0.appending(path: grant.id, directoryHint: .isDirectory).realFileURL.path(percentEncoded: false)
@@ -66,11 +91,15 @@ extension Router {
             code = String(format: "%06ld", Int.random(in: 0..<1_000_000))
             try? await apps[appID]?.peer.notify(
                 "agneta/pairingCode", ["code": .string(code!), "name": .string(grant.app)])
+            // Gone meanwhile: there's no one to show the window for.
+            guard pairing[appID] == requestID else {
+                return .failure(RPCError(code: RPCError.internalError, message: "The app disconnected"))
+            }
         }
         let peer = port.flatMap { client in serverPort.flatMap { PeerIdentity.forLoopbackPort(client, serverPort: $0) }
         }
         var request = PairingRequest(
-            id: UUID(), app: grant.app, peer: grant.verified ? peer : nil, code: code, tools: more.tools,
+            id: requestID, app: grant.app, peer: grant.verified ? peer : nil, code: code, tools: more.tools,
             folders: userFolders + more.folders)
         request.sandbox = more.developer ? .developer : grant.sandbox
         // The kinds it has and the kinds it asks for; nil (every provider on offer) when it asked for any.
@@ -86,22 +115,14 @@ extension Router {
             more.kinds.map(\.offerName) + more.engines + more.folders.map { $0.path(percentEncoded: false) }
             + (more.developer ? ["developer access"] : [])
             + (more.tools != grant.tools ? ["\(more.tools.rawValue) tools"] : [])
-        pairing[appID] = request.id
         let decision = await approve(request)
-        pairing[appID] = nil
         guard let answer = decision, !answer.accounts.isEmpty else {
             return .failure(RPCError(code: -32002, message: "\(grant.app) wasn't given more access"))
         }
         guard !shutDown, apps[appID] != nil, let current = tokens.values.first(where: { $0.id == grant.id }) else {
             return .failure(RPCError(code: RPCError.internalError, message: "The app disconnected or lost access"))
         }
-        var changed = current
-        changed.accounts = answer.accounts
-        changed.engines = answer.engines
-        changed.tools = more.tools
-        changed.sandbox = answer.sandbox
-        changed.folders =
-            (userFolders + more.folders).map { $0.path(percentEncoded: false) } + (workspace.map { [$0] } ?? [])
+        let changed = Self.granting(answer, more: more, to: current, shown: grant, workspace: workspace)
         for (hash, held) in tokens where held.id == grant.id {
             var next = held
             (next.accounts, next.engines, next.tools, next.sandbox, next.folders) = (

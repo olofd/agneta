@@ -96,6 +96,75 @@ import Testing
         let access = try await app.request("agneta/access", [:])
         #expect(access["providers"]?.arrayValue?.count == 1)
     }
+
+    /// The window shows the grant as it was when the app asked. What the user changes in Settings while it's open (a
+    /// provider taken away, Contained chosen) stays changed when they allow what was asked: Allow adds what was asked
+    /// for, and doesn't put back what the window still showed.
+    @Test func aSettingsChangeWhileTheWindowIsOpenStays() async throws {
+        let router = LockedValue<Router?>(nil)
+        let stack = try await Stack.start(
+            port: 47700,
+            approve: { request in
+                guard let current = request.current else {
+                    return Router.PairingAnswer(
+                        accounts: ["brokered", "native"], remember: true, sandbox: .developer)
+                }
+                try? await router.value?.setAccess(
+                    grant: current.id, accounts: ["brokered"], engines: .all, sandbox: .contained)
+                // As the window answers: everything it showed ticked, the mode it showed.
+                return Router.PairingAnswer(
+                    accounts: current.accounts, remember: true, sandbox: request.sandbox ?? current.sandbox)
+            })
+        defer { stack.stop() }
+        router.set(stack.router)
+        let more = stack.root.appending(path: "more", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: more, withIntermediateDirectories: true)
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Changed")
+        let answer = try await app.request(
+            "agneta/requestAccess", ["scope": ["tools": "workspace", "folders": [.string(more.path(percentEncoded: false))]]])
+        #expect(answer["changed"]?.boolValue == true)
+        #expect(answer["access"]?["providers"]?.arrayValue?.count == 1, "a provider taken away in Settings came back")
+        #expect(answer["access"]?["scope"]?["sandbox"]?.stringValue == "contained", "developer access came back")
+        let folders = answer["access"]?["scope"]?["folders"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        #expect(folders.contains(more.realFileURL.path(percentEncoded: false)) || folders.contains(more.path(percentEncoded: false)))
+    }
+
+    /// One request waits for the user at a time, also when two arrive at once (an app Agneta can't verify is sent a
+    /// code first, which is a wait): the second is refused, not shown as a second window.
+    @Test func twoRequestsAtOnceAskTheUserOnce() async throws {
+        let asked = Recorder()
+        let stack = try await Stack.start(
+            port: 47701,
+            approve: { request in
+                guard request.current != nil else { return Router.PairingAnswer(accounts: ["brokered"], remember: true) }
+                asked.add("more")
+                try? await Task.sleep(for: .milliseconds(300))
+                return Router.PairingAnswer(accounts: ["brokered", "native"], remember: true)
+            })
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Twice")
+        async let first: JSONValue? = try? app.request("agneta/requestAccess", ["scope": ["providers": ["claude"]]])
+        async let second: JSONValue? = try? app.request("agneta/requestAccess", ["scope": ["providers": ["claude"]]])
+        let answers = await [first, second]
+        #expect(asked.all.count == 1, "\(asked.all)")
+        #expect(answers.compactMap { $0 }.count == 1)
+    }
+}
+
+/// Saving a grant and removing it are ordered: a save that lands first is deleted with the grant; one that comes after
+/// finds it removed and saves nothing (Remove Access while Settings, the app or a pairing changes the grant).
+@Test func aRemovedGrantIsNeverSavedAgain() throws {
+    let removed = RemovedGrants()
+    var saved: [String] = []
+    removed.unlessRemoved("g") { saved.append("before") }
+    removed.remove("g") { saved.removeAll() }
+    removed.unlessRemoved("g") { saved.append("after") }
+    removed.unlessRemoved("other") { saved.append("other") }
+    #expect(saved == ["other"])
 }
 
 final class LockedValue<Value>: @unchecked Sendable {
