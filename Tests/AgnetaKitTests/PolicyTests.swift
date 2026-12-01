@@ -163,6 +163,22 @@ import Testing
         #expect(policy.toolSockets.allSatisfy { !$0.path(percentEncoded: false).hasSuffix("/") })
     }
 
+    /// The disk and the sandbox ignore case, and a path that doesn't exist yet keeps the case it was given: on a Mac
+    /// without `~/Library/LaunchAgents`, `~/Library/launchagents` passed the check, and a session could make the folder
+    /// and leave a job there for launchd to run at the next login, outside any sandbox. Protected places are refused in
+    /// any case.
+    @Test func protectedPlacesAreRefusedInAnyCase() throws {
+        for path in [
+            "Library/launchagents/x.plist", "LIBRARY/LaunchAgents", "library/keychains", ".SSH",
+            "library/application support/AGNETA/Accounts", "Library/group containers/TEAM.x"
+        ] {
+            let folder = home.appending(path: path).path(percentEncoded: false)
+            #expect(throws: PolicyRejection.self, "\(path)") {
+                _ = try SessionPolicy.parse(["writable": [.string(folder)]], cwd: workspace, context: context)
+            }
+        }
+    }
+
     /// Under /private (/tmp, the temporary folder), whether a path existed changed how it was compared, so a missing
     /// folder under an existing one wasn't inside it: a writable folder not made yet slipped past its denied parent.
     @Test func aMissingFolderIsInsideItsExistingParent() throws {
@@ -209,7 +225,8 @@ import Testing
         #expect(!profile.contains("(allow network-outbound"))
         // Services are allow-listed too: none that reaches the Keychain, preferences or the network for it.
         #expect(profile.contains("(deny mach-lookup)\n(allow mach-lookup (global-name"))
-        for service in ["com.apple.securityd", "com.apple.SecurityServer", "com.apple.cfprefsd", "pasteboard", "WebKit"] {
+        let outside = ["com.apple.securityd", "com.apple.SecurityServer", "com.apple.cfprefsd", "pasteboard", "WebKit"]
+        for service in outside {
             #expect(!SandboxProfile.containedServices.contains { $0.contains(service) }, "\(service)")
         }
         // Reads are allow-listed: the session's folders and system locations, nothing else.

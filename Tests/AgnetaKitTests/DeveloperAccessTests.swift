@@ -543,7 +543,8 @@ import Testing
     #expect(try run("mv .git moved") != 0, "moved the repository's metadata away to replace it")
     // Git itself still works: a new repository, a commit and a branch; that repository's hooks stay out too.
     let committer = "git -c user.name=t -c user.email=t@example.com"
-    #expect(try run("mkdir fresh && cd fresh && git init -q && echo a > a && git add a && \(committer) commit -qm a") == 0)
+    #expect(try run("mkdir fresh && cd fresh && git init -q && echo a > a && git add a") == 0)
+    #expect(try run("cd fresh && \(committer) commit -qm a") == 0)
     #expect(try run("cd fresh && git checkout -qb feature && git status --short") == 0)
     #expect(try run("printf '#!/bin/sh\\n' > fresh/.git/hooks/post-checkout") != 0, "planted a new repository's hook")
 }

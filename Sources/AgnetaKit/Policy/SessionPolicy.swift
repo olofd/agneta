@@ -350,26 +350,30 @@ extension SessionPolicy {
         guard path.hasPrefix("/") else { throw PolicyRejection(field: field, reason: "\(path) isn't an absolute path") }
         let url = URL(filePath: path, directoryHint: .isDirectory).realFileURL
         let resolved = url.path(percentEncoded: false)
-        if resolved == "/" || url.isInside(context.userHome.realFileURL) && context.userHome.realFileURL.isInside(url) {
+        let home = context.userHome.realFileURL
+        if resolved == "/" || url.isInside(home, ignoringCase: true) && home.isInside(url, ignoringCase: true) {
             throw PolicyRejection(field: field, reason: "\(resolved) is too broad")
         }
-        let home = context.userHome.realFileURL
-        if home.isInside(url) {
+        if home.isInside(url, ignoringCase: true) {
             throw PolicyRejection(field: field, reason: "\(resolved) contains your whole home folder")
         }
         let containers = context.userHome.appending(path: "Library/Containers").realFileURL
         let groups = context.userHome.appending(path: "Library/Group Containers").realFileURL
-        if url.isInside(containers) || url.isInside(groups) || containers.isInside(url) || groups.isInside(url) {
+        // Ignoring case: a path that doesn't exist yet keeps the case it was given, and the disk and the sandbox don't.
+        func reaches(_ place: URL) -> Bool {
+            url.isInside(place, ignoringCase: true) || place.isInside(url, ignoringCase: true)
+        }
+        if reaches(containers) || reaches(groups) {
             throw PolicyRejection(field: field, reason: "\(resolved) reaches other apps' private storage")
         }
-        if context.agnetaRoots.contains(where: { url.isInside($0.realFileURL) || $0.realFileURL.isInside(url) }) {
+        if context.agnetaRoots.contains(where: { reaches($0.realFileURL) }) {
             throw PolicyRejection(field: field, reason: "\(resolved) reaches Agneta's own data")
         }
         // Places where a write would outlive the session or reach secrets.
         for sensitive in ["Library/LaunchAgents", "Library/Keychains", ".ssh"].map({
             context.userHome.appending(path: $0).realFileURL
         })
-        where url.isInside(sensitive) || sensitive.isInside(url) {
+        where reaches(sensitive) {
             throw PolicyRejection(field: field, reason: "\(resolved) reaches \(sensitive.lastPathComponent)")
         }
         return url
@@ -396,9 +400,19 @@ extension URL {
     /// True when self equals or lies under `folder` (both canonical file URLs). Compared as written, with only `.` and
     /// `..` removed: `standardizedFileURL` drops a leading /private only when the shorter path exists, so a missing
     /// /private/tmp/a/x was never inside an existing /private/tmp/a, and a check meant to refuse it passed.
-    public func isInside(_ folder: URL) -> Bool {
-        let path = standardized.path(percentEncoded: false).trimmingSuffix("/")
-        let base = folder.standardized.path(percentEncoded: false).trimmingSuffix("/")
+    public func isInside(_ folder: URL) -> Bool { isInside(folder, ignoringCase: false) }
+
+    /// Ignoring case and Unicode normalization too, as APFS (and the sandbox) do by default: for checks that refuse,
+    /// where a path that doesn't exist yet keeps the case it was written in (`~/Library/launchagents` is
+    /// `~/Library/LaunchAgents` once made).
+    public func isInside(_ folder: URL, ignoringCase: Bool) -> Bool {
+        func form(_ url: URL) -> String {
+            let path = url.standardized.path(percentEncoded: false).trimmingSuffix("/")
+            guard ignoringCase else { return path }
+            return path.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
+                .precomposedStringWithCanonicalMapping
+        }
+        let path = form(self), base = form(folder)
         return path == base || path.hasPrefix(base + "/")
     }
 }

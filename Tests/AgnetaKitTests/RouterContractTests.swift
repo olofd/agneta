@@ -823,7 +823,8 @@ actor FakeEngines: EngineSource {
             }
             do {
                 _ = try await once.prompt(session, "hello")
-                Issue.record("an Allow Once session kept running past \(narrowing ? "narrowing" : "removing") the app's access")
+                let change = narrowing ? "narrowing" : "removing"
+                Issue.record("an Allow Once session kept running past \(change) the app's access")
             } catch {}
         }
     }

@@ -122,13 +122,14 @@ import Testing
         let app = AppClient(port: stack.port)
         defer { app.close() }
         try await app.pairAndInitialize("Changed")
+        let folder = JSONValue.string(more.path(percentEncoded: false))
         let answer = try await app.request(
-            "agneta/requestAccess", ["scope": ["tools": "workspace", "folders": [.string(more.path(percentEncoded: false))]]])
+            "agneta/requestAccess", ["scope": ["tools": "workspace", "folders": [folder]]])
         #expect(answer["changed"]?.boolValue == true)
         #expect(answer["access"]?["providers"]?.arrayValue?.count == 1, "a provider taken away in Settings came back")
         #expect(answer["access"]?["scope"]?["sandbox"]?.stringValue == "contained", "developer access came back")
         let folders = answer["access"]?["scope"]?["folders"]?.arrayValue?.compactMap(\.stringValue) ?? []
-        #expect(folders.contains(more.realFileURL.path(percentEncoded: false)) || folders.contains(more.path(percentEncoded: false)))
+        #expect(folders.contains(more.realFileURL.path(percentEncoded: false)))
     }
 
     /// One request waits for the user at a time, also when two arrive at once (an app Agneta can't verify is sent a
@@ -138,7 +139,9 @@ import Testing
         let stack = try await Stack.start(
             port: 47701,
             approve: { request in
-                guard request.current != nil else { return Router.PairingAnswer(accounts: ["brokered"], remember: true) }
+                guard request.current != nil else {
+                    return Router.PairingAnswer(accounts: ["brokered"], remember: true)
+                }
                 asked.add("more")
                 try? await Task.sleep(for: .milliseconds(300))
                 return Router.PairingAnswer(accounts: ["brokered", "native"], remember: true)
