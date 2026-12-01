@@ -67,56 +67,20 @@ final class ClaudeCodeTranscriptLedger: UsageLedger, @unchecked Sendable {
 
     /// The projects folder, and the device it's on: nothing on another (a mount could block a read) is opened.
     private func openProjects() -> (fd: Int32, device: dev_t)? {
-        let path = config.appending(path: "projects").path(percentEncoded: false)
-        let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { return nil }
-        var info = stat()
-        guard fstat(fd, &info) == 0 else {
-            close(fd)
-            return nil
-        }
-        return (fd, info.st_dev)
+        EngineFiles.openRoot(config.appending(path: "projects", directoryHint: .isDirectory))
     }
 
     private static func openFolder(_ name: String, in parent: Int32, device: dev_t) -> Int32? {
-        let fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { return nil }
-        var info = stat()
-        guard fstat(fd, &info) == 0, info.st_dev == device else {
-            close(fd)
-            return nil
-        }
-        return fd
+        EngineFiles.openFolder(name, in: parent, device: device)
     }
 
-    /// The size of a regular file in a folder, without following a link; nil for anything else.
     private static func regularSize(_ name: String, in folder: Int32, device: dev_t) -> Int64? {
-        var info = stat()
-        guard fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG,
-            info.st_dev == device
-        else { return nil }
-        return Int64(info.st_size)
+        EngineFiles.regularSize(name, in: folder, device: device)
     }
 
     /// The entries that pass `keep` among a folder's first `maxNames`, sorted.
     static func names(in folder: Int32, keep: (String) -> Bool = { _ in true }) -> (names: [String], examined: Int) {
-        let copy = dup(folder)
-        guard copy >= 0 else { return ([], 0) }
-        guard let directory = fdopendir(copy) else {
-            close(copy)
-            return ([], 0)
-        }
-        defer { closedir(directory) }
-        var names: [String] = []
-        var examined = 0
-        while examined < maxNames, let entry = readdir(directory) {
-            examined += 1
-            let name = withUnsafeBytes(of: entry.pointee.d_name) {
-                String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
-            }
-            if name != "." && name != ".." && keep(name) { names.append(name) }
-        }
-        return (names.sorted(), examined)
+        EngineFiles.names(in: folder, limit: maxNames, keep: keep)
     }
 
     /// The folder holding `<session>.jsonl`: the preferred one, else any. Found once.
@@ -153,21 +117,10 @@ final class ClaudeCodeTranscriptLedger: UsageLedger, @unchecked Sendable {
         }
     }
 
-    /// Up to `count` new bytes of a regular file from `offset`; nil when it's no longer one. Never blocks: the file
-    /// is checked again once open, and opened non-blocking in case it was swapped for a FIFO in between.
     private static func readNew(_ name: String, in folder: Int32, device: dev_t, from offset: Int64, count: Int)
         -> Data?
     {
-        let fd = openat(folder, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { return nil }
-        defer { close(fd) }
-        var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_dev == device else { return nil }
-        let count = Int(min(Int64(info.st_size) - offset, Int64(count)))
-        guard count > 0 else { return Data() }
-        var data = Data(count: count)
-        let read = data.withUnsafeMutableBytes { pread(fd, $0.baseAddress, count, off_t(offset)) }
-        return read > 0 ? data.prefix(read) : Data()
+        EngineFiles.readNew(name, in: folder, device: device, from: offset, count: count)
     }
 
     // MARK: Reading

@@ -55,4 +55,39 @@ import Testing
                 == "80% of the 5-hour limit used")
         #expect(PlanUsage.describe(.null) == nil)
     }
+
+    /// Every Codex engine on an account writes its CODEX_HOME, so a task can plant what Agneta reads there: a link to
+    /// another task's rollout (its usage, counted as this one's), a FIFO (which would block the read for ever), or a
+    /// line without end (all of it held in memory). None of them is followed, waited on or kept.
+    @Test func aRolloutIsReadAsUntrusted() throws {
+        let home = FileManager.default.temporaryDirectory.appending(
+            path: "agneta-codex-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = home.appending(path: "sessions/2026/11/17", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let call = #"{"type":"token_usage_record","payload":{"response_id":"r","usage":{"input_tokens":1,"output_tokens":1}}}"#
+
+        let elsewhere = home.appending(path: "other-task.jsonl")
+        try (call + "\n").write(to: elsewhere, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(
+            at: folder.appending(path: "rollout-1-linked.jsonl"), withDestinationURL: elsewhere)
+        #expect(CodexRolloutLedger(codexHome: home, session: "linked").read().usage.isEmpty)
+
+        #expect(mkfifo(folder.appending(path: "rollout-1-fifo.jsonl").path(percentEncoded: false), 0o600) == 0)
+        let done = DispatchSemaphore(value: 0)
+        Thread { _ = CodexRolloutLedger(codexHome: home, session: "fifo").read(); done.signal() }.start()
+        #expect(done.wait(timeout: .now() + 2) == .success, "a FIFO in place of the rollout blocked the read")
+
+        let long = folder.appending(path: "rollout-1-long.jsonl")
+        try Data(repeating: UInt8(ascii: "x"), count: CodexRolloutLedger.maxLine + 1).write(to: long)
+        let ledger = CodexRolloutLedger(codexHome: home, session: "long")
+        for _ in 0..<6 { #expect(ledger.read().usage.isEmpty) }
+        let handle = try FileHandle(forWritingTo: long)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(("\n" + call + "\n").utf8))
+        try handle.close()
+        var usage: [[String: JSONValue]] = []
+        for _ in 0..<3 { usage += ledger.read().usage }
+        #expect(usage.map { $0["id"]?.stringValue } == ["r"], "the line after the dropped one is read")
+    }
 }

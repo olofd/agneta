@@ -4,15 +4,25 @@
 // and usage; the turn's model in `turn_context`. Codex counts cached tokens
 // inside input_tokens, so input here is the uncached part, as other engines report it.
 // Read incrementally from where the last read stopped.
+//
+// CODEX_HOME is the account's, and every Codex engine on the account writes it: the file is read as untrusted
+// (EngineFiles), at most `chunk` bytes per read, and a line longer than `maxLine` is dropped.
+import Darwin
 import Foundation
 
 final class CodexRolloutLedger: UsageLedger, @unchecked Sendable {
     let codexHome: URL
     let session: String
+    /// Bytes read in one read, and the longest line kept.
+    static let chunk = 4 << 20
+    static let maxLine = 16 << 20
+    /// Entries looked at in each folder of `sessions/YYYY/MM/DD` while finding the session's file.
+    static let maxNames = 4096
     private let lock = NSLock()
-    private var file: URL?
-    private var offset: UInt64 = 0
+    private var file: (folders: [String], name: String)? // below `sessions`, once found
+    private var offset: Int64 = 0
     private var partial = Data()
+    private var discarding = false // inside a line too long to keep
     private var models: [String: String] = [:] // turn id → model
     private var plan: JSONValue? // the plan's limits, from the latest token_count
 
@@ -21,26 +31,61 @@ final class CodexRolloutLedger: UsageLedger, @unchecked Sendable {
         self.session = session
     }
 
-    private func locate() -> URL? {
-        let sessions = codexHome.appending(path: "sessions", directoryHint: .isDirectory)
-        guard let walker = FileManager.default.enumerator(at: sessions, includingPropertiesForKeys: nil) else {
-            return nil
+    /// The session's file: newest day first, each folder level opened without following links.
+    private func locate(_ sessions: Int32, device: dev_t) -> (folders: [String], name: String)? {
+        func folders(in fd: Int32) -> [String] {
+            EngineFiles.names(in: fd, limit: Self.maxNames) { $0.allSatisfy(\.isNumber) }.names.reversed()
         }
-        for case let url as URL in walker
-        where url.lastPathComponent.hasPrefix("rollout-") && url.lastPathComponent.hasSuffix("\(session).jsonl") {
-            return url
+        let suffix = "-\(session).jsonl"
+        for year in folders(in: sessions) {
+            guard let y = EngineFiles.openFolder(year, in: sessions, device: device) else { continue }
+            defer { close(y) }
+            for month in folders(in: y) {
+                guard let m = EngineFiles.openFolder(month, in: y, device: device) else { continue }
+                defer { close(m) }
+                for day in folders(in: m) {
+                    guard let d = EngineFiles.openFolder(day, in: m, device: device) else { continue }
+                    defer { close(d) }
+                    let found = EngineFiles.names(in: d, limit: Self.maxNames) {
+                        $0.hasPrefix("rollout-") && $0.hasSuffix(suffix)
+                    }.names
+                    if let name = found.first(where: { EngineFiles.regularSize($0, in: d, device: device) != nil }) {
+                        return ([year, month, day], name)
+                    }
+                }
+            }
         }
         return nil
     }
 
+    /// New bytes of the session's file, if it's (still) a regular file where it was found.
+    private func readNew() -> Data? {
+        guard let (sessions, device) = EngineFiles.openRoot(codexHome.appending(path: "sessions")) else { return nil }
+        defer { close(sessions) }
+        if file == nil { file = locate(sessions, device: device) }
+        guard let file else { return nil }
+        var folder = dup(sessions)
+        for name in file.folders {
+            guard let next = EngineFiles.openFolder(name, in: folder, device: device) else {
+                close(folder)
+                return nil
+            }
+            close(folder)
+            folder = next
+        }
+        defer { close(folder) }
+        return EngineFiles.readNew(file.name, in: folder, device: device, from: offset, count: Self.chunk)
+    }
+
     func read() -> (messages: [[String: JSONValue]], usage: [[String: JSONValue]], problem: String?) {
         lock.withLock {
-            if file == nil { file = locate() }
-            guard let file, let handle = try? FileHandle(forReadingFrom: file) else { return ([], [], nil) }
-            defer { try? handle.close() }
-            try? handle.seek(toOffset: offset)
-            let data = handle.readDataToEndOfFile()
-            offset += UInt64(data.count)
+            guard var data = readNew(), !data.isEmpty else { return ([], [], nil) }
+            offset += Int64(data.count)
+            if discarding { // only what follows the end of the line too long to keep
+                guard let newline = data.firstIndex(of: UInt8(ascii: "\n")) else { return ([], [], nil) }
+                data = data[data.index(after: newline)...]
+                discarding = false
+            }
             partial.append(data)
             var usage: [[String: JSONValue]] = []
             while let newline = partial.firstIndex(of: UInt8(ascii: "\n")) {
@@ -74,6 +119,10 @@ final class CodexRolloutLedger: UsageLedger, @unchecked Sendable {
                     ])
                 default: break
                 }
+            }
+            if partial.count > Self.maxLine {
+                partial = Data()
+                discarding = true
             }
             return ([], usage, nil)
         }
