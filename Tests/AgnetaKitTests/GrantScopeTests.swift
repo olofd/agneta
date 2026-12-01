@@ -30,6 +30,32 @@ import Testing
         }
     }
 
+    /// No folder an app asks for may reach Agneta's own working places: every app's workspace and build caches, and
+    /// Agneta's items in the temp folder (engines' temp folders, the broker's socket). Granted, they would let a session
+    /// work in another app's workspace or plant files in its build caches, and developer access would allow them back
+    /// past the rule that keeps them out. Elsewhere in the temp folder is fine.
+    @Test func aScopeCantReachAgnetasWorkingPlaces() throws {
+        let workspaces = FileManager.default.temporaryDirectory.appending(
+            path: "scope-\(UUID().uuidString.prefix(8)) Workspaces", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: workspaces, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workspaces) }
+        let context = PolicyContext(userHome: home, agnetaRoots: [], appWorkspaces: workspaces)
+        let temp = FileManager.default.temporaryDirectory
+        for folder in [
+            workspaces, workspaces.appending(path: "another-app"), workspaces.appending(path: ".build-caches/g1"),
+            temp, temp.appending(path: "agneta-e1234abcd"), temp.deletingLastPathComponent()
+        ] {
+            #expect(throws: PolicyRejection.self, "\(folder.path(percentEncoded: false))") {
+                _ = try GrantScope.requested(
+                    ["folders": [.string(folder.path(percentEncoded: false))]], context: context, known: [])
+            }
+        }
+        let project = temp.appending(path: "a-project", directoryHint: .isDirectory)
+        let fine = try GrantScope.requested(
+            ["folders": [.string(project.path(percentEncoded: false))]], context: context, known: [])
+        #expect(fine.folders.count == 1)
+    }
+
     @Test func aSessionMustFitItsGrant() throws {
         // As pairing stores it: resolved (/tmp is /private/tmp), and never resolved again.
         let grant = Router.Grant(app: "App", accounts: ["a"], tools: .read, folders: ["/private/tmp/allowed"])

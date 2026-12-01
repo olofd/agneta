@@ -70,7 +70,9 @@ public enum GrantScope {
                 guard let path = item.stringValue else {
                     throw PolicyRejection(field: "scope.folders", reason: "expected absolute paths")
                 }
-                request.folders.append(try SessionPolicy.canonical(path, field: "scope.folders", context: context))
+                let folder = try SessionPolicy.canonical(path, field: "scope.folders", context: context)
+                try refuseAgnetaWork(folder, context: context)
+                request.folders.append(folder)
             }
         }
         if let raw = fields["sandbox"] {
@@ -169,6 +171,33 @@ public enum GrantScope {
     /// Whether the app connecting with a verified grant's token is still that app: same signing identifier and
     /// team, with a checkable signature. A token alone (copied to another program) isn't enough. Grants made
     /// without a verified identity have nothing to compare, and pass.
+    /// Agneta's own working places, which no folder an app is granted may reach: every app's workspace and build
+    /// caches (the app gets its own workspace without asking), and Agneta's items in the temp folder (engines' temp
+    /// folders, the tool broker's socket, downloads), or the temp folder whole. A folder elsewhere in the temp folder
+    /// is the app's to ask for.
+    static func refuseAgnetaWork(_ folder: URL, context: PolicyContext) throws {
+        func reaches(_ place: URL) -> Bool { folder.isInside(place) || place.isInside(folder) }
+        let reason = "\(folder.path(percentEncoded: false)) reaches Agneta's own working files"
+        if let workspaces = context.appWorkspaces?.realFileURL, reaches(workspaces) {
+            throw PolicyRejection(field: "scope.folders", reason: reason)
+        }
+        let temp = FileManager.default.temporaryDirectory.realFileURL
+        if temp.isInside(folder) { throw PolicyRejection(field: "scope.folders", reason: reason) }
+        let base = temp.path(percentEncoded: false).trimmingSuffix("/") + "/"
+        let inside = folder.path(percentEncoded: false)
+        if inside.hasPrefix(base), let name = inside.dropFirst(base.count).split(separator: "/").first,
+            String(name).wholeMatch(of: agnetaTempItem) != nil
+        {
+            throw PolicyRejection(field: "scope.folders", reason: reason)
+        }
+    }
+
+    /// What Agneta keeps in the temp folder: Claude Code engines' temp folders (`agneta-e…`, ClaudeCodeAdapter), a
+    /// Claude plan's (`agneta-c…`, Subscription), the tool broker's socket (`agneta-<pid>-<id>.sock`, EngineSupervisor),
+    /// downloads in progress, and app workspaces where there's no data folder for them.
+    nonisolated(unsafe) static let agnetaTempItem =
+        /agneta-(?:[ec][0-9a-z]{1,8}|[0-9]+-[0-9a-f]{8}\.sock|download-[0-9A-F-]{36}|apps)/
+
     public static func identityMatches(_ grant: Router.Grant, _ peer: PeerIdentity?) -> Bool {
         guard grant.verified else { return true }
         guard let peer, peer.trusted, peer.identifier == grant.identifier else { return false }
