@@ -768,6 +768,52 @@ actor FakeEngines: EngineSource {
         #expect(await saved.last?.id == renewed.id) // the remembered one wasn't touched
     }
 
+    /// A session belongs to the grant it opened under. Pairing again on the same connection (here Allow Once, with
+    /// fewer providers) moves the connection to the new grant, but must not carry the earlier grant's sessions out of
+    /// its reach: removing the earlier grant stops them, as Remove Access promises.
+    @Test func removingAccessStopsSessionsOfAConnectionThatPairedAgain() async throws {
+        let saved = SavedGrants()
+        let answers = Answers([
+            Router.PairingAnswer(accounts: ["brokered", "native"], remember: true),
+            Router.PairingAnswer(accounts: ["native"], remember: false)
+        ])
+        let stack = try await Stack.start(
+            port: 47695, commit: { hash, grant, replacing in await saved.commit(hash, grant, replacing: replacing) }
+        ) { _ in await answers.next() }
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Twice")
+        let first = try #require(await saved.last)
+        let session = try await stack.session(app, account: "brokered")
+        _ = try await app.request("agneta/pair", ["name": "Twice"])
+
+        await stack.router.revoke(grant: first.id)
+        do {
+            _ = try await app.prompt(session, "hello")
+            Issue.record("a session on the removed grant still answers after its connection paired again")
+        } catch {}
+    }
+
+    /// The same for a connection that initializes again with another grant's token: the sessions it opened under the
+    /// first one stop, as they belong to it.
+    @Test func initializingWithAnotherGrantStopsTheEarlierGrantsSessions() async throws {
+        let stack = try await Stack.start(port: 47697)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port), other = AppClient(port: stack.port)
+        defer { app.close(); other.close() }
+        try await app.pairAndInitialize("First")
+        let session = try await stack.session(app, account: "brokered")
+        let paired = try await other.request("agneta/pair", ["name": "Second"])
+        let token = try #require(paired["token"]?.stringValue)
+        _ = try await app.request(
+            "initialize", ["protocolVersion": 1, "_meta": ["agneta": ["token": .string(token)]]])
+        do {
+            _ = try await app.prompt(session, "hello")
+            Issue.record("a session of the earlier grant still answers on a connection that moved to another")
+        } catch {}
+    }
+
     /// A connection without a grant is anything on this Mac, so it gets little: a few at a time, small messages, and
     /// not for ever. A refused one is closed, which the app sees as its requests failing.
     @Test func connectionsWithoutAGrantAreBounded() async throws {

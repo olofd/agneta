@@ -71,6 +71,7 @@ Two calls work on a connection that hasn't paired, so an app can find out whethe
    - **Pairing again** with Always Allow, for an app that has remembered access already, replaces that access instead of adding to it, and the old token stops working. The approval window says so.
      - A **verified** app (the same signing identity) keeps its grant: its workspace and tasks to resume, with what the user just allowed. Its other open connections get the new access at once, as `agneta/accessChanged`; their sessions outside it stop, with `agneta/sessionStopped`.
      - An app Agneta **can't verify** is known only by its name, which another program could give, so its new grant starts afresh: a new workspace, and none of the earlier tasks to resume. The earlier grant is removed, and connections still using it are closed.
+   - A task belongs to the grant it was opened under. A connection that moves to another grant (by pairing again, or by `initialize` with another token) has the tasks it opened under the earlier one stopped, with `agneta/sessionStopped`.
    - A scope Agneta can't accept (a folder it protects, an unknown field, kind or engine) is refused with `-32602` before the user is asked; the reason lists what there is.
    - Don't Allow: error `-32002`. Closing the approval window, or leaving it unanswered for 5 minutes, is the same.
    - Several apps asking at once are shown one at a time. An app that disconnects while waiting withdraws its request.

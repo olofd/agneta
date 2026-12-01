@@ -90,6 +90,16 @@ extension Router {
         return unmet
     }
 
+    /// A connection takes `grant` (it paired, or initialized with a token). One it held before (it paired again, or
+    /// initialized with another token) takes its sessions with it: they stop, since they belong to that grant, not to
+    /// the connection, and nothing else would stop them when that grant is removed or narrowed.
+    func move(_ appID: UUID, to grant: Grant) async {
+        let earlier = apps[appID]?.grant?.id
+        apps[appID]?.grant = grant
+        guard let earlier, earlier != grant.id else { return }
+        for (session, entry) in sessions where entry.app == appID && entry.grant != grant.id { await stop(session) }
+    }
+
     func admits(_ app: UUID, size: Int) -> Bool { size <= concurrency.unpairedFrame || apps[app]?.grant != nil }
 
     func closeIfUnpaired(_ id: UUID) async {
@@ -289,7 +299,7 @@ extension Router {
             }
             tokens[hash] = grant
             if !answer.remember { onceTokens[appID] = hash }
-            apps[appID]?.grant = grant // the live entry, not a copy from before the approval
+            await move(appID, to: grant) // the live entry, not a copy from before the approval
             onEvent(
                 .paired(tokenHash: hash, grant: grant, replaced: earlier.flatMap { $0.id == grant.id ? nil : $0.id }))
             // The app's other connections on the earlier grant: a renewed one's get what was just allowed (their
@@ -324,8 +334,7 @@ extension Router {
                 }
             }
             traces?.mask.register(token)
-            app.grant = grant
-            apps[appID] = app
+            await move(appID, to: grant)
             return .success(initializeResult(grant))
         }
         guard let grant = app.grant else { return .failure(Self.notPaired) }

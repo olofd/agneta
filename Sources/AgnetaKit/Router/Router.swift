@@ -226,6 +226,9 @@ public actor Router {
         var limitHit: LimitHit?
         /// Whose usage its turns count toward (Grant.meter).
         var meter = ""
+        /// The grant it opened under, and belongs to: removing or narrowing that grant reaches it, whichever
+        /// connection it's on now.
+        var grant = ""
         /// The results it declared when it opened (agneta/result), if any.
         var results: ResultDeclaration?
         /// Result tool calls in progress, by the engine's call id: the result each submits, for tagging its updates
@@ -423,7 +426,7 @@ public actor Router {
     /// sessions that no longer fit stop, and its apps hear what they may use.
     func apply(_ grant: Grant) async {
         for (appID, app) in apps where app.grant?.id == grant.id { apps[appID]?.grant = grant }
-        for (session, entry) in sessions where apps[entry.app]?.grant?.id == grant.id {
+        for (session, entry) in sessions where entry.grant == grant.id {
             if !Self.fits(
                 account: entry.account, engine: entry.lease.engine.id, policy: entry.policy, sandbox: entry.sandbox,
                 grant: grant)
@@ -676,8 +679,9 @@ public actor Router {
         tokens = tokens.filter { $0.value.id != id }
         let affected = apps.filter { $0.value.grant?.id == id }.map(\.key)
         for appID in affected { apps[appID]?.grant = nil }
+        // Its sessions, on whichever connection: one that paired again since holds another grant now.
+        for (session, entry) in sessions where entry.grant == id { await stop(session) }
         for appID in affected {
-            for (session, entry) in sessions where entry.app == appID { await stop(session) }
             if let app = apps[appID] { await hangUp(app, reason: "access removed") }
         }
         // Its usage goes with it, its stopped turns' included, unless an Allow Once grant still counts against it.

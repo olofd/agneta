@@ -276,13 +276,14 @@ extension Router {
     }
 
     /// Makes a session reachable, by Agneta's id and by the engine's. Returns its generation.
-    func register(_ id: String, app: UUID, meter: String, plan: Plan, lease: EngineLease, engineSession: String) -> UUID
+    func register(_ id: String, app: UUID, grant: Grant, plan: Plan, lease: EngineLease, engineSession: String) -> UUID
     {
         var session = Session(
             app: app, account: plan.account, lease: lease, engineSession: engineSession, policy: plan.policy,
             appServers: Set(plan.servers.compactMap { $0["name"]?.stringValue }))
         session.sandbox = plan.sandbox
-        session.meter = meter
+        session.meter = grant.meter
+        session.grant = grant.id
         session.results = plan.results
         sessions[id] = session
         byEngine[key(lease.key, engineSession)] = id
@@ -434,7 +435,7 @@ extension Router {
             return .failure(refusal)
         }
         let generation = register(
-            id, app: appID, meter: grant.meter, plan: plan, lease: lease, engineSession: engineSession)
+            id, app: appID, grant: grant, plan: plan, lease: lease, engineSession: engineSession)
         await deliverEarly(lease, engineSession)
         do {
             try await prepare(lease, engineSession, instructions: plan.instructions)
@@ -523,7 +524,7 @@ extension Router {
         }
         // Registered before loading, so the replayed history reaches the app under Agneta's id.
         let generation = register(
-            id, app: appID, meter: grant.meter, plan: plan, lease: lease, engineSession: engineSession)
+            id, app: appID, grant: grant, plan: plan, lease: lease, engineSession: engineSession)
         let trace = startTrace(
             traces, task: id, accountID: plan.account, lease: lease, engineSession: engineSession, request: params,
             resumed: true)
@@ -667,7 +668,7 @@ extension Router {
             return .failure(refusal)
         }
         let generation = register(
-            id, app: appID, meter: grant.meter, plan: plan, lease: lease, engineSession: engineSession)
+            id, app: appID, grant: grant, plan: plan, lease: lease, engineSession: engineSession)
         await deliverEarly(lease, engineSession)
         do {
             let result = try await lease.peer.request(
