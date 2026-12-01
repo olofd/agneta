@@ -795,6 +795,39 @@ actor FakeEngines: EngineSource {
         } catch {}
     }
 
+    /// Settings lists an app once, by its remembered grant; its Allow Once connections are the same app. Removing the
+    /// app's access, or narrowing it, reaches them too: nothing of the app keeps running past it.
+    @Test func removingOrNarrowingAccessReachesTheAppsAllowOnceConnections() async throws {
+        for narrowing in [false, true] {
+            let saved = SavedGrants()
+            let answers = Answers([
+                Router.PairingAnswer(accounts: ["brokered", "native"], remember: true),
+                Router.PairingAnswer(accounts: ["brokered", "native"], remember: false)
+            ])
+            let stack = try await Stack.start(
+                port: narrowing ? 47699 : 47698,
+                commit: { hash, grant, replacing in await saved.commit(hash, grant, replacing: replacing) }
+            ) { _ in await answers.next() }
+            defer { stack.stop() }
+            let remembered = AppClient(port: stack.port), once = AppClient(port: stack.port)
+            defer { remembered.close(); once.close() }
+            try await remembered.pairAndInitialize("Twice")
+            let grant = try #require(await saved.last)
+            try await once.pairAndInitialize("Twice")
+            let session = try await stack.session(once, account: "brokered")
+            if narrowing {
+                try await stack.router.setAccess(
+                    grant: grant.id, accounts: ["native"], engines: .all, sandbox: grant.sandbox)
+            } else {
+                await stack.router.revoke(grant: grant.id)
+            }
+            do {
+                _ = try await once.prompt(session, "hello")
+                Issue.record("an Allow Once session kept running past \(narrowing ? "narrowing" : "removing") the app's access")
+            } catch {}
+        }
+    }
+
     /// The same for a connection that initializes again with another grant's token: the sessions it opened under the
     /// first one stop, as they belong to it.
     @Test func initializingWithAnotherGrantStopsTheEarlierGrantsSessions() async throws {

@@ -17,6 +17,15 @@ public enum EngineAllowance: Sendable, Equatable, Hashable, Codable {
         }
     }
 
+    /// What both allow.
+    public func intersection(_ other: EngineAllowance) -> EngineAllowance {
+        switch (self, other) {
+        case (.all, _): other
+        case (_, .all): self
+        case (.only(let a), .only(let b)): .only(a.intersection(b))
+        }
+    }
+
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.singleValueContainer()
         switch self {

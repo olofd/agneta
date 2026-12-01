@@ -403,19 +403,29 @@ public actor Router {
 
     /// Changes which providers and engines an app may use, for every connection holding the grant, and saves it.
     /// Sessions that no longer fit (on a provider or engine taken away) stop; the app hears `agneta/accessChanged`.
+    /// The app's Allow Once grants, which Settings doesn't list, are narrowed with it, never widened: they keep only what
+    /// both the user's choice then and this one allow.
     public func setAccess(grant id: String, accounts allowed: [String], engines: EngineAllowance, sandbox: Sandbox)
         async throws
     {
-        for (hash, grant) in tokens where grant.id == id {
+        func narrowed(_ grant: Grant) -> Grant {
             var changed = grant
-            changed.accounts = allowed
-            changed.engines = engines
-            changed.sandbox = sandbox
+            if grant.id == id {
+                (changed.accounts, changed.engines, changed.sandbox) = (allowed, engines, sandbox)
+            } else {
+                changed.accounts = grant.accounts.filter(allowed.contains)
+                changed.engines = grant.engines.intersection(engines)
+                changed.sandbox = min(grant.sandbox, sandbox)
+            }
+            return changed
+        }
+        for (hash, grant) in tokens where grant.id == id || grant.countsAs == id {
+            let changed = narrowed(grant)
             if changed.remembered, let commit { try await commit(hash, changed, nil) }
             // Access removed while the change was saved stays removed (AgnetaRuntime.setAccess deletes the saved row again).
             // Whatever else changed meanwhile (its limits) stays as it is now.
-            guard var current = tokens[hash], current.id == id else { continue }
-            (current.accounts, current.engines, current.sandbox) = (allowed, engines, sandbox)
+            guard var current = tokens[hash], current.id == grant.id else { continue }
+            (current.accounts, current.engines, current.sandbox) = (changed.accounts, changed.engines, changed.sandbox)
             tokens[hash] = current
             onEvent(.grantChanged(tokenHash: hash, grant: current))
             await apply(current)
@@ -675,7 +685,15 @@ public actor Router {
 
     /// Removes an app's access: its token stops working, its live connections lose the grant at once
     /// (before anything can suspend), its sessions stop, and its connections close.
+    /// Removes an app's access: the grant, and its Allow Once grants with it (Settings lists only the app, so removing
+    /// it must leave nothing of the app running).
     public func revoke(grant id: String) async {
+        let once = Set(tokens.values.filter { $0.countsAs == id }.map(\.id))
+        // Allow Once first, so the grant's usage goes with the last of them.
+        for grant in once.sorted() + [id] { await revokeOne(grant) }
+    }
+
+    private func revokeOne(_ id: String) async {
         tokens = tokens.filter { $0.value.id != id }
         let affected = apps.filter { $0.value.grant?.id == id }.map(\.key)
         for appID in affected { apps[appID]?.grant = nil }
