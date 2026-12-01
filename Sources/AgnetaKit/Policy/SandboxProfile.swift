@@ -45,6 +45,11 @@ public struct SandboxProfile: Sendable {
     public var anyRemote = false
     /// Developer access: commands may use the Security service too, which TLS certificate checks need.
     public var developer = false
+    /// Loopback ports never reached, whatever else is allowed: Agneta's own (its apps' port and diagnostics, release's
+    /// and development's, and an isolated instance's), so nothing a task runs can ask Agneta for a grant or read its
+    /// traces, even under developer access's every-port loopback.
+    public var closedPorts: [Int] = SandboxProfile.agnetaPorts
+    public static let agnetaPorts = [47321, 47323, 47331, 47333]
 
     /// System locations every process needs: binaries, libraries, the toolchain, settings.
     public static let systemReadable =
@@ -158,6 +163,16 @@ public struct SandboxProfile: Sendable {
         return pinned.filter { FileManager.default.fileExists(atPath: $0) }.sorted().map(Self.quoted)
     }
 
+    /// Sandbox regular expressions for git's settings and hooks under each folder: `.git` itself, and inside any `.git`
+    /// (submodules' and worktrees' included) `hooks`, `config` and `config.worktree`.
+    static func gitProtected(_ folders: [URL]) -> [String] {
+        Set(folders.map { $0.path(percentEncoded: false).trimmingSuffix("/") }).sorted().compactMap { root in
+            guard !root.contains("\""), !root.isEmpty else { return nil }
+            let base = NSRegularExpression.escapedPattern(for: root)
+            return "^\(base)/(.*/)?\\.git(/(.*/)?(hooks(/.*)?|config|config\\.worktree))?$"
+        }
+    }
+
     public func render() -> String {
         let writableRules = writable.map { "(subpath \(quote($0)))" }
         // Reading a folder's contents needs it to be allowed; listing the way there needs its ancestors.
@@ -202,6 +217,9 @@ public struct SandboxProfile: Sendable {
             for path in denialPaths(folder) { rules.append("(deny file-write* (subpath \(path)))") }
         }
         for folder in pinnedFolders() { rules.append("(deny file-write-unlink file-write-create (literal \(folder)))") }
+        // Git's own settings and hooks in any repository inside a writable folder, and the `.git` entry itself (a
+        // worktree's file could point git at a folder of hooks): what git runs later, as the user, outside any sandbox.
+        for pattern in Self.gitProtected(writable) { rules.append("(deny file-write* (regex #\"\(pattern)\"))") }
         rules.append("(allow file-read-metadata)")
         // Network: deny, then allow only what the session needs.
         // Name lookups go through mDNSResponder. Engines need them for their provider, and developer access for the
@@ -221,6 +239,7 @@ public struct SandboxProfile: Sendable {
         for socket in unixSockets {
             rules.append("(allow network-outbound (remote unix-socket (path-literal \(quote(socket)))))")
         }
+        for port in closedPorts { rules.append("(deny network-outbound (remote tcp \"localhost:\(port)\"))") }
         if ownLoopbackServer {
             rules.append("(allow network-bind (local tcp \"localhost:*\"))")
             rules.append("(allow network-inbound (local tcp \"localhost:*\"))")

@@ -177,7 +177,7 @@ extension EngineAdapter {
     public func forkSession(
         _ engineSession: String, cwd: URL, servers: [JSONValue], policy: SessionPolicy, instructions: String?
     ) -> EngineRequest? { nil }
-    public func forkSeed(kind: AccountKind) -> [String]? { nil }
+    public func forkSeed(kind: AccountKind, session: String, cwd: URL) -> [String]? { nil }
     public func forkRefusal(source: URL?, cwd: URL) -> String? { nil }
     public func loadSession(
         _ engineSession: String, cwd: URL, servers: [JSONValue], policy: SessionPolicy, instructions: String?
@@ -252,9 +252,10 @@ public protocol EngineAdapter: Sendable {
     func forkSession(
         _ engineSession: String, cwd: URL, servers: [JSONValue], policy: SessionPolicy, instructions: String?
     ) -> EngineRequest?
-    /// The folders of the source's engine home (relative paths) a native fork's fresh home starts with, where the engine
-    /// keeps a task's conversation in its own home on this kind of account; nil where the account's folder holds it.
-    func forkSeed(kind: AccountKind) -> [String]?
+    /// What of the source's engine home (relative paths) a native fork's fresh home starts with, where the engine keeps
+    /// a task's conversation in its own home on this kind of account: `session` (the engine's id) worked in `cwd`. Nil
+    /// where the account's folder holds it.
+    func forkSeed(kind: AccountKind, session: String, cwd: URL) -> [String]?
     /// Why the engine can't fork a task saved in `source` (its folder) into `cwd`, or nil.
     func forkRefusal(source: URL?, cwd: URL) -> String?
     /// Fork: export a session's conversation, import it as a new session, and read the new id.

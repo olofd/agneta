@@ -148,11 +148,15 @@ public struct TurnResult: Sendable, Equatable {
         let waiters = enqueueWaiters; enqueueWaiters.removeAll()
         for waiter in waiters { waiter.resume() }
     }
-    public func steer(_ text: String) async throws -> JSONValue { try await steer([.text(text)]) }
-    public func steer(_ content: [ContentBlock]) async throws -> JSONValue {
+    /// Adds input to this turn. `messageId` names the message: the same id again isn't delivered twice
+    /// (`"delivery": "duplicate"`).
+    public func steer(_ text: String, messageId: String? = nil) async throws -> JSONValue {
+        try await steer([.text(text)], messageId: messageId)
+    }
+    public func steer(_ content: [ContentBlock], messageId: String? = nil) async throws -> JSONValue {
         await waitUntilEnqueued()
         guard !done, session.turn === self else { throw AgnetaError(.noTurnRunning, "This turn has ended.") }
-        return try await session.steer(content)
+        return try await session.steer(content, messageId: messageId)
     }
     func push(_ event: TurnEvent) {
         guard !done else { return }
@@ -286,10 +290,15 @@ public struct TurnResult: Sendable, Equatable {
         try requireActive()
         try await connection.notify("session/cancel", params: ["sessionId": .string(id)])
     }
-    public func steer(_ text: String) async throws -> JSONValue { try await steer([.text(text)]) }
-    public func steer(_ content: [ContentBlock]) async throws -> JSONValue {
-        try await request(
-            "agneta/steer", params: ["sessionId": .string(id), "prompt": try JSONValue(encoding: content)])
+    public func steer(_ text: String, messageId: String? = nil) async throws -> JSONValue {
+        try await steer([.text(text)], messageId: messageId)
+    }
+    /// Adds input to the running turn (`agneta/steer`). `messageId` names the message: the same id again in this
+    /// session isn't delivered twice (`"delivery": "duplicate"`).
+    public func steer(_ content: [ContentBlock], messageId: String? = nil) async throws -> JSONValue {
+        var params: [String: JSONValue] = ["sessionId": .string(id), "prompt": try JSONValue(encoding: content)]
+        if let messageId { params["messageId"] = .string(messageId) }
+        return try await request("agneta/steer", params: .object(params))
     }
     public func close(options: RequestOptions = .init()) async throws {
         guard ended == nil else { return }

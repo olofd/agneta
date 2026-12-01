@@ -33,6 +33,8 @@ public protocol EngineSource: Sendable {
     /// A new engine home for `account` that starts with a copy of these folders of an earlier lease's home (a native
     /// fork's, where the engine keeps conversations in its home). Returns the new home's key, for `open`.
     func seed(account: String, from key: String, paths: [String]) async throws -> String
+    /// Removes a home `seed` made whose fork didn't open (and anything an engine started on it wrote).
+    func discard(account: String, key: String) async
     /// Called when a session ends; a dedicated engine stops, a shared one stays.
     func release(_ lease: EngineLease) async
     /// An engine said its plan's login ran out: renew it now, outside any sandbox (ClaudeCodeSignIn.renew). Whether
@@ -45,6 +47,7 @@ extension EngineSource {
     public func seed(account: String, from key: String, paths: [String]) async throws -> String {
         throw RPCError(code: RPCError.internalError, message: "This Agneta can't copy an engine's home")
     }
+    public func discard(account: String, key: String) async {}
 }
 
 public actor EngineSupervisor: EngineSource {
@@ -68,6 +71,8 @@ public actor EngineSupervisor: EngineSource {
         public var agnetaRoots: [URL]
         /// How a contained session's sockets and ports are checked again before each command (ToolReach).
         public var reach: ToolReach.Lookup
+        /// Agneta's own listening ports, which no engine or command reaches (SandboxProfile.closedPorts).
+        public var agnetaPorts: [Int] = SandboxProfile.agnetaPorts
 
         public init(
             shellTool: URL, root: URL, engineLoopbackPorts: [Int] = [], confine: Bool = true,
@@ -334,21 +339,39 @@ public actor EngineSupervisor: EngineSource {
         let from = EngineHomes.home(root: configuration.root, key: source)
         let home = try OwnFolder.ensure(
             EngineHomes.home(root: configuration.root, key: key), under: configuration.root)
-        for path in paths where !path.contains("..") && !path.hasPrefix("/") {
-            let item = from.appending(path: path)
-            // Only a real folder or file of the engine's: a link a session planted in its home is never followed.
-            var info = stat()
-            guard lstat(item.path(percentEncoded: false), &info) == 0, info.st_mode & S_IFMT != S_IFLNK else {
-                continue
+        do {
+            for path in paths where !path.split(separator: "/").contains("..") && !path.hasPrefix("/") {
+                // Every folder on the way must be the source home's own, never a link a session planted there.
+                var inside = from
+                var linked = false
+                for part in path.split(separator: "/").dropLast() {
+                    inside = inside.appending(path: String(part))
+                    var info = stat()
+                    if lstat(inside.path(percentEncoded: false), &info) == 0, info.st_mode & S_IFMT == S_IFLNK {
+                        linked = true
+                    }
+                }
+                guard !linked else { continue }
+                try HomeCopy.copy(from.appending(path: path), to: home.appending(path: path))
             }
-            let target = home.appending(path: path)
-            try FileManager.default.createDirectory(
-                at: target.deletingLastPathComponent(), withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700])
-            // A clone on APFS: instant, and the copy diverges from the source from here on.
-            try FileManager.default.copyItem(at: item, to: target)
+        } catch {
+            // Never half a copy of a conversation left behind.
+            try? FileManager.default.removeItem(at: home)
+            throw error
         }
         return key
+    }
+
+    /// Removes a seeded home whose fork didn't open, once no engine runs on it.
+    public func discard(account: String, key: String) async {
+        guard key.hasPrefix(account + "/"), !key.contains(".."), !EngineKeys.isShared(key) else { return }
+        let deadline = ContinuousClock.now + .seconds(20)
+        while stopping.contains(key) || starting[key] != nil || running[key].map({ !$0.process.hasExited }) == true,
+            ContinuousClock.now < deadline
+        {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        try? FileManager.default.removeItem(at: EngineHomes.home(root: configuration.root, key: key))
     }
 
     private func spawn(
@@ -416,6 +439,7 @@ public actor EngineSupervisor: EngineSource {
             tools.writable += launch.toolWritable
             tools.verbatim.formUnion(owned)
             tools.literalRoots = trusted
+            tools.closedPorts = configuration.agnetaPorts
             let toolProfile = tools.render()
             var environment = [
                 "PATH": (SandboxProfile.xcodeTools + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]).joined(separator: ":"),
@@ -478,6 +502,7 @@ public actor EngineSupervisor: EngineSource {
             profile.literalRoots = trusted
             profile.ownLoopbackServer = launch.ownLoopbackServer
             profile.exceptions = launch.exceptions
+            profile.closedPorts = configuration.agnetaPorts
             if dedicated, let broker { profile.unixSockets = [URL(filePath: broker.socketPath)] }
             if !dedicated { profile.loopbackPorts = []; profile.allLoopback = true }
             // Developer access: engines that run their own tools run them in this profile, so it gets the same reach.

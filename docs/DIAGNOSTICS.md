@@ -130,7 +130,7 @@ Settings → Activity shows each task's summary and timeline, and exports the sa
 
 ## Agneta's operational log
 
-`~/Library/Logs/Agneta/agneta.jsonl` (development builds: `Logs/Agneta Dev`): JSON lines of what Agneta itself did, such as starts, pairing, tasks, limits (`app-limit-reached`, `app-limits-changed`), sign-in and reset, and in Agneta Dev each developer script grant: `script-grant-accepted` (its id, name, checkout, script, pid, mode, folders, expiry), `script-grant-refused` (with the one-sentence reason) and `script-grant-ended` (process exited, revoked, expired or checkout removed), never its token. Ids, names, counts and timing only, never prompts, tool content, tokens or keys; values are masked again on write. Rotated by size and kept 7 days.
+`~/Library/Logs/Agneta/agneta.jsonl` (development builds: `Logs/Agneta Dev`): JSON lines of what Agneta itself did, such as starts, pairing, tasks, limits (`app-limit-reached`, `app-limits-changed`), sign-in and reset, and in Agneta Dev each developer script grant: `script-grant-accepted` (its id, name, checkout, script, pid, mode, folders, expiry), `script-grant-refused` (with the one-sentence reason; at most 10 a minute) and `script-grant-ended` (process exited, revoked, expired or checkout removed), never its token. Ids, names, counts and timing only, never prompts, tool content, tokens or keys; values are masked again on write. Rotated by size and kept 7 days.
 
 ## Retention
 

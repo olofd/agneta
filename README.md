@@ -276,7 +276,7 @@ A developer's own scripts, run from a checkout on their Mac, can get access with
    "grant": {"id": "sg_…", "appGrant": "sg_…", "checkout": "/Users/me/src/example", "expiresAt": "…"}}}
 ```
 
-Agneta checks that the connection is that process's and that it runs from the checkout, and that the scope stays within the checkout, its listed folders and your toolchains; anything else is `-32002` with one sentence saying which. Keep the token in memory only: it ends with the process, a Revoke in Settings, or after a day. The released Agneta answers it as unknown, so a script falls back to pairing. Details: [Developer script grants](docs/APP_PROTOCOL.md#developer-script-grants-agneta-dev).
+Agneta checks that the connection is that process's, that it isn't sandboxed (so no task can ask for itself), that it runs from the checkout, and that the scope stays within the checkout and its listed folders; anything else is `-32002` with one sentence saying which. Keep the token in memory only: it ends with the process, a Revoke in Settings, or after a day. The released Agneta answers it as unknown, so a script falls back to pairing. Details: [Developer script grants](docs/APP_PROTOCOL.md#developer-script-grants-agneta-dev).
 
 ### Typed results
 
@@ -312,6 +312,7 @@ When your app needs data rather than prose, declare a JSON Schema when the sessi
 | `agneta/sessionStopped {"stoppedBy": "user"}` | The user pressed Stop in Agneta. Show it as stopped, not as an error |
 | `agneta/sessionStopped {"stoppedBy": "engine"}` | The engine ended on its own; resume the task with `session/load` |
 | `agneta/sessionStopped {"stoppedBy": "limit"}` | A limit ended the session (the policy's, or the spending limit the user set for your app, named in `limit`); load it again to go on, on an engine that limit can count |
+| `agneta/sessionStopped {"stoppedBy": "grant"}` | Agneta Dev: the developer script grant the task ran under ended (`reason`: the script exited, the grant expired, its checkout was removed) |
 | `agneta/sessionStopped {"stoppedBy": "reach"}` | A contained session's socket or port is no longer served by your app (named in `reason`), so Agneta stopped it before its next command; serve it again and load the session |
 | `agneta/rateLimited {"account", "resetsAt"}` | The provider's limit stopped the turn. Retry after `resetsAt`, or use another provider |
 | Error with `data.agneta.needsSignIn` | The provider must sign in again; ask the user to open Agneta |

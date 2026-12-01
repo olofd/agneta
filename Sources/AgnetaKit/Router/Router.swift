@@ -243,10 +243,29 @@ public actor Router {
         /// Result tool calls in progress, by the engine's call id: the result each submits, for tagging its updates
         /// (later updates of a call may not say which tool it is).
         var resultCalls: [String: String] = [:]
+        /// The steering messages the app named (`agneta/steer` `messageId`): in flight, with the retries waiting for its
+        /// outcome, or delivered, with the answer (the last `steersKept`, oldest forgotten first).
+        var steers: [String: SteerState] = [:]
+        var steerOrder: [String] = []
+        mutating func noteSteered(_ id: String, _ result: JSONValue) {
+            steers[id] = .delivered(result)
+            steerOrder.append(id)
+            while steerOrder.count > Router.steersKept { steers[steerOrder.removeFirst()] = nil }
+        }
         /// New every time a session is registered. Work that waited (a load, a fork, a prompt) checks it before
         /// touching the session again: meanwhile the session may have ended, or been reopened under the same id.
         let generation = UUID()
     }
+
+    enum SteerState {
+        case inFlight
+        case delivered(JSONValue)
+    }
+    /// Retries of a named steering message waiting for the first send's outcome, by session and message id: kept
+    /// apart from the session, so they're answered even if it ends or reopens meanwhile.
+    var steerWaiters: [String: [CheckedContinuation<Result<JSONValue, RPCError>, Never>]] = [:]
+    /// How many delivered steering ids a session remembers.
+    static let steersKept = 256
 
     var accounts: [String: (label: String, runner: ToolRunner, kind: AccountKind, billing: String)] = [:]
     /// Accounts whose engine said they need signing in again, until they're served again.
@@ -303,9 +322,6 @@ public actor Router {
     /// A turn holding a place in the queue's room: from its admission until it ends.
     struct RunningTurn {
         var account: String
-        /// The app's ids of the steering messages this turn took (`agneta/steer` `messageId`): one sent again isn't
-        /// delivered twice.
-        var steered: Set<String> = []
         /// Whose usage it counts toward (Grant.meter).
         var meter: String
         /// On an account that's charged per call (not a plan): its cost counts toward the app's spending limit.
@@ -367,8 +383,13 @@ public actor Router {
     var scriptGrantLookup = ScriptGrantLookup.system
     /// Live script grants by id, with what ends them.
     var scriptGrants: [String: LiveScriptGrant] = [:]
+    /// When the log last heard of a refused script grant, for at most a few a minute.
+    var refusalTimes: [Date] = []
+    /// Processes whose grant the user revoked, as instances: refused for as long as they live.
+    var revokedScripts: Set<ToolReach.Instance> = []
     struct LiveScriptGrant {
         var grant: ScriptGrant
+        var instance: ToolReach.Instance
         var stopWatching: @Sendable () -> Void
         var expiry: Task<Void, Never>
     }
@@ -775,9 +796,14 @@ public actor Router {
     /// Stops a session: by the user, by a limit the user set for its app (`byLimit`), which the app hears as
     /// `stoppedBy: "limit"` with the limit, and its running prompt's answer names, or because a socket or port it
     /// reaches is no longer served by its app (`reach`, the reason: `stoppedBy: "reach"`).
-    func stop(_ id: String, byLimit hit: LimitHit?, reach: String? = nil) async {
+    func stop(
+        _ id: String, byLimit hit: LimitHit?, reach: String? = nil, by other: String? = nil, reason: String? = nil
+    )
+        async
+    {
         guard let session = sessions[id] else { return }
-        let by: JSONValue = reach != nil ? "reach" : hit == nil ? "user" : "limit"
+        let by: JSONValue = other.map(JSONValue.string) ?? (reach != nil ? "reach" : hit == nil ? "user" : "limit")
+        let reach = reach ?? reason
         var record: [String: JSONValue] = ["event": "stop", "by": by]
         if let reach { record["reason"] = .string(reach) }
         traces?.session(id)?.writer.record("lifecycle", record)

@@ -74,7 +74,9 @@ final class AppModel {
     private var portProblem: String?
 
     let bundleID = Bundle.main.bundleIdentifier ?? "com.objectivecoder.agneta.dev"
-    var isDevelopment: Bool { bundleID.hasSuffix(".dev") }
+    /// Agneta Dev: a development build's bundle. A binary without a bundle (`swift run`) is neither, and offers nothing
+    /// only Agneta Dev offers (developer script grants).
+    var isDevelopment: Bool { Bundle.main.bundleIdentifier?.hasSuffix(".dev") == true }
 
     let store: AgnetaStore
     private let keychain: Keychain
@@ -171,7 +173,9 @@ final class AppModel {
         let runtime: AgnetaRuntime
         do {
             runtime = try await AgnetaRuntime(
-                .init(store: store, shellTool: shellToolURL, appWorkspaces: appWorkspaces),
+                .init(
+                    store: store, shellTool: shellToolURL, appWorkspaces: appWorkspaces,
+                    ownPorts: port == 0 ? [] : [Int(port), Int(diagnosticsPort)]),
                 log: log
             ) { [weak self] request in await self?.askForApproval(request) }
         } catch let error as StoreError {

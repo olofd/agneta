@@ -187,7 +187,47 @@ extension Router {
     /// The only notification an app may send on a session.
     static let sessionNotifications: Set<String> = ["session/cancel"]
 
+    /// Every request an app makes. A steering message the app named (`messageId`) is delivered at most once per
+    /// session: a retry while the first is in flight waits for its outcome, a retry of one delivered answers `duplicate`,
+    /// and one that wasn't delivered (refused, the turn ended, the engine failed) may be sent again.
     func appRequest(_ appID: UUID, port: Int?, serverPort: Int?, method: String, params: JSONValue?) async -> Result<
+        JSONValue, RPCError
+    > {
+        guard method == "agneta/steer", let session = params?["sessionId"]?.stringValue,
+            let messageId = params?["messageId"]?.stringValue, !messageId.isEmpty, messageId.count <= 200,
+            let entry = sessions[session], entry.app == appID
+        else {
+            return await serve(appID, port: port, serverPort: serverPort, method: method, params: params)
+        }
+        let generation = entry.generation
+        switch entry.steers[messageId] {
+        case .delivered(let result)?:
+            let duplicate = result.setting("delivery", to: "duplicate")
+            record(method, params: params, result: .success(duplicate), in: traces?.session(session))
+            return .success(duplicate)
+        case .inFlight?:
+            let outcome = await withCheckedContinuation {
+                steerWaiters[key(session, messageId), default: []].append($0)
+            }
+            .map { $0.setting("delivery", to: "duplicate") }
+            record(method, params: params, result: outcome, in: traces?.session(session))
+            return outcome
+        case nil:
+            sessions[session]?.steers[messageId] = .inFlight
+        }
+        let outcome = await serve(appID, port: port, serverPort: serverPort, method: method, params: params)
+        let waiters = steerWaiters.removeValue(forKey: key(session, messageId)) ?? []
+        if current(session, generation) {
+            switch outcome {
+            case .success(let result): sessions[session]?.noteSteered(messageId, result)
+            case .failure: sessions[session]?.steers[messageId] = nil
+            }
+        }
+        for waiter in waiters { waiter.resume(returning: outcome) }
+        return outcome
+    }
+
+    func serve(_ appID: UUID, port: Int?, serverPort: Int?, method: String, params: JSONValue?) async -> Result<
         JSONValue, RPCError
     > {
         guard !shutDown, var app = apps[appID] else { return .failure(Self.notPaired) }
@@ -480,14 +520,6 @@ extension Router {
                 record(method, params: params, result: .failure(error), in: trace)
                 return .failure(error)
             }
-            // The same message sent again (a gateway retrying after a lost answer) is taken once.
-            if let steerID {
-                guard runningTurns[id]?.steered.insert(steerID).inserted == true else {
-                    let result: JSONValue = ["delivery": "duplicate", "messageId": .string(steerID)]
-                    record(method, params: params, result: .success(result), in: trace)
-                    return .success(result)
-                }
-            }
             (engineMethod, engineParams) = (request.method, request.params)
         default:
             break
@@ -551,7 +583,6 @@ extension Router {
             if method == "agneta/steer" {
                 let delivered = engine.steerResult(result)
                 guard delivered.accepted else {
-                    if let steerID { runningTurns[id]?.steered.remove(steerID) }
                     let error = Self.notSteered(
                         "The turn ended before the input arrived", why: "turn-ended", messageId: steerID)
                     record(method, params: params, result: .failure(error), in: trace)
@@ -664,7 +695,7 @@ extension Router {
         if method.contains("steer") {
             var fields: [String: JSONValue] = ["event": "steer", "request": .object(request)]
             switch result {
-            case .success: fields["delivery"] = "accepted"
+            case .success(let answer): fields["delivery"] = answer["delivery"] ?? "accepted"
             case .failure(let error): fields["delivery"] = "rejected"; fields["error"] = .string(error.message)
             }
             trace.writer.record("lifecycle", fields)
@@ -816,6 +847,8 @@ extension Router {
             "_meta": [
                 "agneta": [
                     "extensions": .array(Self.extensions.map(JSONValue.string)),
+                    // What extensions gained since they were listed, so a client needn't compare versions.
+                    "features": ["steer.messageId", "limits.maxOutputTokens", "fork.everyEngine"],
                     "access": access(grant),
                     // What structured results can do here, so a client can tell before it sends what this Agneta
                     // would refuse: the result tool only (no engine-native mechanism), no follow-up prompts, no schemas

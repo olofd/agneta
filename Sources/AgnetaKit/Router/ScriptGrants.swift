@@ -120,6 +120,10 @@ public struct ScriptGrantLookup: Sendable {
     public var arguments: @Sendable (pid_t) -> [String]?
     /// Calls the handler once when the process exits; returns what stops watching.
     public var watchExit: @Sendable (pid_t, @escaping @Sendable () -> Void) -> @Sendable () -> Void
+    /// Whether the process is sandboxed (nil: can't tell, which refuses).
+    public var sandboxed: @Sendable (pid_t) -> Bool?
+    /// The process as an instance (pid and start time).
+    public var instance: @Sendable (pid_t) -> ToolReach.Instance?
     /// How long a grant lasts at most.
     public var lifetime: Duration
 
@@ -127,8 +131,12 @@ public struct ScriptGrantLookup: Sendable {
         connection: @escaping @Sendable (Int, Int) -> [pid_t],
         workingDirectory: @escaping @Sendable (pid_t) -> String?, arguments: @escaping @Sendable (pid_t) -> [String]?,
         watchExit: @escaping @Sendable (pid_t, @escaping @Sendable () -> Void) -> @Sendable () -> Void,
+        sandboxed: @escaping @Sendable (pid_t) -> Bool? = ProcessFacts.isSandboxed,
+        instance: @escaping @Sendable (pid_t) -> ToolReach.Instance? = ProcessFacts.instance(of:),
         lifetime: Duration = .seconds(86_400)
     ) {
+        self.sandboxed = sandboxed
+        self.instance = instance
         self.connection = connection
         self.workingDirectory = workingDirectory
         self.arguments = arguments
@@ -140,15 +148,4 @@ public struct ScriptGrantLookup: Sendable {
         connection: { PeerIdentity.owners(ofLoopbackPort: $0, serverPort: $1) },
         workingDirectory: ProcessFacts.workingDirectory(of:), arguments: ProcessFacts.arguments(of:),
         watchExit: ProcessFacts.watchExit)
-}
-
-/// What a script grant may name beyond its checkout and the entry's own folders: the user's toolchains, the same ones
-/// developer access puts on `PATH` (DeveloperAccess.path), each read-only there and never their credentials.
-enum ScriptGrantFolders {
-    static func toolchains(home: URL) -> [URL] {
-        [
-            ".cargo", ".rustup", ".local/bin", ".volta", ".bun", ".deno", ".pyenv", ".rbenv", ".nvm", ".nix-profile",
-            "go"
-        ].map { home.appending(path: $0, directoryHint: .isDirectory).realFileURL }
-    }
 }

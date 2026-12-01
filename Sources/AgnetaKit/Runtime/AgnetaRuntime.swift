@@ -27,11 +27,15 @@ public actor AgnetaRuntime {
         /// Loopback ports engines may reach besides the apps' tool servers (a local model).
         public var engineLoopbackPorts: [Int]
         public var concurrency: Router.Concurrency
+        /// The ports this Agneta listens on (its apps' and diagnostics'), closed to every engine and command beside
+        /// every build's defaults.
+        public var ownPorts: [Int]
 
         public init(
             store: AgnetaStore, shellTool: URL, appWorkspaces: URL? = nil,
-            engineLoopbackPorts: [Int] = [], concurrency: Router.Concurrency = .init()
+            engineLoopbackPorts: [Int] = [], concurrency: Router.Concurrency = .init(), ownPorts: [Int] = []
         ) {
+            self.ownPorts = ownPorts
             self.store = store
             self.shellTool = shellTool
             self.appWorkspaces = appWorkspaces
@@ -86,11 +90,12 @@ public actor AgnetaRuntime {
         let traces = Traces(folder: store.tracesFolder)
         // Developer access keeps out all of Agneta's data and every app's workspace and caches but the session's own,
         // wherever the data lives (an isolated instance's too, not only the default folders' names).
-        let supervisor = EngineSupervisor(
-            .init(
-                shellTool: configuration.shellTool, root: store.root,
-                engineLoopbackPorts: configuration.engineLoopbackPorts, ledger: database, traces: traces,
-                agnetaRoots: [store.root] + (configuration.appWorkspaces.map { [$0] } ?? [])))
+        var engines = EngineSupervisor.Configuration(
+            shellTool: configuration.shellTool, root: store.root,
+            engineLoopbackPorts: configuration.engineLoopbackPorts, ledger: database, traces: traces,
+            agnetaRoots: [store.root] + (configuration.appWorkspaces.map { [$0] } ?? []))
+        engines.agnetaPorts = Array(Set(SandboxProfile.agnetaPorts + configuration.ownPorts)).sorted()
+        let supervisor = EngineSupervisor(engines)
         let router = Router(
             context: PolicyContext(
                 userHome: FileManager.default.homeDirectoryForCurrentUser, agnetaRoots: [store.root],

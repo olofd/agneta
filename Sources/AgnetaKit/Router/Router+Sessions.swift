@@ -631,6 +631,7 @@ extension Router {
             }
             let result = await nativeFork(
                 appID, grant: grant, plan: plan, request: native, id: id, source: source, sourceKey: sourceKey,
+                sourceSession: sourceSession,
                 params: params, original: original, policyValue: policyValue, appTools: appTools, declared: declared,
                 cwd: cwd)
             if case .success = result { opened = true }
@@ -737,12 +738,20 @@ extension Router {
     /// What the copied conversation had used is the source's: the fork's trace counts only its own calls.
     func nativeFork(
         _ appID: UUID, grant: Grant, plan: Plan, request: EngineRequest, id: String, source: String, sourceKey: String,
-        params: JSONValue?, original: JSONValue?, policyValue: JSONValue, appTools: JSONValue?, declared: JSONValue?,
+        sourceSession: String, params: JSONValue?, original: JSONValue?, policyValue: JSONValue, appTools: JSONValue?,
+        declared: JSONValue?,
         cwd: String?
     ) async -> Result<JSONValue, RPCError> {
         guard let traces else { return .failure(RPCError(code: RPCError.internalError, message: "Traces are off")) }
         var key: String?
-        if let kind = accounts[plan.account]?.kind, let paths = plan.engine.forkSeed(kind: kind) {
+        // A seeded home holds a copy of the source's conversation: anything but a fork that opened takes it away.
+        var opened = false
+        defer {
+            if !opened, let key { Task { await self.engines.discard(account: plan.account, key: key) } }
+        }
+        if let kind = accounts[plan.account]?.kind,
+            let paths = plan.engine.forkSeed(kind: kind, session: sourceSession, cwd: plan.policy.workspace)
+        {
             do { key = try await engines.seed(account: plan.account, from: sourceKey, paths: paths) } catch {
                 return .failure(
                     RPCError(code: RPCError.internalError, message: "Agneta couldn't copy the task: \(error)"))
@@ -808,6 +817,7 @@ extension Router {
                 ?? "Review of " + (original?["_meta"]?["agneta/task"]?["title"]?.stringValue ?? "a task"),
             stopWarning: nil)
         result = result.setting("sessionId", to: .string(id))
+        opened = true
         return .success(reply(result, id: id, plan: plan, lease: lease, adding: ["forkOf": .string(source)]))
     }
 

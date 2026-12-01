@@ -414,7 +414,9 @@ public struct CodexAdapter: EngineAdapter {
                 "sessionId", to: .string(engineSession)))
     }
     /// With an OpenAI key the rollouts are in the engine's own CODEX_HOME (`codex`); a ChatGPT plan's are in its account's.
-    public func forkSeed(kind: AccountKind) -> [String]? { kind == .chatGPT ? nil : ["codex"] }
+    public func forkSeed(kind: AccountKind, session: String, cwd: URL) -> [String]? {
+        kind == .chatGPT ? nil : ["codex"]
+    }
     public func exportSession(_ engineSession: String) -> EngineRequest? { nil }
     public func importSession(_ exported: JSONValue) -> EngineRequest? { nil }
     public func importedSession(_ result: JSONValue) -> String? { nil }

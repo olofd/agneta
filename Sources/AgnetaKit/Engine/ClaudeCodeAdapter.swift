@@ -59,6 +59,12 @@ public struct ClaudeCodeAdapter: EngineAdapter {
                     path: "Library/Keychains", directoryHint: .isDirectory))
         case .anthropic:
             config = home.appending(path: "claude", directoryHint: .isDirectory)
+            // What Claude Code acts on from its config (settings and their hooks, helpers and environment, CLAUDE.md,
+            // skills, commands, agents): an earlier engine of this home (a resumed task) or a seeded fork's copy may
+            // have written it. Cleared before every start, and read-only to the engine (below), as on a plan.
+            for name in ClaudeCodeSignIn.trustedSettings {
+                try? FileManager.default.removeItem(at: config.appending(path: name))
+            }
             environment["ANTHROPIC_API_KEY"] = context.provider.apiKey ?? ""
             if let base = context.provider.baseURL { environment["ANTHROPIC_BASE_URL"] = base }
         case .openAI, .chatGPT:
@@ -99,9 +105,7 @@ public struct ClaudeCodeAdapter: EngineAdapter {
         }
         // Settings Claude Code reads when Agneta runs it outside any sandbox (sign-in, its status, sign-out): a helper
         // command or environment there would run as the user. Never written by its engines; cleared before those runs.
-        if context.provider.kind == .claudeCode {
-            launch.readOnly += ClaudeCodeSignIn.trustedSettings.map { config.appending(path: $0) }
-        }
+        launch.readOnly += ClaudeCodeSignIn.trustedSettings.map { config.appending(path: $0) }
         return launch
     }
 
@@ -355,8 +359,13 @@ public struct ClaudeCodeAdapter: EngineAdapter {
             newSession(cwd: cwd, servers: servers, policy: policy, title: nil, instructions: instructions).setting(
                 "sessionId", to: .string(engineSession)))
     }
-    /// With an Anthropic key the transcripts are in the engine's own home (`claude`); a plan's are in its account's.
-    public func forkSeed(kind: AccountKind) -> [String]? { kind == .claude ? nil : ["claude"] }
+    /// With an Anthropic key the transcripts are in the engine's own home (`claude`), a plan's in its account's: only
+    /// the source's transcript and its subagents' folder are copied, never the config that would act on them.
+    public func forkSeed(kind: AccountKind, session: String, cwd: URL) -> [String]? {
+        guard kind != .claude else { return nil }
+        let folder = "claude/projects/\(Self.projectFolder(cwd))"
+        return ["\(folder)/\(session).jsonl", "\(folder)/\(session)"]
+    }
     /// A Claude Code engine reads only its own folder's transcripts (the account's others are denied to it), so the
     /// fork works in the folder the task worked in.
     public func forkRefusal(source: URL?, cwd: URL) -> String? {

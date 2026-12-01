@@ -4,7 +4,7 @@ Notable changes to `@agneta-ai/client`, newest first. Versions follow [semantic 
 
 ## Unreleased
 
-- `steer(input, { messageId })`: the app's id for a steering message; the same id again in the same turn answers `{ delivery: 'duplicate' }` and isn't delivered twice. `SteerResult` gains `messageId` and the `duplicate` delivery. Needs Agneta 0.10.0 (an older one ignores the id, so a retry is delivered twice).
+- `steer(input, { messageId })`: the app's id for a steering message; the same id again in the session answers `{ delivery: 'duplicate' }` and isn't delivered twice. `SteerResult` gains `messageId` and the `duplicate` delivery. Needs Agneta 0.10.0 (an older one ignores the id, so a retry is delivered twice).
 - `PolicyLimits.maxOutputTokens`: the model's output within one prompt, over all its calls; past it the turn stops as `max_tokens` with `limit: 'maxOutputTokens'`. Needs Agneta 0.10.0 (an older one refuses it as an unknown field).
 
 - `requestAccess(scope)` (`agneta/requestAccess`): a paired app asks for more (a provider, an engine, workspace tools, folders, developer access); the user approves in Agneta, and the grant changes in place, with the same token. Resolves with `{ changed, access, unmet }`; a no rejects with `NotAllowedError`. Needs an Agneta that lists `agneta/requestAccess` in its extensions.

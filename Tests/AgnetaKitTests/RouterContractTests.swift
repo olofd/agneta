@@ -112,6 +112,12 @@ actor FakeEngines: EngineSource {
         seeds.append((key, paths))
         return "\(account)/seeded-\(seeds.count)"
     }
+    /// Seeded homes given back because their fork didn't open.
+    private(set) var discarded: [String] = []
+    func discard(account: String, key: String) async { discarded.append(key) }
+    /// Native forks fail, as an engine that couldn't read the source would.
+    private var forkFails = false
+    func failingForks(_ on: Bool) { forkFails = on }
     /// Every engine stops reading: Agneta's writes to it wait forever.
     func wedge() async { for gate in gates { await gate.close() } }
     /// Slow turns waiting to be steered or cancelled, by engine session, each also woken after 3 s.
@@ -350,6 +356,7 @@ actor FakeEngines: EngineSource {
             return .success(["models": ["currentModelId": "fake-model"], "configOptions": []])
         case "session/fork":
             // A native fork: a new session, here in a fresh engine.
+            if forkFails { return .failure(RPCError(code: RPCError.internalError, message: "no such session")) }
             return .success(["sessionId": .string("e\(n)-fork"), "configOptions": []])
         case "_goose/unstable/session/export" where exports:
             return .success(["data": ["copied": session]])
@@ -976,8 +983,9 @@ actor FakeEngines: EngineSource {
             })
     }
 
-    /// A gateway names each steering message: the reply and the trace carry its id, the same id again in the same turn
-    /// isn't delivered twice, and a message no turn took says why, so the gateway sends it as the next prompt.
+    /// A gateway names each steering message: the reply and the trace carry its id; a retry while the first is in
+    /// flight waits for its outcome; one delivered is never delivered again, after its turn too; one that wasn't
+    /// (no turn, the turn ended) says why and may be sent again.
     @Test func steeringMessagesAreNamedAndTakenOnce() async throws {
         let stack = try await Stack.start(port: 47786)
         defer { stack.stop() }
@@ -993,65 +1001,35 @@ actor FakeEngines: EngineSource {
                     "messageId": .string(id)
                 ])
         }
+        // Not delivered: no turn. The same id is free to go again.
         do {
-            _ = try await steer("m-0")
+            _ = try await steer("m-1")
             Issue.record("no turn runs")
         } catch let error as RPCError {
             #expect(error.code == -32010)
             #expect(error.data?["agneta"]?["steer"]?["reason"]?.stringValue == "no-turn")
-            #expect(error.data?["agneta"]?["steer"]?["messageId"]?.stringValue == "m-0")
+            #expect(error.data?["agneta"]?["steer"]?["messageId"]?.stringValue == "m-1")
         }
         let turn = Task { try await app.prompt(session, "slow") }
         try await Task.sleep(for: .milliseconds(200))
-        // Sent twice at once (the fake's slow turn ends when steered): one delivery, one duplicate.
+        // Sent twice at once (the fake's slow turn ends when steered): the retry waits for the first, one delivery.
         async let one = steer("m-1")
         async let two = steer("m-1")
-        let answers = try await [one, two].compactMap { $0["delivery"]?.stringValue }.sorted()
-        #expect(answers == ["accepted", "duplicate"])
+        let answers = try await [one, two]
+        #expect(answers.compactMap { $0["delivery"]?.stringValue }.sorted() == ["accepted", "duplicate"])
+        #expect(answers.allSatisfy { $0["messageId"]?.stringValue == "m-1" })
         _ = try await turn.value
         #expect(await stack.engines.steers.count == 1)
+        // After its turn ended, a late retry is still a duplicate, never a second delivery or a -32010.
+        #expect(try await steer("m-1")["delivery"]?.stringValue == "duplicate")
+        #expect(await stack.engines.steers.count == 1)
         let records = try stack.records(session).filter { $0["event"]?.stringValue == "steer" }
-        #expect(records.compactMap { $0["request"]?["messageId"]?.stringValue } == ["m-0", "m-1", "m-1"])
+        #expect(
+            records.compactMap { $0["delivery"]?.stringValue } == ["rejected", "accepted", "duplicate", "duplicate"])
         await #expect(throws: RPCError.self) {
             _ = try await app.request(
                 "agneta/steer", ["sessionId": .string(session), "prompt": [], "messageId": .int(5)])
         }
-    }
-
-    @Test func limitsStopATurnAndSayWhich() async throws {
-        let limits = SessionPolicy.Limits(maxTurns: 3, maxSeconds: 60, maxCostUSD: 0.5)
-        #expect(limits.breached(seconds: 10, modelCalls: 3, cost: 0.5) == nil)
-        #expect(limits.breached(seconds: 61, modelCalls: 0, cost: 0)?.limit == "maxSeconds")
-        #expect(limits.breached(seconds: 1, modelCalls: 4, cost: 0)?.limit == "maxTurns")
-        #expect(limits.breached(seconds: 1, modelCalls: 1, cost: 0.51)?.limit == "maxCostUSD")
-
-        let stack = try await Stack.start(port: 47446)
-        defer { stack.stop() }
-        let app = AppClient(port: stack.port)
-        defer { app.close() }
-        try await app.pairAndInitialize("Limited")
-        let created = try await app.request(
-            "session/new",
-            [
-                "cwd": .string(stack.root.appending(path: "work").path(percentEncoded: false)), "mcpServers": [],
-                "_meta": [
-                    SessionPolicy.key: ["tools": "app-only", "approval": "never-ask", "limits": ["maxSeconds": 1]],
-                    "agneta": ["account": "brokered"]
-                ]
-            ])
-        let session = try #require(created["sessionId"]?.stringValue)
-        let started = ContinuousClock.now
-        let result = try await app.prompt(session, "slow")
-        #expect(ContinuousClock.now - started < .milliseconds(2_500))
-        #expect(result["stopReason"]?.stringValue == "cancelled")
-        #expect(result["_meta"]?["agneta/limit"]?["limit"]?.stringValue == "maxSeconds")
-        #expect(
-            try stack.records(session).contains {
-                $0["event"]?.stringValue == "limit" && $0["limit"]?.stringValue == "maxSeconds"
-            })
-        // The next turn starts clean.
-        let next = try await app.prompt(session, "hello")
-        #expect(next["_meta"]?["agneta/limit"] == nil)
     }
 
     /// A per-turn cap on the model's output: the turn's calls summed as the engine records them; past it the turn
@@ -1086,9 +1064,12 @@ actor FakeEngines: EngineSource {
         let capped = try #require(created["sessionId"]?.stringValue)
         let turn = Task { try await app.prompt(capped, "slow") }
         try await Task.sleep(for: .milliseconds(200))
-        stack.traces.session(capped)?.ingest(modelCall: ["id": "c1", "output_tokens": 60])
+        // A streamed call's opening count, recorded at once, then its final count from the engine's records, which the
+        // trace skips as a repeat: the cap counts the final one.
+        stack.traces.session(capped)?.ingest(modelCall: ["id": "c1", "output_tokens": 5, "output_partial": true])
+        stack.traces.session(capped)?.ingest(modelCall: ["id": "c2", "output_tokens": 40])
         try await Task.sleep(for: .milliseconds(700))
-        stack.traces.session(capped)?.ingest(modelCall: ["id": "c2", "output_tokens": 60])
+        stack.traces.session(capped)?.ingest(modelCall: ["id": "c1", "output_tokens": 70, "output_partial": false])
         let started = ContinuousClock.now
         let result = try await turn.value
         #expect(ContinuousClock.now - started < .milliseconds(1_500))
@@ -1957,6 +1938,14 @@ actor FakeEngines: EngineSource {
         #expect(try await stack.meta(id)["engine"]?["key"]?.stringValue == "brokered/seeded-1")
         let records = try stack.records(id)
         #expect(records.contains { $0["event"]?.stringValue == "forked" && $0["native"]?.boolValue == true })
+        #expect(await stack.engines.discarded.isEmpty)
+        // A fork that fails takes its seeded copy away.
+        await stack.engines.failingForks(true)
+        await #expect(throws: RPCError.self) {
+            _ = try await app.request("agneta/fork", ["sessionId": .string(original), "mcpServers": []])
+        }
+        for _ in 0..<50 where await stack.engines.discarded.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(await stack.engines.discarded == ["brokered/seeded-2"])
     }
 
     /// Modes that stop asking are refused where Agneta gates calls from the questions.

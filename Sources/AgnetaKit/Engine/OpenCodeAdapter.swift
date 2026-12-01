@@ -221,7 +221,7 @@ public struct OpenCodeAdapter: EngineAdapter {
                 "sessionId", to: .string(engineSession)))
     }
     /// Every session is in the engine's own home: its database and storage.
-    public func forkSeed(kind: AccountKind) -> [String]? { ["opencode", "data", "state"] }
+    public func forkSeed(kind: AccountKind, session: String, cwd: URL) -> [String]? { ["opencode", "data", "state"] }
     public func exportSession(_ engineSession: String) -> EngineRequest? { nil }
     public func importSession(_ exported: JSONValue) -> EngineRequest? { nil }
     public func importedSession(_ result: JSONValue) -> String? { nil }

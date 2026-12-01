@@ -52,7 +52,7 @@ export interface Catalog {
   /** Whether any provider is connected. */
   connected: boolean;
   /**
-   * Agneta's version, as its bundle says: `0.0.0` for a development build, `dev` with no bundle (the headless host,
+   * Agneta's version, as its bundle says: `0.10.0-dev` for a development build of 0.10 (`0.0.0` before), `dev` with no bundle (the headless host,
    * `swift run`). Absent from Agnetas before it was added.
    */
   version?: string;
@@ -566,7 +566,7 @@ export function structuredResult(carrier: unknown): StructuredResult | null {
 export interface SteerParams {
   sessionId: string;
   prompt: ContentBlock[];
-  /** The app's id for this message (at most 200 characters): sent again in the same turn, it isn't delivered twice. */
+  /** The app's id for this message (at most 200 characters): sent again in the session, it isn't delivered twice. */
   messageId?: string;
 }
 
@@ -622,7 +622,8 @@ export interface QueuedParams {
  * Who ended a session: the user (Stop in Agneta's menu), the engine (it exited), a policy limit Agneta enforced, or
  * Agneta because a contained session's socket or port is no longer served by your app (`reach`, with `reason`).
  */
-export type StoppedBy = 'user' | 'engine' | 'limit' | 'reach';
+/** `grant`: a developer script grant (Agneta Dev) ended, its `reason` saying why. */
+export type StoppedBy = 'user' | 'engine' | 'limit' | 'reach' | 'grant';
 
 export interface SessionStoppedParams {
   sessionId: string;

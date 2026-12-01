@@ -460,3 +460,48 @@ import Testing
         FileManager.default.fileExists(atPath: victim.appending(path: "gradle.properties").path(percentEncoded: false)),
         "nothing through a link")
 }
+
+/// What a task could plant for later, outside any sandbox, or reach to grant itself more: git's settings and hooks in
+/// any repository inside a writable folder stay read-only (the rest of `.git` doesn't), and Agneta's own ports stay
+/// closed even under developer access's every-port loopback.
+@Test func gitSettingsAndAgnetasPortsStayOutOfReach() throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-git-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+    ).realFileURL
+    defer { try? FileManager.default.removeItem(at: root) }
+    for folder in ["repo/.git/hooks", "repo/.git/objects", "repo/vendor/lib/.git/modules/m/hooks"] {
+        try FileManager.default.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: true)
+    }
+    let agneta = try Listener(), other = try Listener()
+    var profile = SandboxProfile(kind: .tool, writable: [root], denied: [])
+    profile.developer = true
+    profile.allLoopback = true
+    profile.closedPorts = [agneta.port]
+    let repo = root.appending(path: "repo").path(percentEncoded: false)
+    let script = """
+        check() { name=$1; shift; if "$@" >/dev/null 2>&1; then echo "$name=yes"; else echo "$name=no"; fi; }
+        check hook sh -c 'echo x > "\(repo)/.git/hooks/pre-commit"'
+        check config sh -c 'echo x > "\(repo)/.git/config"'
+        check submodule-hook sh -c 'echo x > "\(repo)/vendor/lib/.git/modules/m/hooks/post-checkout"'
+        check new-git mkdir "\(repo)/sub/.git"
+        check object sh -c 'echo x > "\(repo)/.git/objects/o"'
+        check source sh -c 'echo x > "\(repo)/main.rs"'
+        check agneta-port /usr/bin/nc -z -G 3 127.0.0.1 \(agneta.port)
+        check other-port /usr/bin/nc -z -G 3 127.0.0.1 \(other.port)
+        """
+    try FileManager.default.createDirectory(at: root.appending(path: "repo/sub"), withIntermediateDirectories: true)
+    let process = Process()
+    process.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
+    process.arguments = ["-p", profile.render(), "/bin/sh", "-c", script]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    try process.run()
+    process.waitUntilExit()
+    let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    for line in [
+        "hook=no", "config=no", "submodule-hook=no", "new-git=no", "object=yes", "source=yes", "agneta-port=no",
+        "other-port=yes"
+    ] {
+        #expect(out.contains(line), "\(line) in \(out)")
+    }
+}

@@ -204,17 +204,17 @@ import Testing
         for _ in 0..<50 where !first.isClosed { try await Task.sleep(for: .milliseconds(20)) }
         #expect(first.isClosed)
         #expect(try await initializeFails(token))
-        // Revoked in Settings.
-        let (second, again) = try await setup.granted()
-        defer { second.close() }
-        await setup.stack.router.endScriptGrant(try #require(again["grant"]?["id"]?.stringValue), .revoked)
-        #expect(try await initializeFails(try #require(again["token"]?.stringValue)))
         // A day (here, its short lifetime) passes.
         let (third, last) = try await setup.granted()
         defer { third.close() }
         try await Task.sleep(for: .milliseconds(900))
         #expect(try await initializeFails(try #require(last["token"]?.stringValue)))
         #expect(await setup.stack.router.scriptGrantList().isEmpty)
+        // Revoked in Settings (last: a revoked process is refused from then on).
+        let (second, again) = try await setup.granted()
+        defer { second.close() }
+        await setup.stack.router.endScriptGrant(try #require(again["grant"]?["id"]?.stringValue), .revoked)
+        #expect(try await initializeFails(try #require(again["token"]?.stringValue)))
     }
 
     @Test func scriptsOfOneCheckoutShareItsGrantButNotTheirTokens() async throws {
@@ -254,6 +254,119 @@ import Testing
         #expect(reply["access"]?["scope"]?["sandbox"]?.stringValue == "contained")
         let unmet = reply["unmet"]?.arrayValue ?? []
         #expect(unmet.contains { $0["sandbox"]?.stringValue == "developer" })
+    }
+
+    /// The hole a cold review found: an agent inside an Agneta task (always sandboxed, and its children inherit it) that
+    /// `cd`s into a listed checkout and asks for itself. The kernel's own answer refuses it; the same script outside a
+    /// sandbox is granted, so the refusal is the sandbox's. The profile is the one the end-to-end test used.
+    @Test(.enabled(if: Self.node != nil, "needs node on PATH")) func aSandboxedRequesterIsRefused() async throws {
+        let setup = try await Self.setup(port: 47788)
+        defer { setup.stack.stop() }
+        await setup.stack.router.setDeveloperCheckouts(
+            [DeveloperCheckout(path: setup.repo.path(percentEncoded: false))], lookup: .system)
+        let profile = """
+            (version 1)
+            (deny default)
+            (allow process-exec process-fork)
+            (allow file-read*)
+            (allow file-write* (literal "/dev/null") (literal "/dev/stdout") (literal "/dev/stderr") (regex #"^/dev/tty"))
+            (allow sysctl-read)
+            (allow mach-lookup)
+            (allow ipc-posix-shm)
+            (allow signal (target self))
+            (allow network-outbound (remote ip "localhost:*"))
+            (allow network-bind network-inbound (local ip "localhost:*"))
+            (allow system-socket)
+            """
+        let script = """
+            const ws = new WebSocket('ws://127.0.0.1:\(setup.stack.port)/acp');
+            ws.onopen = () => ws.send(JSON.stringify({jsonrpc: '2.0', id: 1, method: 'agneta/scriptGrant', params: {
+              name: 'Probe', kind: 'developer-script', checkout: process.cwd(), script: null, pid: process.pid,
+              scope: {tools: 'workspace', folders: [process.cwd()]}}}));
+            ws.onmessage = (event) => { console.log(event.data); process.exit(0); };
+            ws.onerror = () => { console.log('socket error'); process.exit(1); };
+            setTimeout(() => process.exit(2), 10000);
+            """
+        func ask(sandboxed: Bool) throws -> JSONValue {
+            let process = Process()
+            let node = try #require(Self.node)
+            process.executableURL = URL(filePath: sandboxed ? "/usr/bin/sandbox-exec" : node)
+            process.arguments = (sandboxed ? ["-p", profile, node] : []) + ["-e", script]
+            process.currentDirectoryURL = setup.repo
+            let out = Pipe()
+            process.standardOutput = out
+            try process.run()
+            process.waitUntilExit()
+            let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            return try JSONCoding.decode(Data(text.utf8))
+        }
+        let granted = try ask(sandboxed: false)
+        #expect(granted["result"]?["token"]?.stringValue != nil, "\(granted)")
+        let refused = try ask(sandboxed: true)
+        #expect(refused["error"]?["code"]?.intValue == -32002, "\(refused)")
+        #expect(refused["error"]?["message"]?.stringValue?.contains("runs in a sandbox") == true)
+    }
+
+    static let node: String? = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":")
+        .map { "\($0)/node" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+
+    @Test func aRevokedProcessIsRefusedWhileItLives() async throws {
+        let setup = try await Self.setup(port: 47789)
+        defer { setup.stack.stop() }
+        let (app, reply) = try await setup.granted()
+        app.close()
+        await setup.stack.router.endScriptGrant(try #require(reply["grant"]?["id"]?.stringValue), .revoked)
+        let error = try await setup.refusal(setup.request())
+        #expect(error.code == -32002 && error.message.contains("revoked"))
+    }
+
+    @Test func boundsNestingAndEnds() async throws {
+        let setup = try await Self.setup(port: 47790)
+        defer { setup.stack.stop() }
+        // The innermost listed checkout's terms win.
+        let inner = setup.repo.appending(path: "work", directoryHint: .isDirectory)
+        await setup.stack.router.setDeveloperCheckouts([
+            DeveloperCheckout(path: setup.repo.path(percentEncoded: false)),
+            DeveloperCheckout(path: inner.path(percentEncoded: false), developerAccess: false)
+        ])
+        let (nested, reply) = try await setup.granted(setup.request(checkout: inner, folders: [inner]))
+        nested.close()
+        #expect(reply["access"]?["scope"]?["sandbox"]?.stringValue == "contained")
+        // Toolchains aren't grant folders (developer access reads them already); the refusal says what to do.
+        let cargo = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".cargo")
+        let error = try await setup.refusal(setup.request(folders: [setup.repo, cargo]))
+        #expect(error.message.contains("add it to this checkout in Settings → Developer"))
+        // A process holds a few grants at most.
+        await setup.stack.router.setDeveloperCheckouts([DeveloperCheckout(path: setup.repo.path(percentEncoded: false))]
+        )
+        var clients: [AppClient] = []
+        for _ in 0..<Router.grantsPerProcess { clients.append(try await setup.granted().0) }
+        let capped = try await setup.refusal(setup.request())
+        #expect(capped.message.contains("already holds"))
+        // Its process exits: its tasks stop by the grant's end, not by the user.
+        let session = try await clients[0].request(
+            "session/new",
+            [
+                "cwd": .string(setup.repo.path(percentEncoded: false)), "mcpServers": [],
+                "_meta": [
+                    SessionPolicy.key: ["tools": "app-only", "approval": "never-ask"], "agneta": ["account": "brokered"]
+                ]
+            ])
+        #expect(session["sessionId"] != nil)
+        setup.kernel.exit(getpid())
+        for _ in 0..<50 where clients[0].notifications("agneta/sessionStopped").isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let stopped = try #require(clients[0].notifications("agneta/sessionStopped").first)
+        #expect(stopped["stoppedBy"]?.stringValue == "grant")
+        #expect(stopped["reason"]?.stringValue?.contains("process exited") == true)
+        clients.forEach { $0.close() }
+        // Removing the checkout takes its workspace too.
+        let grantID = DeveloperCheckout(path: setup.repo.path(percentEncoded: false)).grantID
+        let workspace = setup.stack.root.appending(path: "apps/\(grantID)")
+        #expect(FileManager.default.fileExists(atPath: workspace.path(percentEncoded: false)))
+        await setup.stack.router.setDeveloperCheckouts([])
+        #expect(!FileManager.default.fileExists(atPath: workspace.path(percentEncoded: false)))
     }
 
     @Test func checkoutsAreSavedAndCheckedAsFolders() throws {

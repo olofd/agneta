@@ -7,7 +7,8 @@ extension Router {
     static let notAllowed: Int64 = -32002
 
     /// Offers script grants (Agneta Dev), for these checkouts. Called again when the user changes them: a checkout
-    /// removed or changed ends the grants made under it, since they were made on its old terms.
+    /// removed or changed ends the grants made under it, since they were made on its old terms, and a removed one's
+    /// workspace goes with it.
     public func setDeveloperCheckouts(_ checkouts: [DeveloperCheckout], lookup: ScriptGrantLookup? = nil) async {
         if let lookup { scriptGrantLookup = lookup }
         let before = developerCheckouts ?? []
@@ -15,6 +16,13 @@ extension Router {
         let changed = Set(before).subtracting(checkouts).map(\.path)
         for live in scriptGrants.values where changed.contains(live.grant.entry) {
             await endScriptGrant(live.grant.id, .checkoutRemoved)
+        }
+        let kept = Set(checkouts.map(\.path))
+        for removed in before where !kept.contains(removed.path) {
+            if let root = context.appWorkspaces {
+                try? FileManager.default.removeItem(
+                    at: root.appending(path: removed.grantID, directoryHint: .isDirectory))
+            }
         }
     }
 
@@ -24,20 +32,33 @@ extension Router {
     }
 
     /// Ends one script process's grant: its token stops working, and the tasks and connections that came in with it
-    /// stop (`stoppedBy: "user"`) and close. Other scripts of the same checkout keep theirs.
+    /// stop and close. Revoked, they're stopped by the user (`stoppedBy: "user"`); otherwise by the grant's end
+    /// (`stoppedBy: "grant"`, with the reason). Other scripts of the same checkout keep theirs.
     public func endScriptGrant(_ id: String, _ reason: ScriptGrantEnd) async {
         guard let live = scriptGrants.removeValue(forKey: id) else { return }
         live.stopWatching()
         live.expiry.cancel()
+        // A revoked process asks in vain from now on: Revoke means this script, not this request.
+        if reason == .revoked { revokedScripts.insert(live.instance) }
         onEvent(.scriptGrantEnded(live.grant, reason))
         tokens = tokens.filter { $0.value.script?.id != id }
         let affected = apps.filter { $0.value.grant?.script?.id == id }.map(\.key)
         for appID in affected { apps[appID]?.grant = nil }
         for appID in affected {
-            for (session, entry) in sessions where entry.app == appID { await stop(session) }
+            for (session, entry) in sessions where entry.app == appID {
+                if reason == .revoked {
+                    await stop(session)
+                } else {
+                    await stop(session, byLimit: nil, by: "grant", reason: "the script grant ended: \(reason.rawValue)")
+                }
+            }
             if let app = apps[appID] { await hangUp(app, reason: "script grant ended: \(reason.rawValue)") }
         }
     }
+
+    /// How many live grants one process may hold, and how many refusals a minute the log hears of.
+    static let grantsPerProcess = 8
+    static let refusalsLogged = 10
 
     /// `agneta/scriptGrant {"name", "kind", "checkout", "script", "pid", "scope"}`, before `initialize`.
     func scriptGrant(_ appID: UUID, port: Int?, serverPort: Int?, params: JSONValue?) -> Result<JSONValue, RPCError> {
@@ -53,25 +74,47 @@ extension Router {
         case .failure(let error): return .failure(error)
         }
         func refuse(_ reason: String) -> Result<JSONValue, RPCError> {
-            onEvent(
-                .scriptGrantRefused(
-                    name: request.name, checkout: request.checkout.path(percentEncoded: false), pid: request.pid,
-                    reason: reason))
+            // The log hears of a few a minute: anything on this Mac can ask, as often as it likes.
+            let now = Date()
+            refusalTimes.removeAll { now.timeIntervalSince($0) > 60 }
+            if refusalTimes.count < Self.refusalsLogged {
+                refusalTimes.append(now)
+                onEvent(
+                    .scriptGrantRefused(
+                        name: request.name, checkout: request.checkout.path(percentEncoded: false), pid: request.pid,
+                        reason: reason))
+            }
             return .failure(RPCError(code: Self.notAllowed, message: reason))
         }
         let checkout = request.checkout
         let shown = checkout.path(percentEncoded: false).trimmingSuffix("/")
-        // 1. A checkout the user listed (worktrees and folders under it count as part of it).
-        guard let entry = checkouts.first(where: { checkout.isInside(URL(filePath: $0.path).realFileURL) }) else {
+        // 1. A checkout the user listed (worktrees and folders under it count as part of it); of nested ones, the
+        // innermost, whose terms are the most particular.
+        guard
+            let entry = checkouts.filter({ checkout.isInside(URL(filePath: $0.path).realFileURL) })
+                .max(by: { $0.path.count < $1.path.count })
+        else {
             return refuse(
                 "Agneta Dev auto-accepts script grants only for checkouts in Settings → Developer: \(shown) isn't one.")
         }
-        // 2. The process holding this connection is the one named, working in the checkout or running a script there.
-        let owners = port.flatMap { client in serverPort.map { scriptGrantLookup.connection(client, $0) } } ?? []
-        guard owners == [request.pid] else {
+        // 2. The process holding this connection is the one named, as one instance throughout (its start time: a pid
+        // used again by another process is never taken for it), outside any sandbox (an Agneta task, and everything
+        // it starts, is inside one: it must never grant itself more), working in the checkout or running a script
+        // there.
+        let lookup = scriptGrantLookup
+        let owners = port.flatMap { client in serverPort.map { lookup.connection(client, $0) } } ?? []
+        guard owners == [request.pid], let instance = lookup.instance(request.pid) else {
             return refuse("This connection isn't held by process \(request.pid) alone.")
         }
-        let lookup = scriptGrantLookup
+        // Those gone since are forgotten: a pid used again is another process.
+        revokedScripts = revokedScripts.filter { lookup.instance($0.pid) == $0 }
+        guard !revokedScripts.contains(instance) else {
+            return refuse(
+                "The developer revoked process \(request.pid)'s script grant in Agneta: start the script again.")
+        }
+        guard lookup.sandboxed(request.pid) == false else {
+            return refuse("Process \(request.pid) runs in a sandbox: script grants are for scripts the developer runs.")
+        }
         let cwd = lookup.workingDirectory(request.pid).map {
             URL(filePath: $0, directoryHint: .isDirectory).realFileURL
         }
@@ -86,16 +129,18 @@ extension Router {
                         return url?.realFileURL == script
                     }
             } ?? false
-        guard fromCheckout || runsScript else {
+        guard fromCheckout || runsScript, lookup.instance(request.pid) == instance else {
             return refuse("This connection's process isn't running from \(shown).")
         }
-        // 3. No wider than the checkout, the folders listed with it, and the user's toolchains.
-        let roots =
-            [URL(filePath: entry.path).realFileURL] + entry.folders.map { URL(filePath: $0).realFileURL }
-            + ScriptGrantFolders.toolchains(home: context.userHome)
+        guard scriptGrants.values.count(where: { $0.grant.pid == request.pid }) < Self.grantsPerProcess else {
+            return refuse("Process \(request.pid) already holds \(Self.grantsPerProcess) script grants.")
+        }
+        // 3. No wider than the checkout and the folders listed with it. The user's toolchains aren't grant folders:
+        // developer access reads them already, read-only, without their credentials.
+        let roots = [URL(filePath: entry.path).realFileURL] + entry.folders.map { URL(filePath: $0).realFileURL }
         if let outside = request.scope.folders.first(where: { folder in !roots.contains { folder.isInside($0) } }) {
             return refuse(
-                "Script grants cover the checkout and its toolchains: \(outside.path(percentEncoded: false).trimmingSuffix("/")) is outside."
+                "Script grants cover the checkout and the folders listed with it: \(outside.path(percentEncoded: false).trimmingSuffix("/")) is outside; add it to this checkout in Settings → Developer."
             )
         }
         // 4. Developer access, unless the app asks for less or the user turned it off for this checkout.
@@ -133,7 +178,8 @@ extension Router {
         let token = Self.newToken()
         tokens[Self.hash(token)] = grant
         apps[appID]?.grant = grant
-        // It ends with its process, or after its lifetime, whichever comes first.
+        // It ends with its process, or after its lifetime, whichever comes first. The watch is on this instance: if
+        // the pid is already another process's, the grant ends at once.
         let stop = lookup.watchExit(request.pid) { [weak self] in
             Task { await self?.endScriptGrant(id, .processExited) }
         }
@@ -143,8 +189,11 @@ extension Router {
             guard !Task.isCancelled else { return }
             await self?.endScriptGrant(id, .expired)
         }
-        scriptGrants[id] = LiveScriptGrant(grant: info, stopWatching: stop, expiry: expiry)
+        scriptGrants[id] = LiveScriptGrant(grant: info, instance: instance, stopWatching: stop, expiry: expiry)
         onEvent(.scriptGrantStarted(info))
+        if lookup.instance(request.pid) != instance {
+            Task { await self.endScriptGrant(id, .processExited) }
+        }
         var unmet = unmet(request.scope, grant: grant)
         if request.scope.sandbox != .contained, !entry.developerAccess {
             unmet.append([

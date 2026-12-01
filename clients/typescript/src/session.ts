@@ -314,7 +314,7 @@ export interface SessionHost {
 
 /** What `steer` takes: the request's options, and the app's id for the message. */
 export interface SteerOptions extends RequestOptions {
-  /** At most 200 characters; the same id again in the same turn isn't delivered twice. */
+  /** At most 200 characters; the same id again in the session isn't delivered twice. */
   messageId?: string;
 }
 
