@@ -30,6 +30,9 @@ public protocol EngineSource: Sendable {
         account: String, engine: any EngineAdapter, policy: SessionPolicy, mcpPorts: [Int], key: String?,
         session: EngineSessionSpec?
     ) async throws -> EngineLease
+    /// A new engine home for `account` that starts with a copy of these folders of an earlier lease's home (a native
+    /// fork's, where the engine keeps conversations in its home). Returns the new home's key, for `open`.
+    func seed(account: String, from key: String, paths: [String]) async throws -> String
     /// Called when a session ends; a dedicated engine stops, a shared one stays.
     func release(_ lease: EngineLease) async
     /// An engine said its plan's login ran out: renew it now, outside any sandbox (ClaudeCodeSignIn.renew). Whether
@@ -39,6 +42,9 @@ public protocol EngineSource: Sendable {
 
 extension EngineSource {
     public func renewSignIn(account: String) async -> Bool { false }
+    public func seed(account: String, from key: String, paths: [String]) async throws -> String {
+        throw RPCError(code: RPCError.internalError, message: "This Agneta can't copy an engine's home")
+    }
 }
 
 public actor EngineSupervisor: EngineSource {
@@ -318,6 +324,29 @@ public actor EngineSupervisor: EngineSource {
         let lease = try await start.value
         holders[key, default: 0] += 1
         return lease
+    }
+
+    public func seed(account: String, from source: String, paths: [String]) async throws -> String {
+        guard source.hasPrefix(account + "/"), !source.contains(".."), !EngineKeys.isShared(source) else {
+            throw RPCError(code: RPCError.invalidParams, message: "This task's engine home can't be copied")
+        }
+        let key = "\(account)/\(UUID().uuidString.lowercased())"
+        let from = EngineHomes.home(root: configuration.root, key: source)
+        let home = try OwnFolder.ensure(
+            EngineHomes.home(root: configuration.root, key: key), under: configuration.root)
+        for path in paths where !path.contains("..") && !path.hasPrefix("/") {
+            let item = from.appending(path: path)
+            // Only a real folder or file of the engine's: a link a session planted in its home is never followed.
+            var info = stat()
+            guard lstat(item.path(percentEncoded: false), &info) == 0, info.st_mode & S_IFMT != S_IFLNK else { continue }
+            let target = home.appending(path: path)
+            try FileManager.default.createDirectory(
+                at: target.deletingLastPathComponent(), withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
+            // A clone on APFS: instant, and the copy diverges from the source from here on.
+            try FileManager.default.copyItem(at: item, to: target)
+        }
+        return key
     }
 
     private func spawn(

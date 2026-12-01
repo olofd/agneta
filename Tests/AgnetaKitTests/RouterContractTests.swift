@@ -48,45 +48,6 @@ func endablePeerPair(gate: Gate? = nil) -> (RPCPeer, RPCPeer, @Sendable () -> Vo
 
 /// An engine that follows its prompts: "permission <kind>" asks Agneta about a tool of that
 /// kind, "slow" runs until steered (or 3 s), anything else replies with text.
-/// Claude Code's adapter with Goose's export and import, which the fake engine answers: what a fork of a Claude Code
-/// task would send it, should Claude Code's fork be wired.
-struct ForkableClaudeCode: EngineAdapter {
-    let base = ClaudeCodeAdapter(
-        executable: URL(filePath: "/usr/bin/false"),
-        cli: InstalledCLI(path: URL(filePath: "/usr/bin/false"), version: "2", source: "path"))
-    let goose = GooseAdapter(executable: URL(filePath: "/usr/bin/false"))
-    var id: String { base.id }
-    var displayName: String { base.displayName }
-    var capabilities: EngineCapabilities { base.capabilities }
-    func launch(_ context: EngineLaunchContext) throws -> EngineLaunch { try base.launch(context) }
-    func newSession(cwd: URL, servers: [JSONValue], policy: SessionPolicy, title: JSONValue?, instructions: String?)
-        -> JSONValue
-    { base.newSession(cwd: cwd, servers: servers, policy: policy, title: title, instructions: instructions) }
-    func loadSession(_ engineSession: String, cwd: URL, servers: [JSONValue], policy: SessionPolicy) -> JSONValue {
-        base.loadSession(engineSession, cwd: cwd, servers: servers, policy: policy)
-    }
-    func loadSession(
-        _ engineSession: String, cwd: URL, servers: [JSONValue], policy: SessionPolicy, instructions: String?
-    ) -> JSONValue {
-        base.loadSession(engineSession, cwd: cwd, servers: servers, policy: policy, instructions: instructions)
-    }
-    func prepareSession(_ engineSession: String) -> [EngineRequest] { base.prepareSession(engineSession) }
-    func setInstructions(_ engineSession: String, text: String, appendKey: String?) -> EngineRequest? { nil }
-    func steer(_ engineSession: String, run: String?, prompt: JSONValue) -> EngineRequest? { nil }
-    func steerResult(_ result: JSONValue) -> (accepted: Bool, run: String?) { (false, nil) }
-    func activeRun(in update: JSONValue) -> String?? { nil }
-    func toolIdentity(in update: JSONValue) -> (tool: String?, server: String?, message: String?) {
-        base.toolIdentity(in: update)
-    }
-    func exportSession(_ engineSession: String) -> EngineRequest? { goose.exportSession(engineSession) }
-    func importSession(_ exported: JSONValue) -> EngineRequest? { goose.importSession(exported) }
-    func importedSession(_ result: JSONValue) -> String? { goose.importedSession(result) }
-    func ledger(stateRoot: URL, engineSession: String) -> (any UsageLedger)? { nil }
-    func appToolsUpfront(_ policy: SessionPolicy, kind: AccountKind?) -> Bool? {
-        base.appToolsUpfront(policy, kind: kind)
-    }
-}
-
 /// An engine with only plain ACP: no steering, fork or instructions between turns.
 /// A plain engine, standing in for one of Agneta's (Goose by default) so a provider supports it.
 struct PlainAdapter: EngineAdapter {
@@ -145,6 +106,12 @@ actor FakeEngines: EngineSource {
     /// (one that isn't counted, AppLimitsContractTests) rely on an engine that can't export.
     private var exports = false
     func exporting(_ on: Bool) { exports = on }
+    /// Engine homes a native fork asked to start from a copy of: (source key, folders).
+    private(set) var seeds: [(from: String, paths: [String])] = []
+    func seed(account: String, from key: String, paths: [String]) async throws -> String {
+        seeds.append((key, paths))
+        return "\(account)/seeded-\(seeds.count)"
+    }
     /// Every engine stops reading: Agneta's writes to it wait forever.
     func wedge() async { for gate in gates { await gate.close() } }
     /// Slow turns waiting to be steered or cancelled, by engine session, each also woken after 3 s.
@@ -229,7 +196,7 @@ actor FakeEngines: EngineSource {
         func update(_ update: JSONValue) async {
             try? await engine.notify("session/update", ["sessionId": session, "update": update])
         }
-        if method == "session/new" || method == "session/load" {
+        if method == "session/new" || method == "session/load" || method == "session/fork" {
             opening.append((method, params ?? .null))
             await onOpen?()
         }
@@ -381,6 +348,9 @@ actor FakeEngines: EngineSource {
         case "session/load":
             try? await Task.sleep(for: loadDelay)
             return .success(["models": ["currentModelId": "fake-model"], "configOptions": []])
+        case "session/fork":
+            // A native fork: a new session, here in a fresh engine.
+            return .success(["sessionId": .string("e\(n)-fork"), "configOptions": []])
         case "_goose/unstable/session/export" where exports:
             return .success(["data": ["copied": session]])
         case "_goose/unstable/session/import" where exports:
@@ -1867,22 +1837,49 @@ actor FakeEngines: EngineSource {
         #expect(onCodex["_meta"]?["agneta"]?["builtins"] == ["read", "edit", "execute"])
     }
 
-    /// A fork's engine gets Claude Code's options for the fork's `agneta/appTools`: the original's, or its own.
+    /// Claude Code forks natively (`session/fork` in a fresh engine with the fork's policy), and the fork's engine gets
+    /// Claude Code's options for the fork's `agneta/appTools`: the original's, or its own.
     @Test func aForkOfAClaudeCodeTaskKeepsItsAppToolsOptions() async throws {
         let stack = try await Stack.start(port: 47642)
         defer { stack.stop() }
-        await stack.engines.exporting(true)
-        await stack.router.setCatalog(EngineCatalog(ready: [Self.goose, ForkableClaudeCode()]))
+        let claude = ClaudeCodeAdapter(
+            executable: URL(filePath: "/usr/bin/false"),
+            cli: InstalledCLI(path: URL(filePath: "/usr/bin/false"), version: "2", source: "path"))
+        await stack.router.setCatalog(EngineCatalog(ready: [Self.goose, claude]))
         let app = AppClient(port: stack.port)
         defer { app.close() }
         try await app.pairAndInitialize("Forks")
         let original = try await stack.session(
             app, account: "native", meta: [AppToolsLoad.key: ["load": "always"]])
+        let source = try await stack.meta(original)["engine"]?["session"]
         func lastOptions() async -> JSONValue? {
             await stack.engines.opening.last?.params["_meta"]?["claudeCode"]?["options"]
         }
-        _ = try await app.request("agneta/fork", ["sessionId": .string(original), "mcpServers": []])
-        #expect(await stack.engines.opening.last?.method == "session/load")
+        let fork = try await app.request("agneta/fork", ["sessionId": .string(original), "mcpServers": []])
+        #expect(await stack.engines.opening.last?.method == "session/fork")
+        #expect(await stack.engines.opening.last?.params["sessionId"] == source)
+        #expect(fork["_meta"]?["agneta"]?["forkOf"]?.stringValue == original)
+        #expect(fork["_meta"]?["agneta"]?["capabilities"]?["fork"]?.boolValue == true)
+        let id = try #require(fork["sessionId"]?.stringValue)
+        #expect(id != original && id.hasPrefix("s_"))
+        // A Claude plan keeps its transcripts in the account's folder: nothing to copy.
+        #expect(await stack.engines.seeds.isEmpty)
+        // The fork answers prompts as a task of its own.
+        _ = try await app.prompt(id, "hello")
+        // Claude Code reads only its own folder's transcripts: a fork elsewhere is refused, saying why.
+        let elsewhere = stack.root.appending(path: "work/other", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        do {
+            _ = try await app.request(
+                "agneta/fork",
+                [
+                    "sessionId": .string(original), "mcpServers": [],
+                    "cwd": .string(elsewhere.path(percentEncoded: false))
+                ])
+            Issue.record("a fork elsewhere must be refused")
+        } catch let error as RPCError {
+            #expect(error.code == RPCError.invalidParams && error.message.contains("folder it worked in"))
+        }
         #expect(await lastOptions()?["env"] == ["ENABLE_TOOL_SEARCH": "false"])
         #expect(await lastOptions()?["tools"]?.arrayValue?.contains("ToolSearch") == false)
         _ = try await app.request(
@@ -1890,6 +1887,31 @@ actor FakeEngines: EngineSource {
             ["sessionId": .string(original), "mcpServers": [], "_meta": [AppToolsLoad.key: ["load": "engine"]]])
         #expect(await lastOptions()?["env"] == nil)
         #expect(await lastOptions()?["tools"]?.arrayValue?.contains("ToolSearch") == true)
+    }
+
+    /// Codex forks natively too; on an OpenAI key its conversations are in the engine's own home, so the fork's fresh
+    /// home starts with a copy of the source's Codex folder.
+    @Test func aForkOfACodexTaskOnAKeyStartsFromACopyOfItsHome() async throws {
+        let stack = try await Stack.start(port: 47643)
+        defer { stack.stop() }
+        let codex = CodexAdapter(
+            node: URL(filePath: "/usr/bin/false"), script: URL(filePath: "/usr/bin/false"),
+            cli: InstalledCLI(path: URL(filePath: "/usr/bin/false"), version: "0.166.0", source: "path"))
+        await stack.router.setCatalog(EngineCatalog(ready: [Self.goose, codex]))
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Forks")
+        let original = try await stack.session(
+            app, account: "brokered", tools: "read", meta: ["agneta": ["account": "brokered", "engine": "codex"]])
+        let sourceKey = try await stack.meta(original)["engine"]?["key"]?.stringValue
+        let fork = try await app.request("agneta/fork", ["sessionId": .string(original), "mcpServers": []])
+        #expect(await stack.engines.opening.last?.method == "session/fork")
+        let seeds = await stack.engines.seeds
+        #expect(seeds.count == 1 && seeds.first?.from == sourceKey && seeds.first?.paths == ["codex"])
+        let id = try #require(fork["sessionId"]?.stringValue)
+        #expect(try await stack.meta(id)["engine"]?["key"]?.stringValue == "brokered/seeded-1")
+        let records = try stack.records(id)
+        #expect(records.contains { $0["event"]?.stringValue == "forked" && $0["native"]?.boolValue == true })
     }
 
     /// Modes that stop asking are refused where Agneta gates calls from the questions.

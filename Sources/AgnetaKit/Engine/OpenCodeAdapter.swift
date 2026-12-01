@@ -14,9 +14,10 @@ public struct OpenCodeAdapter: EngineAdapter {
     public var id: String { "opencode" }
     public var displayName: String { "OpenCode" }
     public var capabilities: EngineCapabilities {
-        // Steering over ACP (`_session/steering`). Instructions and fork need OpenCode's HTTP API, which its
-        // ACP bridge keeps private; until Agneta talks to it, they're not offered.
-        EngineCapabilities(steer: true, fork: false, instructionsBetweenTurns: false, processPerSession: true)
+        // Steering over ACP (`_session/steering`), fork too (`session/fork`, in a fresh engine whose home starts with a
+        // copy of the source's database). Instructions between turns need OpenCode's HTTP API, which its ACP bridge
+        // keeps private; until Agneta talks to it, they're not offered.
+        EngineCapabilities(steer: true, fork: true, instructionsBetweenTurns: false, processPerSession: true)
     }
 
     static let agent = "agneta"
@@ -210,6 +211,17 @@ public struct OpenCodeAdapter: EngineAdapter {
         return (name, nil, nil)
     }
 
+    /// A native fork (`session/fork`): the source's id, with everything a new session gets.
+    public func forkSession(
+        _ engineSession: String, cwd: URL, servers: [JSONValue], policy: SessionPolicy, instructions: String?
+    ) -> EngineRequest? {
+        EngineRequest(
+            "session/fork",
+            newSession(cwd: cwd, servers: servers, policy: policy, title: nil, instructions: instructions).setting(
+                "sessionId", to: .string(engineSession)))
+    }
+    /// Every session is in the engine's own home: its database and storage.
+    public func forkSeed(kind: AccountKind) -> [String]? { ["opencode", "data", "state"] }
     public func exportSession(_ engineSession: String) -> EngineRequest? { nil }
     public func importSession(_ exported: JSONValue) -> EngineRequest? { nil }
     public func importedSession(_ result: JSONValue) -> String? { nil }

@@ -21,9 +21,9 @@ public struct ClaudeCodeAdapter: EngineAdapter {
     public var id: String { "claude-code" }
     public var displayName: String { "Claude Code" }
     public var capabilities: EngineCapabilities {
-        // Instructions go in at session start (`_meta.systemPrompt`); fork is native to the adapter but not yet wired.
+        // Instructions go in at session start (`_meta.systemPrompt`); fork is claude-agent-acp's own `session/fork`.
         EngineCapabilities(
-            steer: true, fork: false, instructionsBetweenTurns: false, processPerSession: true, cost: .turnEnd,
+            steer: true, fork: true, instructionsBetweenTurns: false, processPerSession: true, cost: .turnEnd,
             runsOwnTools: true)
     }
 
@@ -346,6 +346,23 @@ public struct ClaudeCodeAdapter: EngineAdapter {
     /// 2.1.326 (behind a gateway too since 2.1.304, Claude Code's docs say; an older version there loads them up front).
     public func appToolsUpfront(_ policy: SessionPolicy, kind: AccountKind?) -> Bool? { policy.appTools == .always }
 
+    /// A native fork (`session/fork`): the source's id, with everything a new session gets.
+    public func forkSession(
+        _ engineSession: String, cwd: URL, servers: [JSONValue], policy: SessionPolicy, instructions: String?
+    ) -> EngineRequest? {
+        EngineRequest(
+            "session/fork",
+            newSession(cwd: cwd, servers: servers, policy: policy, title: nil, instructions: instructions).setting(
+                "sessionId", to: .string(engineSession)))
+    }
+    /// With an Anthropic key the transcripts are in the engine's own home (`claude`); a plan's are in its account's.
+    public func forkSeed(kind: AccountKind) -> [String]? { kind == .claude ? nil : ["claude"] }
+    /// A Claude Code engine reads only its own folder's transcripts (the account's others are denied to it), so the
+    /// fork works in the folder the task worked in.
+    public func forkRefusal(source: URL?, cwd: URL) -> String? {
+        guard let source, Self.projectFolder(source) != Self.projectFolder(cwd) else { return nil }
+        return "Claude Code forks a task in the folder it worked in (\(source.path(percentEncoded: false))): fork it without another cwd"
+    }
     public func exportSession(_ engineSession: String) -> EngineRequest? { nil }
     public func importSession(_ exported: JSONValue) -> EngineRequest? { nil }
     public func importedSession(_ result: JSONValue) -> String? { nil }
