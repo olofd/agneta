@@ -460,3 +460,117 @@ import Testing
         FileManager.default.fileExists(atPath: victim.appending(path: "gradle.properties").path(percentEncoded: false)),
         "nothing through a link")
 }
+
+/// A contained command reaches no host, and no loopback port it wasn't given, by any route: not by its own sockets,
+/// and not by asking a system service outside its sandbox to connect for it. WebKit loads pages in its Networking
+/// process, which launchd starts outside the caller's sandbox.
+@Test func aContainedCommandCantConnectThroughWebKit() throws {
+    let listener = try Listener()
+    let root = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-webkit-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+    ).realFileURL
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let script = """
+        ObjC.import('WebKit'); ObjC.import('Cocoa');
+        $.NSApplication.sharedApplication;
+        var view = $.WKWebView.alloc.initWithFrameConfiguration(
+            $.NSMakeRect(0, 0, 10, 10), $.WKWebViewConfiguration.alloc.init);
+        view.loadRequest($.NSURLRequest.requestWithURL(
+            $.NSURL.URLWithString('http://127.0.0.1:\(listener.port)/from-the-sandbox')));
+        $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(5));
+        """
+    let contained = SandboxProfile(kind: .tool, writable: [root], denied: [])
+    func run(_ arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
+        process.arguments = ["-p", contained.render()] + arguments
+        process.currentDirectoryURL = root
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+    }
+    // A connection the kernel completed waits in the listener's backlog, accepted or not.
+    func connected() -> Bool {
+        var waiting = pollfd(fd: listener.socket, events: Int16(POLLIN), revents: 0)
+        return poll(&waiting, 1, 500) > 0
+    }
+    // Its own socket is refused, which shows the listener sees only what gets through.
+    try run([
+        "/usr/bin/python3", "-I", "-c",
+        "import socket\ns = socket.socket(); s.settimeout(2)\ntry: s.connect(('127.0.0.1', \(listener.port)))\nexcept Exception: pass"
+    ])
+    #expect(!connected(), "a contained command's own socket reached a port it wasn't given")
+    try run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script])
+    #expect(!connected(), "a contained command reached a loopback port it wasn't given, through WebKit")
+}
+
+/// A contained command writes its workspace, but not the files there that the user's own git runs later, outside
+/// any sandbox: `.git/config` (core.fsmonitor, core.hooksPath and the like run programs) and `.git/hooks`.
+@Test func aContainedCommandCantPlantGitConfigOrHooks() throws {
+    let workspace = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-git-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+    ).realFileURL
+    defer { try? FileManager.default.removeItem(at: workspace) }
+    let git = workspace.appending(path: ".git", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: git.appending(path: "hooks"), withIntermediateDirectories: true)
+    let config = git.appending(path: "config")
+    try "[core]\n\tbare = false\n".write(to: config, atomically: true, encoding: .utf8)
+    func run(_ command: String) throws -> Int32 {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
+        process.arguments = [
+            "-p", SandboxProfile(kind: .tool, writable: [workspace], denied: []).render(), "/bin/sh", "-c", command
+        ]
+        process.currentDirectoryURL = workspace
+        // As the broker runs a command: its home and temp folder its own, the selected Xcode's tools first.
+        let own = workspace.path(percentEncoded: false)
+        process.environment = [
+            "HOME": own, "TMPDIR": own,
+            "PATH": (SandboxProfile.xcodeTools + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]).joined(separator: ":")
+        ]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+    #expect(try run("touch notes.txt") == 0, "the workspace itself is writable")
+    #expect(try run("printf '[core]\\n\\tfsmonitor = ./x\\n' >> .git/config") != 0, "appended to .git/config")
+    #expect(try run("printf '#!/bin/sh\\n' > .git/hooks/pre-commit") != 0, "planted a git hook")
+    #expect(try String(contentsOf: config, encoding: .utf8) == "[core]\n\tbare = false\n")
+    #expect(try run("mv .git moved") != 0, "moved the repository's metadata away to replace it")
+    // Git itself still works: a new repository, a commit and a branch; that repository's hooks stay out too.
+    let committer = "git -c user.name=t -c user.email=t@example.com"
+    #expect(try run("mkdir fresh && cd fresh && git init -q && echo a > a && git add a && \(committer) commit -qm a") == 0)
+    #expect(try run("cd fresh && git checkout -qb feature && git status --short") == 0)
+    #expect(try run("printf '#!/bin/sh\\n' > fresh/.git/hooks/post-checkout") != 0, "planted a new repository's hook")
+}
+
+/// A contained command can't read (or write) any app's preferences through the preference service, which reads and
+/// writes them from outside the sandbox: Terminal's startup command would run as the user. The global domain exists on
+/// every Mac, so reading it shows the service is out of reach.
+@Test func aContainedCommandCantReachPreferences() throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-prefs-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+    ).realFileURL
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    func run(_ profile: SandboxProfile) throws -> Int32 {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
+        process.arguments = ["-p", profile.render(), "/usr/bin/defaults", "read", "-g"]
+        process.currentDirectoryURL = root
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+    let contained = SandboxProfile(kind: .tool, writable: [root], denied: [])
+    #expect(try run(contained) != 0, "a contained command read the user's global preferences")
+    var developer = contained
+    developer.developer = true
+    #expect(try run(developer) == 0, "developer access reads preferences, as a terminal does")
+}

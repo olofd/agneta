@@ -146,7 +146,7 @@ public struct SandboxProfile: Sendable {
         // Raw paths throughout (a folder's name may hold a quote or a backslash); escaped only in the rule.
         let roots = (writable + outerExceptions + exceptions).map(rulePath)
         var pinned = Set(roots)
-        for protected in (denied + readOnly).map(rulePath) {
+        for protected in (denied + readOnly).map(rulePath) + gitMetadata() {
             for root in roots where protected.hasPrefix(root + "/") {
                 var folder = (protected as NSString).deletingLastPathComponent
                 while folder.count > root.count {
@@ -201,6 +201,13 @@ public struct SandboxProfile: Sendable {
         for folder in readOnly {
             for path in denialPaths(folder) { rules.append("(deny file-write* (subpath \(path)))") }
         }
+        // What the user's own git runs later, outside any sandbox, never written here (as Codex and Claude Code keep it):
+        // an existing repository's config and hooks, and a hook in any repository, a new one included.
+        for path in gitMetadata() { rules.append("(deny file-write* (subpath \(Self.quoted(path))))") }
+        for root in writable.map(rulePath) {
+            let base = NSRegularExpression.escapedPattern(for: root)
+            rules.append("(deny file-write* (regex #\"^\(base)/(.*/)?\\.git/(.*/)?hooks/(\(Self.gitHooks))$\"))")
+        }
         for folder in pinnedFolders() { rules.append("(deny file-write-unlink file-write-create (literal \(folder)))") }
         rules.append("(allow file-read-metadata)")
         // Network: deny, then allow only what the session needs.
@@ -241,12 +248,55 @@ public struct SandboxProfile: Sendable {
             "(deny signal (require-not (target same-sandbox)))",
             "(deny appleevent-send)",
             "(deny lsopen)",
-            "(deny mach-lookup (global-name \"com.apple.coreservices.appleevents\") (global-name \"com.apple.coreservices.launchservicesd\"))"
+            "(deny mach-lookup (global-name \"com.apple.coreservices.appleevents\") (global-name \"com.apple.coreservices.launchservicesd\"))",
+            // System services that make connections for their caller, from outside its sandbox: a page WebKit loads
+            // reaches any host and port (measured: past `deny network-outbound`), and so does a background download.
+            "(deny mach-lookup (xpc-service-name-prefix \"com.apple.WebKit.\") (global-name-prefix \"com.apple.WebKit.\") (global-name \"com.apple.nsurlsessiond\"))"
         ]
+        // A contained command reaches no service but these, none of which acts for it outside: no network on its
+        // behalf, no Keychain, no other app's preferences (cfprefsd reads and writes any app's, Terminal's startup
+        // command included), no pasteboard. Measured: git, cc, make, python3, perl and swiftc run with only these.
         if kind == .tool, !developer {
+            rules.append("(deny mach-lookup)")
             rules.append(
-                "(deny mach-lookup (global-name \"com.apple.securityd\") (global-name \"com.apple.SecurityServer\"))")
+                "(allow mach-lookup " + Self.containedServices.map { "(global-name \"\($0)\")" }.joined(separator: " ")
+                    + ")")
         }
         return rules.joined(separator: "\n") + "\n"
     }
+
+    /// The git metadata of each repository at the top of a writable folder (its submodules' too) that makes git run a
+    /// program: `config` (core.fsmonitor, core.hooksPath, filters, aliases, includes) and `hooks`. Raw paths. A
+    /// repository a session makes itself keeps its config writable (`git init` writes it); its hooks are still kept out
+    /// by name (`render`).
+    func gitMetadata() -> [String] {
+        var paths: [String] = []
+        for root in writable.map(rulePath) {
+            let git = root + "/.git"
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: git, isDirectory: &isFolder), isFolder.boolValue else {
+                continue
+            }
+            let modules = ((try? FileManager.default.contentsOfDirectory(atPath: git + "/modules")) ?? []).sorted()
+            for folder in [git] + modules.map({ git + "/modules/" + $0 }) {
+                paths += ["config", "config.worktree", "hooks"].map { folder + "/" + $0 }
+            }
+        }
+        return paths
+    }
+
+    /// The hooks git runs, by name (`git help hooks`); `git init` copies only their `.sample`s.
+    static let gitHooks = [
+        "applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg",
+        "commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge", "pre-push", "pre-receive", "update",
+        "proc-receive", "post-receive", "post-update", "reference-transaction", "push-to-checkout", "pre-auto-gc",
+        "post-rewrite", "sendemail-validate", "fsmonitor-watchman", "p4-changelist", "p4-prepare-changelist",
+        "p4-post-changelist", "p4-pre-submit", "post-index-change"
+    ].joined(separator: "|")
+
+    /// The services a contained command may look up: user and group names, and logging.
+    static let containedServices = [
+        "com.apple.system.opendirectoryd.libinfo", "com.apple.system.opendirectoryd.membership",
+        "com.apple.system.notification_center", "com.apple.system.logger", "com.apple.logd", "com.apple.diagnosticd"
+    ]
 }

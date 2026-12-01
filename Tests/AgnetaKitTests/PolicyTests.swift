@@ -207,7 +207,11 @@ import Testing
         #expect(profile.contains("(deny network-outbound)\n"))
         #expect(!profile.contains("mDNSResponder"))
         #expect(!profile.contains("(allow network-outbound"))
-        #expect(profile.contains("com.apple.securityd"))
+        // Services are allow-listed too: none that reaches the Keychain, preferences or the network for it.
+        #expect(profile.contains("(deny mach-lookup)\n(allow mach-lookup (global-name"))
+        for service in ["com.apple.securityd", "com.apple.SecurityServer", "com.apple.cfprefsd", "pasteboard", "WebKit"] {
+            #expect(!SandboxProfile.containedServices.contains { $0.contains(service) }, "\(service)")
+        }
         // Reads are allow-listed: the session's folders and system locations, nothing else.
         #expect(
             profile.contains(

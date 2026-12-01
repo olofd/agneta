@@ -96,7 +96,9 @@ import Testing
         #expect(deny != nil && allow != nil && deny!.lowerBound < allow!.lowerBound)
         #expect(!text.contains("com.apple.securityd")) // engines need it for TLS
         let tool = SandboxProfile(kind: .tool, writable: [], denied: []).render()
-        #expect(tool.contains("com.apple.securityd") && tool.contains("(deny lsopen)"))
+        // A contained command reaches only the services it's allowed (no Keychain); LaunchServices stays out for all.
+        #expect(tool.contains("(deny mach-lookup)\n(allow mach-lookup") && tool.contains("(deny lsopen)"))
+        #expect(!tool.contains("(global-name \"com.apple.securityd\")"))
     }
 
     /// Paging completes exactly at the end, and a resumed trace's old `end` doesn't end it.
