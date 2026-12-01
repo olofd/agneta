@@ -464,3 +464,65 @@ extension ToolBrokerTests {
         #expect(!replies.lock.withLock { replies.order }.contains(3), "a cancelled call gets no reply")
     }
 }
+
+/// Anything that can reach the broker's socket (an engine, or what it runs) could hold one of Agneta's threads for
+/// ever by connecting and sending nothing, or grow its memory without limit with a request line that never ends. A
+/// line past the limit is refused and the connection closed; a client that's silent for the deadline is let go.
+@Test func theBrokerBoundsWhatItReadsOfARequest() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-bound-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+    ).realFileURL
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let broker = ToolBroker(
+        socketPath: root.appending(path: "b.sock").path(percentEncoded: false), resolve: { _, _ in nil },
+        report: { _, _ in })
+    try broker.start()
+    defer { broker.stop() }
+    func connect() throws -> Int32 {
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { raw in
+            let bytes = Array(broker.socketPath.utf8)
+            raw.copyBytes(from: bytes)
+            raw[bytes.count] = 0
+        }
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        try #require(connected == 0)
+        var noSigPipe: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+        return fd
+    }
+    /// Reads until the broker closes the connection, or `within` passes; true when it closed.
+    func closedByBroker(_ fd: Int32, within seconds: Int) -> Bool {
+        var timeout = timeval(tv_sec: seconds, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = read(fd, &buffer, buffer.count)
+            if count == 0 { return true }
+            if count < 0 { return errno == ECONNRESET }
+        }
+    }
+
+    let flood = try connect()
+    defer { close(flood) }
+    let block = [UInt8](repeating: UInt8(ascii: "x"), count: 64 << 10)
+    var sent = 0
+    while sent < ToolBroker.requestLimit + (1 << 20) {
+        let wrote = block.withUnsafeBytes { write(flood, $0.baseAddress, $0.count) }
+        if wrote <= 0 { break } // closed by the broker: refused before reading it all
+        sent += wrote
+    }
+    #expect(closedByBroker(flood, within: 5), "a request line without end kept being read")
+
+    let silent = try connect()
+    defer { close(silent) }
+    let deadline = Int(ToolBroker.requestDeadline.components.seconds)
+    #expect(closedByBroker(silent, within: deadline + 5), "a silent client held its connection past the deadline")
+}

@@ -165,24 +165,46 @@ public final class ToolBroker: @unchecked Sendable {
         }.start()
     }
 
+    /// The longest request line, and how long a client has to send it.
+    static let requestLimit = 1 << 20
+    static let requestDeadline: Duration = .seconds(10)
+
+    private static func setReceiveTimeout(_ socket: Int32, _ timeout: Duration?) {
+        let seconds = timeout?.components.seconds ?? 0
+        var value = timeval(tv_sec: Int(seconds), tv_usec: 0)
+        setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &value, socklen_t(MemoryLayout<timeval>.size))
+    }
+
     /// How many commands a token's engine has running now.
     public func runningCommands(token: String) -> Int { registryLock.withLock { running[token]?.count ?? 0 } }
 
     private func serve(_ client: Int32) {
         var noSigPipe: Int32 = 1
         setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+        // Closes the client's socket when this returns, and not before.
         let input = FileHandle(fileDescriptor: client, closeOnDealloc: true)
+        defer { withExtendedLifetime(input) {} }
         @Sendable func reply(_ line: String) -> Bool {
             let data = Data((line + "\n").utf8)
             return data.withUnsafeBytes { write(client, $0.baseAddress, $0.count) } == data.count
         }
-        var splitter = LineSplitter(limit: 1 << 20)
+        // The request: one line, within `requestLimit` and `requestDeadline`. Anything that can connect could otherwise
+        // hold a thread for ever, or send a line without end that Agneta keeps reading into memory.
+        Self.setReceiveTimeout(client, Self.requestDeadline)
+        var splitter = LineSplitter(limit: Self.requestLimit)
         var requestLine: Data?
+        var chunk = [UInt8](repeating: 0, count: 64 << 10)
         while requestLine == nil {
-            let chunk = input.availableData
-            if chunk.isEmpty { return }
-            requestLine = (try? splitter.push(chunk))?.first
+            let count = read(client, &chunk, chunk.count)
+            if count <= 0 { return } // closed, failed or too slow
+            do { requestLine = try splitter.push(Data(chunk[0..<count])).first } catch {
+                _ = reply("e " + Data("agneta: refused\n".utf8).base64EncodedString())
+                _ = reply("x 126")
+                return
+            }
         }
+        // From here a read waits for the client to go (the watcher below), however long the command runs.
+        Self.setReceiveTimeout(client, nil)
         guard let line = requestLine, let request = try? JSONDecoder().decode(ToolRequest.self, from: line),
             !request.token.isEmpty
         else {
