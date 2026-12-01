@@ -1006,6 +1006,48 @@ actor FakeEngines: EngineSource {
             })
     }
 
+    /// A gateway names each steering message: the reply and the trace carry its id, the same id again in the same turn
+    /// isn't delivered twice, and a message no turn took says why, so the gateway sends it as the next prompt.
+    @Test func steeringMessagesAreNamedAndTakenOnce() async throws {
+        let stack = try await Stack.start(port: 47786)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Gateway")
+        let session = try await stack.session(app, account: "brokered")
+        func steer(_ id: String) async throws -> JSONValue {
+            try await app.request(
+                "agneta/steer",
+                [
+                    "sessionId": .string(session), "prompt": [["type": "text", "text": "note"]],
+                    "messageId": .string(id)
+                ])
+        }
+        do {
+            _ = try await steer("m-0")
+            Issue.record("no turn runs")
+        } catch let error as RPCError {
+            #expect(error.code == -32010)
+            #expect(error.data?["agneta"]?["steer"]?["reason"]?.stringValue == "no-turn")
+            #expect(error.data?["agneta"]?["steer"]?["messageId"]?.stringValue == "m-0")
+        }
+        let turn = Task { try await app.prompt(session, "slow") }
+        try await Task.sleep(for: .milliseconds(200))
+        // Sent twice at once (the fake's slow turn ends when steered): one delivery, one duplicate.
+        async let one = steer("m-1")
+        async let two = steer("m-1")
+        let answers = try await [one, two].compactMap { $0["delivery"]?.stringValue }.sorted()
+        #expect(answers == ["accepted", "duplicate"])
+        _ = try await turn.value
+        #expect(await stack.engines.steers.count == 1)
+        let records = try stack.records(session).filter { $0["event"]?.stringValue == "steer" }
+        #expect(records.compactMap { $0["request"]?["messageId"]?.stringValue } == ["m-0", "m-1", "m-1"])
+        await #expect(throws: RPCError.self) {
+            _ = try await app.request(
+                "agneta/steer", ["sessionId": .string(session), "prompt": [], "messageId": .int(5)])
+        }
+    }
+
     @Test func limitsStopATurnAndSayWhich() async throws {
         let limits = SessionPolicy.Limits(maxTurns: 3, maxSeconds: 60, maxCostUSD: 0.5)
         #expect(limits.breached(seconds: 10, modelCalls: 3, cost: 0.5) == nil)

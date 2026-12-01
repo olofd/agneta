@@ -303,6 +303,9 @@ public actor Router {
     /// A turn holding a place in the queue's room: from its admission until it ends.
     struct RunningTurn {
         var account: String
+        /// The app's ids of the steering messages this turn took (`agneta/steer` `messageId`): one sent again isn't
+        /// delivered twice.
+        var steered: Set<String> = []
         /// Whose usage it counts toward (Grant.meter).
         var meter: String
         /// On an account that's charged per call (not a plan): its cost counts toward the app's spending limit.

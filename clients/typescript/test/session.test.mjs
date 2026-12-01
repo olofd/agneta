@@ -173,6 +173,11 @@ test('steering a running turn, and NoTurnRunningError without one', async (t) =>
   await assert.rejects(turn.steer('Too late'), NoTurnRunningError);
   await next.steer('For this turn');
   assert.equal(agneta.calls('agneta/steer').length, 3);
+  // A gateway names its message: the id goes to Agneta, never the request's own options.
+  await next.steer('Named', { messageId: 'm-1', timeout: 5000 });
+  assert.deepEqual(agneta.calls('agneta/steer').at(-1).params, {
+    sessionId: 's1', prompt: [{ type: 'text', text: 'Named' }], messageId: 'm-1'
+  });
   finish();
   await next;
 });

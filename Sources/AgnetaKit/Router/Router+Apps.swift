@@ -421,6 +421,7 @@ extension Router {
         // A result the turn didn't report (it failed) is forgotten with it.
         defer { if method == "session/prompt" { discardResult(id, generation: generation) } }
         // Agneta's own methods, so apps never need an engine's names.
+        var steerID: String?
         var engineMethod = method
         var engineParams = params?.setting("sessionId", to: .string(session.engineSession))
         // Agneta's own field never reaches the engine, a turn that asks nothing (`false`) included.
@@ -454,13 +455,28 @@ extension Router {
             (engineMethod, engineParams) = (request.method, request.params)
         case "agneta/steer":
             guard engine.capabilities.steer else { return .failure(Self.unsupported(engine, "steer a running turn")) }
-            guard runningTurns[id] != nil,
+            switch params?["messageId"] {
+            case nil, .null?: steerID = nil
+            case .string(let value)? where !value.isEmpty && value.count <= 200: steerID = value
+            default:
+                return .failure(
+                    PolicyRejection(field: "messageId", reason: "expected a string of at most 200 characters").rpcError)
+            }
+            guard runningTurns[id]?.began == true,
                 let request = engine.steer(
                     session.engineSession, run: session.activeRun, prompt: params?["prompt"] ?? .array([]))
             else {
-                let error = RPCError(code: Self.noTurnRunning, message: "No turn is running to steer")
+                let error = Self.notSteered("No turn is running to steer", why: "no-turn", messageId: steerID)
                 record(method, params: params, result: .failure(error), in: trace)
                 return .failure(error)
+            }
+            // The same message sent again (a gateway retrying after a lost answer) is taken once.
+            if let steerID {
+                guard runningTurns[id]?.steered.insert(steerID).inserted == true else {
+                    let result: JSONValue = ["delivery": "duplicate", "messageId": .string(steerID)]
+                    record(method, params: params, result: .success(result), in: trace)
+                    return .success(result)
+                }
             }
             (engineMethod, engineParams) = (request.method, request.params)
         default:
@@ -523,13 +539,16 @@ extension Router {
             if method == "agneta/steer" {
                 let delivered = engine.steerResult(result)
                 guard delivered.accepted else {
-                    let error = RPCError(code: Self.noTurnRunning, message: "The turn ended before the input arrived")
+                    if let steerID { runningTurns[id]?.steered.remove(steerID) }
+                    let error = Self.notSteered(
+                        "The turn ended before the input arrived", why: "turn-ended", messageId: steerID)
                     record(method, params: params, result: .failure(error), in: trace)
                     return .failure(error)
                 }
                 result = [
                     "delivery": "accepted", "runId": (delivered.run ?? session.activeRun).map(JSONValue.string) ?? .null
                 ]
+                if let steerID { result = result.setting("messageId", to: .string(steerID)) }
             }
             record(method, params: params, result: .success(result), in: trace)
             return .success(result["sessionId"] == nil ? result : result.setting("sessionId", to: .string(id)))
@@ -608,6 +627,14 @@ extension Router {
             }
             return .failure(RPCError(code: RPCError.internalError, message: "The engine stopped", data: data))
         }
+    }
+
+    /// `-32010`: the input went into no turn, so the app sends it as the next prompt. `data.agneta.steer` says why:
+    /// `no-turn` (none was running) or `turn-ended` (it ended before the input arrived), with the app's `messageId`.
+    static func notSteered(_ message: String, why: String, messageId: String?) -> RPCError {
+        var steer: JSONValue = ["reason": .string(why)]
+        if let messageId { steer = steer.setting("messageId", to: .string(messageId)) }
+        return RPCError(code: noTurnRunning, message: message, data: ["agneta": ["steer": steer]])
     }
 
     /// The turn's tokens, from its summary, for its app's meter when the turn leaves the room.

@@ -564,11 +564,15 @@ export function structuredResult(carrier: unknown): StructuredResult | null {
 export interface SteerParams {
   sessionId: string;
   prompt: ContentBlock[];
+  /** The app's id for this message (at most 200 characters): sent again in the same turn, it isn't delivered twice. */
+  messageId?: string;
 }
 
 export interface SteerResult {
-  delivery: 'accepted';
-  runId: string | null;
+  /** `duplicate`: a message with this `messageId` already went into this turn, and this one wasn't delivered. */
+  delivery: 'accepted' | 'duplicate';
+  runId?: string | null;
+  messageId?: string;
 }
 
 export interface InstructionsSetParams {
