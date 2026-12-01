@@ -338,7 +338,9 @@ public actor EngineSupervisor: EngineSource {
             let item = from.appending(path: path)
             // Only a real folder or file of the engine's: a link a session planted in its home is never followed.
             var info = stat()
-            guard lstat(item.path(percentEncoded: false), &info) == 0, info.st_mode & S_IFMT != S_IFLNK else { continue }
+            guard lstat(item.path(percentEncoded: false), &info) == 0, info.st_mode & S_IFMT != S_IFLNK else {
+                continue
+            }
             let target = home.appending(path: path)
             try FileManager.default.createDirectory(
                 at: target.deletingLastPathComponent(), withIntermediateDirectories: true,

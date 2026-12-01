@@ -744,7 +744,8 @@ extension Router {
         var key: String?
         if let kind = accounts[plan.account]?.kind, let paths = plan.engine.forkSeed(kind: kind) {
             do { key = try await engines.seed(account: plan.account, from: sourceKey, paths: paths) } catch {
-                return .failure(RPCError(code: RPCError.internalError, message: "Agneta couldn't copy the task: \(error)"))
+                return .failure(
+                    RPCError(code: RPCError.internalError, message: "Agneta couldn't copy the task: \(error)"))
             }
         }
         let lease: EngineLease
@@ -764,7 +765,8 @@ extension Router {
             (engineSession, result) = try await freshSession(lease, request) { $0["sessionId"]?.stringValue }
         } catch {
             await engines.release(lease)
-            return .failure(engineFailure(error, account: plan.account, otherwise: "The engine couldn't fork the session"))
+            return .failure(
+                engineFailure(error, account: plan.account, otherwise: "The engine couldn't fork the session"))
         }
         if let refusal = refusal(appID, grant, plan, counted: true) {
             await Self.closeOnEngine(lease, session: engineSession)
@@ -778,7 +780,8 @@ extension Router {
             try await prepare(lease, engineSession, instructions: plan.instructions)
         } catch {
             await abandon(id, generation: generation)
-            return .failure(engineFailure(error, account: plan.account, otherwise: "The engine couldn't fork the session"))
+            return .failure(
+                engineFailure(error, account: plan.account, otherwise: "The engine couldn't fork the session"))
         }
         guard current(id, generation) else { return .failure(Self.endedWhileOpening) }
         if let refusal = refusal(appID, grant, plan, counted: true) {

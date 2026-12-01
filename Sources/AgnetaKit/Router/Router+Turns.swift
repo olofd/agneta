@@ -166,8 +166,9 @@ extension Router {
             let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
             let policy = limits.breached(
                 seconds: seconds, modelCalls: progress.turnModelCalls, cost: progress.taskCost,
-                outputTokens: limits.maxOutputTokens == nil ? 0 : traces?.session(id)?.turnOutputTokens ?? 0)
-                .map { LimitHit(limit: $0.limit, value: $0.value) }
+                outputTokens: limits.maxOutputTokens == nil ? 0 : traces?.session(id)?.turnOutputTokens ?? 0
+            )
+            .map { LimitHit(limit: $0.limit, value: $0.value) }
             guard let hit = policy ?? appSpendHit(id) else { continue }
             sessions[id]?.limitHit = hit
             traces?.session(id)?.writer.record(

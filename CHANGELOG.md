@@ -2,6 +2,20 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
+## 0.10.0 (unreleased)
+
+**For you**
+
+- **Developer scripts in Agneta Dev.** List a checkout once in Agneta Dev's new **Settings → Developer**, and scripts run from it get access without the approval window: no wider than the checkout, the folders you list with it and your toolchains, with developer access unless you turn it off, and only while the script runs (a day at most). Their tasks show in the menu as the script's, Settings lists each live grant with **Revoke**, and the log notes every grant. The released Agneta never offers it.
+
+**For apps**
+
+- **Fork on every engine.** `agneta/fork` now works on Claude Code, Codex and OpenCode too, with each engine's own `session/fork` in a fresh engine under the fork's policy (`capabilities.fork` is true everywhere). A Claude Code task forks in the folder it worked in; another `cwd` is refused, saying why. Additive.
+- **Steering a gateway can retry** (`agneta/steer` `messageId`). An app names each steering message; the reply and the trace carry the id, and the same id again in the same turn answers `delivery: "duplicate"` without delivering it twice. `-32010` now says why no turn took it (`data.agneta.steer.reason`: `no-turn` or `turn-ended`). Additive.
+- **A per-turn output cap** (`agneta/policy` `limits.maxOutputTokens`): the model's output within one prompt, summed over its calls; past it the turn stops as ACP's `max_tokens`, with `agneta/limit` naming it. An older Agneta refuses the field as unknown.
+- **Developer script grants** (`agneta/scriptGrant`, Agneta Dev only, before `initialize`): accepted only for a listed checkout, from the process that holds the connection and runs from it, within the checkout's bounds; refused with `-32002` and one sentence otherwise ([APP_PROTOCOL.md](https://github.com/olofd/agneta/blob/main/docs/APP_PROTOCOL.md#developer-script-grants-agneta-dev)). The released Agneta answers it as unknown (`-32601`).
+- Clients: TypeScript `steer(input, { messageId })` and `PolicyLimits.maxOutputTokens`; Swift `PolicyLimits.maxOutputTokens`.
+
 ## 0.9.0 (2026-11-29)
 
 **For you**

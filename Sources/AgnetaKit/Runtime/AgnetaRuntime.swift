@@ -254,12 +254,15 @@ public actor AgnetaRuntime {
 
     /// The checkouts listed in Settings → Developer, as saved.
     public func developerCheckouts() -> [DeveloperCheckout] {
-        DeveloperCheckout.decode(Self.attempt(log, "read-checkouts") { try database.setting(Self.developerCheckoutsKey) } ?? nil)
+        DeveloperCheckout.decode(
+            Self.attempt(log, "read-checkouts") { try database.setting(Self.developerCheckoutsKey) } ?? nil)
     }
 
     /// Saves the user's checkouts, and ends the grants of any removed or changed.
     public func setDeveloperCheckouts(_ checkouts: [DeveloperCheckout]) async {
-        write("set-checkouts") { try database.set(DeveloperCheckout.encode(checkouts), for: Self.developerCheckoutsKey) }
+        write("set-checkouts") {
+            try database.set(DeveloperCheckout.encode(checkouts), for: Self.developerCheckoutsKey)
+        }
         await router.setDeveloperCheckouts(checkouts)
     }
 

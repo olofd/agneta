@@ -1030,7 +1030,10 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(Pane.shown(development: model.isDevelopment), selection: Binding(get: { section }, set: { if let value = $0 { section = value } })) {
+            List(
+                Pane.shown(development: model.isDevelopment),
+                selection: Binding(get: { section }, set: { if let value = $0 { section = value } })
+            ) {
                 item in
                 Label(item.rawValue, systemImage: item.symbol).tag(item)
             }
@@ -1509,7 +1512,8 @@ struct SettingsView: View {
                     }
                     Toggle(
                         "Developer access",
-                        isOn: Binding(get: { checkout.developerAccess }, set: { model.setDeveloperAccess(checkout, $0) })
+                        isOn: Binding(
+                            get: { checkout.developerAccess }, set: { model.setDeveloperAccess(checkout, $0) })
                     ).tint(Palette.fill)
                     ForEach(checkout.folders, id: \.self) { folder in
                         HStack {

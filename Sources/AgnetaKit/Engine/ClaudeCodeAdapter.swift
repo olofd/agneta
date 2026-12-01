@@ -361,7 +361,8 @@ public struct ClaudeCodeAdapter: EngineAdapter {
     /// fork works in the folder the task worked in.
     public func forkRefusal(source: URL?, cwd: URL) -> String? {
         guard let source, Self.projectFolder(source) != Self.projectFolder(cwd) else { return nil }
-        return "Claude Code forks a task in the folder it worked in (\(source.path(percentEncoded: false))): fork it without another cwd"
+        return
+            "Claude Code forks a task in the folder it worked in (\(source.path(percentEncoded: false))): fork it without another cwd"
     }
     public func exportSession(_ engineSession: String) -> EngineRequest? { nil }
     public func importSession(_ exported: JSONValue) -> EngineRequest? { nil }

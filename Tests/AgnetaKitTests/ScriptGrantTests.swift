@@ -119,7 +119,8 @@ import Testing
         defer { app.close() }
         #expect(reply["remembered"]?.boolValue == false)
         // Only the kinds this Agneta has no provider of are unmet: everything else asked for was given.
-        #expect(reply["unmet"]?.arrayValue?.allSatisfy { $0["reason"]?.stringValue == "not connected in Agneta" } == true)
+        #expect(
+            reply["unmet"]?.arrayValue?.allSatisfy { $0["reason"]?.stringValue == "not connected in Agneta" } == true)
         let grant = try #require(reply["grant"])
         #expect(grant["id"]?.stringValue?.hasPrefix("sg_") == true)
         #expect(grant["checkout"]?.stringValue == worktree.path(percentEncoded: false))

@@ -38,7 +38,8 @@ public struct DeveloperCheckout: Codable, Sendable, Equatable, Identifiable, Has
         } catch let rejection as PolicyRejection {
             return .failure(rejection)
         } catch {
-            return .failure(PolicyRejection(field: "folder", reason: "\(url.path(percentEncoded: false)) can't be used"))
+            return .failure(
+                PolicyRejection(field: "folder", reason: "\(url.path(percentEncoded: false)) can't be used"))
         }
     }
 

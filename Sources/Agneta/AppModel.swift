@@ -515,7 +515,8 @@ final class AppModel {
     /// session's folder is: never the home folder, other apps' storage or Agneta's own data.
     func addCheckout(_ url: URL) {
         switch DeveloperCheckout.folder(url, context: policyContext) {
-        case .failure(let rejection): checkoutProblem = "\(url.path(percentEncoded: false)) can't be a checkout: \(rejection.reason)."
+        case .failure(let rejection):
+            checkoutProblem = "\(url.path(percentEncoded: false)) can't be a checkout: \(rejection.reason)."
         case .success(let path):
             checkoutProblem = nil
             guard !developerCheckouts.contains(where: { $0.path == path }) else { return }
@@ -531,13 +532,20 @@ final class AppModel {
     }
 
     func setDeveloperAccess(_ checkout: DeveloperCheckout, _ on: Bool) {
-        saveCheckouts(developerCheckouts.map { $0.path == checkout.path ? { var c = $0; c.developerAccess = on; return c }($0) : $0 })
+        saveCheckouts(
+            developerCheckouts.map {
+                guard $0.path == checkout.path else { return $0 }
+                var changed = $0
+                changed.developerAccess = on
+                return changed
+            })
     }
 
     /// A folder the checkout's scripts' sessions may name besides the checkout and the toolchains.
     func addFolder(_ url: URL, to checkout: DeveloperCheckout) {
         switch DeveloperCheckout.folder(url, context: policyContext) {
-        case .failure(let rejection): checkoutProblem = "\(url.path(percentEncoded: false)) can't be added: \(rejection.reason)."
+        case .failure(let rejection):
+            checkoutProblem = "\(url.path(percentEncoded: false)) can't be added: \(rejection.reason)."
         case .success(let path):
             checkoutProblem = nil
             saveCheckouts(

@@ -19,7 +19,9 @@ extension Router {
     }
 
     /// The live script grants, oldest first, for Settings.
-    public func scriptGrantList() -> [ScriptGrant] { scriptGrants.values.map(\.grant).sorted { $0.started < $1.started } }
+    public func scriptGrantList() -> [ScriptGrant] {
+        scriptGrants.values.map(\.grant).sorted { $0.started < $1.started }
+    }
 
     /// Ends one script process's grant: its token stops working, and the tasks and connections that came in with it
     /// stop (`stoppedBy: "user"`) and close. Other scripts of the same checkout keep theirs.
@@ -61,7 +63,8 @@ extension Router {
         let shown = checkout.path(percentEncoded: false).trimmingSuffix("/")
         // 1. A checkout the user listed (worktrees and folders under it count as part of it).
         guard let entry = checkouts.first(where: { checkout.isInside(URL(filePath: $0.path).realFileURL) }) else {
-            return refuse("Agneta Dev auto-accepts script grants only for checkouts in Settings → Developer: \(shown) isn't one.")
+            return refuse(
+                "Agneta Dev auto-accepts script grants only for checkouts in Settings → Developer: \(shown) isn't one.")
         }
         // 2. The process holding this connection is the one named, working in the checkout or running a script there.
         let owners = port.flatMap { client in serverPort.map { scriptGrantLookup.connection(client, $0) } } ?? []
@@ -69,7 +72,9 @@ extension Router {
             return refuse("This connection isn't held by process \(request.pid) alone.")
         }
         let lookup = scriptGrantLookup
-        let cwd = lookup.workingDirectory(request.pid).map { URL(filePath: $0, directoryHint: .isDirectory).realFileURL }
+        let cwd = lookup.workingDirectory(request.pid).map {
+            URL(filePath: $0, directoryHint: .isDirectory).realFileURL
+        }
         let fromCheckout = cwd?.isInside(checkout) == true
         let runsScript =
             request.script.map { script in
@@ -100,12 +105,14 @@ extension Router {
         let shared = entry.grantID
         let now = Date()
         var info = ScriptGrant(
-            id: id, grant: shared, name: request.name, entry: entry.path, checkout: checkout.path(percentEncoded: false),
+            id: id, grant: shared, name: request.name, entry: entry.path,
+            checkout: checkout.path(percentEncoded: false),
             script: request.script?.path(percentEncoded: false), pid: request.pid, started: now,
             expires: now.addingTimeInterval(Double(lookup.lifetime.components.seconds)), sandbox: sandbox,
             folders: request.scope.folders.map { $0.path(percentEncoded: false) })
         var grant = Grant(
-            id: shared, app: request.name, accounts: accounts.keys.filter { accounts[$0].map { kinds.contains($0.kind) } ?? false }
+            id: shared, app: request.name,
+            accounts: accounts.keys.filter { accounts[$0].map { kinds.contains($0.kind) } ?? false }
                 .sorted(),
             engines: request.engines, tools: request.scope.tools, folders: info.folders, remembered: true,
             sandbox: sandbox)
@@ -171,7 +178,9 @@ extension Router {
         }
         guard let fields = params?.objectValue else { return invalid("params", "expected an object") }
         let unknown = Set(fields.keys).subtracting(["name", "kind", "checkout", "script", "pid", "scope"])
-        guard unknown.isEmpty else { return invalid("params", "unknown fields \(unknown.sorted().joined(separator: ", "))") }
+        guard unknown.isEmpty else {
+            return invalid("params", "unknown fields \(unknown.sorted().joined(separator: ", "))")
+        }
         guard let name = fields["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty,
             name.count <= 100
         else { return invalid("name", "expected the script's name, at most 100 characters") }

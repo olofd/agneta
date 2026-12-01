@@ -43,7 +43,8 @@ extension Router {
             return .failure(
                 RPCError(
                     code: -32002,
-                    message: "A developer script's grant can't ask for more: change its checkout in Settings → Developer"))
+                    message:
+                        "A developer script's grant can't ask for more: change its checkout in Settings → Developer"))
         }
         let asked: GrantScope.Request
         do {

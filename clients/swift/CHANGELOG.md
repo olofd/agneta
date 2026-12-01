@@ -2,6 +2,8 @@
 
 ## 0.1.0 (unreleased)
 
+- `PolicyLimits.maxOutputTokens`: the model's output within one prompt, over all its calls; past it the turn stops as `max_tokens`. Needs Agneta 0.10.0.
+
 - `requestAccess(scope:)` (`agneta/requestAccess`): a paired app asks for more (a provider, an engine, workspace tools, folders, developer access); the user approves in Agneta, and the grant changes in place, with the same token. Returns `RequestAccessResult` (`changed`, `access`, `unmet`); a no throws `.notAllowed`.
 
 The first Swift client: native Foundation WebSockets, pairing and Keychain token storage, access/catalog discovery, guided installation/opening, optional quiet reconnection, sessions and replay, turns with independent replayable streams, policies and MCP registrations, permissions, settings, traces and typed structured results. Raw JSON-RPC remains available, including unknown ACP updates.

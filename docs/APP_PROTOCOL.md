@@ -93,6 +93,33 @@ A paired app that needs more than it was given (another provider or engine, work
 - One request at a time per connection; another while one waits is refused with `-32600`.
 - Pairing again still works, but it replaces the grant, and for an app Agneta can't verify starts afresh (a new workspace, no tasks to resume) and closes its other connections: ask for more instead.
 
+### Developer script grants (Agneta Dev)
+
+A developer's own scripts (a test harness, a calibration, a build tool) run from a checkout on their Mac and need AI without anyone approving each process. Agneta Dev offers them a grant without the approval window; **the released Agneta never does**: there `agneta/scriptGrant` is unknown (`-32601`), and a script uses the app's ordinary pairing.
+
+The developer lists the checkout once in Agneta Dev's **Settings → Developer**, with the folders beyond it that its scripts' sessions may name and whether they get developer access (on by default). Listing it is the approval. A script then sends, on a new connection, before `initialize`:
+
+```json
+{"method": "agneta/scriptGrant", "params": {
+  "name": "Example (development)", "kind": "developer-script",
+  "checkout": "/Users/me/src/example", "script": "/Users/me/src/example/tools/calibrate.ts", "pid": 12345,
+  "scope": {"tools": "workspace", "sandbox": "developer", "providers": "all", "engines": "all",
+            "folders": ["/Users/me/src/example", "/Users/me/.cargo", "/Users/me/.rustup"]}}}
+```
+
+- **`checkout`**: the real path of the checkout the script runs from; a worktree or folder under a listed checkout counts as part of it. **`script`**: the real path of its entry file, or null. **`pid`**: the requesting process. **`scope`**: as in [pairing](#pairing-once-per-app).
+- **Accepted** only when all of these hold, each checked by Agneta, never by asking:
+  1. the checkout is listed in Settings → Developer;
+  2. the process holding this loopback connection is `pid` alone, and the kernel says its working folder is inside `checkout`, or it was started with `script` and `script` is inside `checkout` (real paths, so a link can't escape);
+  3. every folder in `scope` is inside the listed checkout, a folder listed with it, or the user's toolchains (`~/.cargo`, `~/.rustup`, and the other folders developer access puts on `PATH`).
+- **Refused** otherwise with `-32002` and one sentence naming the condition: "Agneta Dev auto-accepts script grants only for checkouts in Settings → Developer: /path isn't one.", "This connection isn't held by process 12345 alone.", "This connection's process isn't running from /path.", "Script grants cover the checkout and its toolchains: /x is outside." A malformed request is `-32602`. The approval window never opens for it.
+- **The reply** has pairing's shape, plus the grant: `{"token": "…", "remembered": false, "access": {…}, "unmet": [], "grant": {"id": "sg_…", "appGrant": "sg_…", "checkout": "/Users/me/src/example", "expiresAt": "…"}}`. `initialize` with the token, as after pairing, on as many connections as the script opens.
+- **What it gets:** developer access (`sandbox: "developer"` unless the script asks for `contained` or the checkout's entry has it off; then it's contained and `unmet` says so), the providers of the kinds it named that the user has signed in to, the engines it named, and a workspace of the checkout's own. Models and efforts are the account's, as for any app.
+- **One grant per checkout, one token per process.** Every script of a checkout shares one app grant (`appGrant`): its workspace, its usage, and its tasks, so `session/load` resumes a task another script of it started. Each process gets a token of its own (`id`).
+- **The token** lives in the script's memory only: it isn't remembered, and Agneta keeps only its hash. It stops working when the process exits, when the user revokes it, when the checkout is removed or changed in Settings, or after 24 hours, whichever comes first; the connections that used it close and their tasks stop (`stoppedBy: "user"`). The next `initialize` with it gets `-32001`: ask for a new grant.
+- **It can't widen itself:** `agneta/requestAccess` on it is refused (`-32002`); its bounds are the checkout's entry.
+- **Seen and stoppable:** each task under it is shown in Agneta's menu as the script's (`Example (development), script calibrate.ts`); its trace's `meta` has `grant` (`id`, `kind: "auto-accepted-script"`, `checkout`, `script`); Agneta Dev's log has a line when each grant starts, is refused and ends. Settings → Developer lists the live grants (script, pid, started, tasks) with **Revoke**, and Settings → Apps lists them beside the paired apps.
+
 ## Every connection
 
 `initialize`:
@@ -240,7 +267,7 @@ The user can limit each app in Settings → Apps. Every limit is optional, and n
 | `readable`, `writable`, `readOnly`, `denied` | Absolute paths. `readOnly` stays read-only even inside the workspace; `denied` is neither readable nor writable, even inside allowed folders |
 | `toolEnvironment` | Variables for shell commands, which run through Agneta's broker on every engine: your toolchain's `PATH` (each entry an absolute path inside the session's folders, no empty entries; it goes ahead of everything else), `CARGO_HOME`, `PYTHONPATH`, your kit's settings. Your values win over the ones developer access sets. Refused: `HOME`, `TMPDIR`, `USER`, `LOGNAME`, `SHELL`, `BASH_ENV`, `ENV`, `ZDOTDIR`, `PROMPT_COMMAND`, `IFS`, and anything starting `DYLD_`, `LD_`, `AGNETA_`, `CLAUDE_CODE_`, `CODEX_`, `GOOSE_` or `OPENCODE_`. Commands also get the selected Xcode's own tools on `PATH` and `SDKROOT` |
 | `toolPorts`, `toolSockets` | Loopback ports and Unix sockets that shell commands may reach (every engine's commands run through Agneta's broker). A socket follows the folder rules: one inside other apps' containers, Agneta's data, `~/.ssh`, LaunchAgents or Keychains is refused. In a `contained` session they are also held to the app ([Tool ports and sockets](#tool-ports-and-sockets)): a socket must be inside a folder the app was granted (its own workspace included) or served by the app itself, and a port served by the app itself, at most 16 beyond its folders. Developer access isn't checked |
-| `limits` | `maxTurns`: model calls within one prompt (default 200). `maxSeconds`: a prompt's wall time (default 4 hours). `maxCostUSD`: the task's known cost so far, across resumes (no default) |
+| `limits` | `maxTurns`: model calls within one prompt (default 200). `maxSeconds`: a prompt's wall time (default 4 hours). `maxCostUSD`: the task's known cost so far, across resumes (no default). `maxOutputTokens`: the model's output within one prompt, in tokens, summed over its calls as the engine records them, on every engine (no default; an Agneta before 0.10 refuses it as unknown) |
 | `builtins` | The groups of the engine's own tools the session keeps, the same names on every engine: `read`, `edit`, `execute`, `web`, `subagents`, `skills`, `planning` ([Narrowing the built-in tools](#narrowing-the-built-in-tools)). It only narrows: what `tools`, `sandbox` and `network` don't give stays out whether it's named or not. Without it, everything they give |
 
 - **Nothing is weakened silently.** A policy Agneta can't enforce is refused with `-32602` and `data.agneta.unenforceable: ["<field>"]`. That covers:
@@ -394,7 +421,7 @@ Features differ by engine on purpose. Each engine's extras are offered where it 
 | --- | --- | --- | --- | --- |
 | Steering | Yes | Yes | Yes | Yes |
 | Instructions between turns | Yes | No | No | No |
-| Fork | Yes | No | No | No |
+| Fork | Yes | Yes | Yes | Yes |
 | Resume (`session/load`) | Yes | Yes | Yes | Yes |
 | Cost | Per call | Per call | At the turn's end | No |
 
@@ -440,12 +467,12 @@ The result:
   - `app`: where the app stands against the spending limit the user set for it, when there is one, and `unpriced` when this turn's models had no price ([Limits the user sets](#limits-the-user-sets)).
   - Unknown values are `null`, never guessed.
   - `usage` is the engine's own figure for the turn, passed through.
-- **`agneta/limit`** appears only when a limit stopped the turn: one of the policy's (`"setBy": "app"`), or the spending limit the user set for the app (`"limit": "appSpend"`, `"setBy": "user"`, with its `period` and `resetsAt`; [Limits the user sets](#limits-the-user-sets)). A turn past both reports its policy's. `maxTurns` ends with ACP's `max_turn_requests`; time and cost end as `cancelled`, with this field saying why. Limits are checked twice a second. A limit is a hard limit: if the engine hasn't stopped the turn 10 s after Agneta cancels it (stuck in a tool, or ignoring the cancel), Agneta ends the session (which stops its engine), sends `agneta/sessionStopped` with `stoppedBy: "limit"`, and answers the prompt the same way with `"sessionEnded": true` in this field. Load the session again to go on.
+- **`agneta/limit`** appears only when a limit stopped the turn: one of the policy's (`"setBy": "app"`), or the spending limit the user set for the app (`"limit": "appSpend"`, `"setBy": "user"`, with its `period` and `resetsAt`; [Limits the user sets](#limits-the-user-sets)). A turn past both reports its policy's. `maxTurns` ends with ACP's `max_turn_requests` and `maxOutputTokens` with `max_tokens`; time and cost end as `cancelled`, with this field saying why. `maxOutputTokens` counts each call when the engine records it (a call still streaming by its stream's figure), so a turn can pass it by what its last call writes before the next check. Limits are checked twice a second. A limit is a hard limit: if the engine hasn't stopped the turn 10 s after Agneta cancels it (stuck in a tool, or ignoring the cancel), Agneta ends the session (which stops its engine), sends `agneta/sessionStopped` with `stoppedBy: "limit"`, and answers the prompt the same way with `"sessionEnded": true` in this field. Load the session again to go on.
 - **One turn at a time per session.** A prompt while one runs is refused with `-32011`. To add to a running turn, steer it.
 
 | Method | Effect |
 | --- | --- |
-| `agneta/steer {"sessionId", "prompt": [blocks]}` | Adds input to the running turn. Returns `{"delivery": "accepted", "runId"}`. Error `-32010` when no turn is running, or it ended before the input arrived. On Claude Code a turn's end can take up to a second after its last answer, while Agneta reads that call's final usage from the session transcript: a steer then gets `-32010`, and the input goes in as the next prompt |
+| `agneta/steer {"sessionId", "prompt": [blocks], "messageId"?}` | Adds input to the running turn. Returns `{"delivery": "accepted", "runId", "messageId"}`. `messageId` (optional, a string of at most 200 characters) is the app's id for the message: kept in the trace, and the same id again in the same turn answers `{"delivery": "duplicate", "messageId"}` without delivering it twice, so a gateway can retry a lost answer. Error `-32010` when no turn is running (a turn still queued counts as none), or it ended before the input arrived; `data.agneta.steer` says which (`{"reason": "no-turn"}` or `"turn-ended"`, with the `messageId`): send it as the next prompt. On Claude Code a turn's end can take up to a second after its last answer, while Agneta reads that call's final usage from the session transcript: a steer then gets `-32010` |
 | `agneta/instructions/set {"sessionId", "text", "mode": "replace" \| "append", "key"?}` | `replace` (the default) sets the instructions; `append` adds a named part (`key`, default `app`) that a later append with the same key replaces |
 | `session/cancel` (notification) | Ends the running turn with `cancelled` |
 | `session/close` | Ends the session and, if it has one of its own, its engine |
@@ -466,7 +493,9 @@ The result:
 - The new task has its own id, engine and trace. Its result's `_meta.agneta.forkOf` names the source. Prompts to it never touch the original.
 - Its policy is `_meta`'s if given; otherwise it's the original's with `tools: "read"`.
 - It keeps the original's instructions unless `_meta["agneta/instructions"]` sets new ones, and its `agneta/appTools` unless `_meta` sets that.
-- It passes the same checks as `session/new`, and like a load it needs the engine that saved the original. Its cost starts from zero: it's a task of its own.
+- It passes the same checks as `session/new`, and like a load it needs the engine that saved the original. Its cost starts from zero: it's a task of its own, and its trace counts only its own model calls.
+- Every engine forks. Goose exports the conversation and imports it into a fresh engine; Claude Code, Codex and OpenCode fork with their own `session/fork`, in a fresh engine started with the fork's policy. A Claude Code task forks only in the folder it worked in: a fork with another `cwd` is refused with `-32602`, saying why.
+- What it's for beyond review: branching a task (try two continuations of one conversation), or checkpointing one before a risky turn and going on from the copy.
 
 **Pause.** The user can pause an account in Agneta's menu. Then nothing new starts on it: `session/new`, `session/load`, `agneta/fork` and `session/prompt` fail with `-32013` and `data.agneta.paused`, and so does a prompt that was waiting in the queue. A turn already running finishes. Open sessions stay open and take turns again once the user resumes the account.
 
@@ -603,8 +632,8 @@ Every record has `v`, `seq` (gapless), `t` (UTC with microseconds), `mono` (nano
 | --- | --- |
 | `-32000` | Usually the engine's "sign in first"; with `data.agneta.needsSignIn`, the account needs signing in again in Agneta |
 | `-32001` | Not paired, or access removed (`data.agneta.needsPairing`) |
-| `-32002` | The user didn't allow the app |
-| `-32010` | `agneta/steer` with no turn running |
+| `-32002` | The user didn't allow the app; in Agneta Dev, a developer script grant refused (the message names the condition) |
+| `-32010` | `agneta/steer` with no turn running (`data.agneta.steer.reason`: `no-turn` or `turn-ended`) |
 | `-32011` | A turn is already running in this session |
 | `-32012` | Too many turns waiting; try again shortly |
 | `-32013` | The account is paused in Agneta (`data.agneta.paused`); a turn already running finishes |

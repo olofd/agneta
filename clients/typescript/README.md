@@ -290,14 +290,14 @@ A turn is a promise of its result and an async iterable of its events. Events ar
 `result` is `{ stopReason, text, thought, usage, engineUsage, limit, cancelled, stoppedBy, toolCalls, resultCalls, structured, raw }`:
 
 - `usage` is Agneta's `agneta/usage`, from the engine's own records: `modelCalls`, `models`, `inputTokens`, `outputTokens`, cache tokens, `cost`, `costKind` (`estimated` for keys, `plan-equivalent` for plans), `taskCost`, `billing`, `ms`, `msToFirstToken`, `basis`. Unknown values are `null`. `engineUsage` is the engine's own figure.
-- `limit` is `{ limit: 'maxTurns' | 'maxSeconds' | 'maxCostUSD' | 'appSpend', value, setBy, sessionEnded? }` when a limit stopped the turn: the policy's (`setBy: 'app'`), or the spending limit the user set for the app in Agneta (`appSpend`, `setBy: 'user'`, with `period` and `resetsAt`). With `sessionEnded`, Agneta ended the session too: load it again to go on.
+- `limit` is `{ limit: 'maxTurns' | 'maxSeconds' | 'maxCostUSD' | 'maxOutputTokens' | 'appSpend', value, setBy, sessionEnded? }` when a limit stopped the turn: the policy's (`setBy: 'app'`), or the spending limit the user set for the app in Agneta (`appSpend`, `setBy: 'user'`, with `period` and `resetsAt`). With `sessionEnded`, Agneta ended the session too: load it again to go on.
 - `cancelled` is true after `session/cancel`, the user's Stop, or a time or cost limit.
 - `toolCalls` are the model's own; `resultCalls` and `structured` are for [structured results](#structured-results).
 
 | To | Call |
 | --- | --- |
 | Stop the turn | `turn.cancel()` or `session.cancel()` (`session/cancel`); or pass `signal` to `prompt` |
-| Add input while it runs | `await turn.steer('Also…')` (`agneta/steer`): `{ delivery: 'accepted', runId }`, or `NoTurnRunningError` |
+| Add input while it runs | `await turn.steer('Also…', { messageId })` (`agneta/steer`): `{ delivery: 'accepted', runId, messageId }`; the same `messageId` again in the turn is `{ delivery: 'duplicate' }`, never delivered twice; `NoTurnRunningError` when no turn took it (its data says `no-turn` or `turn-ended`): send it as the next prompt |
 | Wait for room | nothing: a queued turn just returns later (`queued` events say its place) |
 
 One turn at a time: `prompt()` while one runs throws `TurnBusyError`. A prompt has no timeout by default (`timeouts.prompt`); a policy's `maxSeconds` limits it. A provider's limit fails the turn with `RateLimitedError` (`resetsAt`, `account`, `providerMessage`); a paused account with `PausedError`; an account that must sign in again with `NeedsSignInError`.
