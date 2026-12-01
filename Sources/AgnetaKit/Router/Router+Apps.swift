@@ -405,10 +405,22 @@ extension Router {
             } catch {
                 return .failure(RPCError(code: RPCError.internalError, message: "\(error)"))
             }
-            // It may have waited while the app spent its budget, or the user lowered it.
-            if current(id, generation), let now = apps[appID]?.grant,
-                let refusal = uncountedRefusal(session.lease.engine.id, account: session.account, grant: now)
-                    ?? appLimitRefusal(now, account: session.account, newTask: .none)
+            // It may have waited while the session ended, or the app went or lost its access (stopping an app's
+            // sessions waits on each engine in turn, and a turn admitted meanwhile mustn't reach its engine): nothing
+            // runs. A session that ended let its turn go already.
+            guard current(id, generation), let now = apps[appID]?.grant, now.id == session.grant else {
+                if current(id, generation) {
+                    runningTurns[id] = nil
+                    admitWaiting()
+                }
+                return .success(
+                    Self.withResult(
+                        ["sessionId": .string(id), "stopReason": "cancelled"],
+                        resultTurn.map { Self.report(.missing(.stopped, last: nil), turn: $0) }))
+            }
+            // Or while the app spent its budget, or the user lowered it.
+            if let refusal = uncountedRefusal(session.lease.engine.id, account: session.account, grant: now)
+                ?? appLimitRefusal(now, account: session.account, newTask: .none)
             {
                 runningTurns[id] = nil
                 sessions[id]?.limitHit = nil

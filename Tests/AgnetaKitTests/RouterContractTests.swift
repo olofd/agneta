@@ -1174,6 +1174,31 @@ actor FakeEngines: EngineSource {
         }
     }
 
+    /// A turn that waited is admitted only to a session still there, of an app still connected with the grant it
+    /// opened under. Stopping an app's sessions (it disconnected, or lost its access) waits on each engine in turn, and
+    /// a turn admitted meanwhile, its app already gone, must not reach its engine.
+    @Test func aTurnAdmittedAfterItsAppWentNeverReachesTheEngine() async throws {
+        let stack = try await Stack.start(port: 47702, concurrency: .init(global: 8, perAccount: 1, queue: 8))
+        defer { stack.stop() }
+        let busy = AppClient(port: stack.port), leaving = AppClient(port: stack.port)
+        defer { busy.close(); leaving.close() }
+        try await busy.pairAndInitialize("Busy")
+        try await leaving.pairAndInitialize("Leaving")
+        let running = try await stack.session(busy, account: "brokered")
+        let waiting = try await stack.session(leaving, account: "brokered")
+        let first = Task { try await busy.prompt(running, "slow") } // brokered: 1 of 1
+        try await Task.sleep(for: .milliseconds(150))
+        let queued = Task { try? await leaving.prompt(waiting, "from the app that left") }
+        try await Task.sleep(for: .milliseconds(150))
+        await stack.router.forgetConnection(of: waiting) // as disconnect does first, before ending its sessions
+        _ = try await busy.request(
+            "agneta/steer", ["sessionId": .string(running), "prompt": [["type": "text", "text": "done"]]])
+        _ = try await first.value
+        _ = await queued.value
+        let texts = await stack.engines.prompts.flatMap { $0.compactMap { $0["text"]?.stringValue } }
+        #expect(!texts.contains("from the app that left"), "\(texts)")
+    }
+
     /// turns beyond the limits wait in order, the app is told, cancel takes a waiting
     /// turn out, and a full queue is a clear error.
     @Test func turnsBeyondTheLimitsWaitInOrder() async throws {
@@ -2094,4 +2119,11 @@ actor Answers {
     private var answers: [Router.PairingAnswer]
     init(_ answers: [Router.PairingAnswer]) { self.answers = answers }
     func next() -> Router.PairingAnswer? { answers.isEmpty ? nil : answers.removeFirst() }
+}
+
+extension Router {
+    /// What `disconnect` does first: the app's connection is gone, its sessions not ended yet.
+    func forgetConnection(of session: String) {
+        if let app = sessions[session]?.app { apps.removeValue(forKey: app) }
+    }
 }
