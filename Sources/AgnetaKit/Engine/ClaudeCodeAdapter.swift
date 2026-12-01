@@ -94,6 +94,10 @@ public struct ClaudeCodeAdapter: EngineAdapter {
         if let workspace = context.session?.policy.workspace {
             let projects = config.appending(path: "projects", directoryHint: .isDirectory)
             let own = Self.projectFolder(workspace)
+            // On a plan every task shares the config, and two workspaces can have one folder name (a-b, a.b, a/b).
+            if let subscription = context.provider.subscription {
+                try Self.claimProjectFolder(own, for: workspace, account: subscription.home)
+            }
             launch.denied = [projects]
             launch.exceptions = [projects.appending(path: own, directoryHint: .isDirectory)]
         }
@@ -110,6 +114,27 @@ public struct ClaudeCodeAdapter: EngineAdapter {
     static func projectFolder(_ workspace: URL) -> String {
         workspace.realFileURL.path(percentEncoded: false).trimmingSuffix("/")
             .replacingOccurrences(of: "[^A-Za-z0-9]", with: "-", options: .regularExpression)
+    }
+
+    /// Claims a project folder for a workspace in the account's record (beside its config, where no engine writes): a
+    /// folder first used by another workspace, whose path differs only in what Claude Code turns into "-", holds that
+    /// workspace's tasks' transcripts, and isn't opened to this one.
+    static func claimProjectFolder(_ folder: String, for workspace: URL, account: URL) throws {
+        let record = account.appending(path: "claude-workspaces.json")
+        let path = workspace.realFileURL.path(percentEncoded: false).trimmingSuffix("/")
+        var owners = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: record))) ?? [:]
+        if let owner = owners[folder] {
+            guard owner == path else {
+                throw RPCError(
+                    code: RPCError.invalidParams,
+                    message:
+                        "Claude Code keeps this folder's tasks with those of \(owner) (it names both \(folder)), so a "
+                        + "task can't work here on this Claude plan. Use a folder whose name differs in letters or digits.")
+            }
+            return
+        }
+        owners[folder] = path
+        try JSONEncoder().encode(owners).write(to: record, options: .atomic)
     }
 
     /// A session's transcript and its subagents' folder, in each project folder of the account's config.

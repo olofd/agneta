@@ -363,3 +363,31 @@ import Testing
         #expect(calls.map { $0["outputPartial"] } == [.bool(false), .bool(true), .bool(true)])
     }
 }
+
+/// On a Claude plan every task's transcripts share one config, in a folder Claude Code names after the workspace with
+/// every non-alphanumeric character as "-": `/x/a-b`, `/x/a.b` and `/x/a/b` are one folder. A task may open only the
+/// folder of its own workspace, so the first workspace to use a folder keeps it, and another is refused.
+@Test func aTranscriptFolderBelongsToTheWorkspaceThatFirstUsedIt() throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-claim-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+    ).realFileURL
+    let account = root.appending(path: "account", directoryHint: .isDirectory)
+    for folder in ["a-b", "a.b", "a/b"] {
+        try FileManager.default.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: true)
+    }
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: account, withIntermediateDirectories: true)
+    let first = root.appending(path: "a-b", directoryHint: .isDirectory)
+    let name = ClaudeCodeAdapter.projectFolder(first)
+    for other in ["a.b", "a/b"] {
+        #expect(ClaudeCodeAdapter.projectFolder(root.appending(path: other, directoryHint: .isDirectory)) == name)
+    }
+    try ClaudeCodeAdapter.claimProjectFolder(name, for: first, account: account)
+    try ClaudeCodeAdapter.claimProjectFolder(name, for: first, account: account) // its own, again
+    for other in ["a.b", "a/b"] {
+        #expect(throws: RPCError.self, "\(other)") {
+            try ClaudeCodeAdapter.claimProjectFolder(
+                name, for: root.appending(path: other, directoryHint: .isDirectory), account: account)
+        }
+    }
+}
