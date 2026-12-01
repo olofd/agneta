@@ -146,3 +146,24 @@ extension RouterContractTests {
         await #expect(throws: RPCError.self) { try await app.pairAndInitialize("Unsaved") }
     }
 }
+
+/// A signature verifies an app only when it's an app bundle's own program: a signed runtime (nodejs.org's `node`,
+/// python.org's Python.app, Electron.app running an app in development) is the same for every script it runs, so two
+/// apps on it would share one "verified" identity, and with it each other's grant.
+@Test func onlyAnAppBundlesOwnProgramIsVerified() {
+    #expect(PeerIdentity.isAnApp(identifier: "com.example.app", path: "/Applications/Example.app/Contents/MacOS/Example"))
+    #expect(
+        PeerIdentity.isAnApp(
+            identifier: "com.example.app.helper",
+            path: "/Applications/Example.app/Contents/Frameworks/Example Helper.app/Contents/MacOS/Example Helper"))
+    #expect(!PeerIdentity.isAnApp(identifier: "node", path: "/usr/local/bin/node"))
+    #expect(
+        !PeerIdentity.isAnApp(
+            identifier: "com.github.Electron", path: "/Users/u/app/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"))
+    #expect(
+        !PeerIdentity.isAnApp(
+            identifier: "org.python.python",
+            path: "/Library/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python"))
+    #expect(!PeerIdentity.isAnApp(identifier: nil, path: "/Applications/Example.app/Contents/MacOS/Example"))
+    #expect(!PeerIdentity.isAnApp(identifier: "com.example.app", path: nil))
+}

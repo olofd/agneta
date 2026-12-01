@@ -108,6 +108,19 @@ public struct PeerIdentity: Sendable, Equatable {
         if identities.contains(where: { !$0.trusted || $0.identifier != first.identifier || $0.team != first.team }) {
             first.trusted = false
         }
+        if !Self.isAnApp(identifier: first.identifier, path: first.path) { first.trusted = false }
         return first
     }
+
+    /// Whether a signature names one app: the main program of an app bundle, and not a runtime that runs whatever
+    /// script or page it's given. A signed `node` (nodejs.org's, Developer ID), Python.app (python.org's) or
+    /// Electron.app (an Electron app in development) is the same signed program for every script it runs, so their
+    /// signature tells two apps apart no better than a name: they pair as apps Agneta can't verify.
+    static func isAnApp(identifier: String?, path: String?) -> Bool {
+        guard let identifier, let path, path.contains(".app/Contents/MacOS/") else { return false }
+        return !sharedRuntimes.contains(identifier)
+    }
+
+    /// Signed runtimes that live in an app bundle (outside one, a program isn't verified at all).
+    static let sharedRuntimes: Set<String> = ["com.github.Electron", "org.python.python"]
 }
