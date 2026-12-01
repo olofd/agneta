@@ -58,27 +58,43 @@ public struct SandboxProfile: Sendable {
         ].map { URL(filePath: $0, directoryHint: .isDirectory) }
         + selectedXcode
 
+    /// The developer folder `xcode-select` would pick, as it picks it: `DEVELOPER_DIR`, the folder `xcode-select -s`
+    /// chose, else Xcode in /Applications, else the Command Line Tools. A Mac with only Xcode, never switched, has no
+    /// link at all (and the system's shims find Xcode through LaunchServices, which commands can't reach).
+    static func developerDirectory(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        link: () -> String? = {
+            try? FileManager.default.destinationOfSymbolicLink(atPath: "/var/db/xcode_select_link")
+        },
+        exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> String? {
+        if let chosen = environment["DEVELOPER_DIR"], exists(chosen) { return chosen }
+        if let chosen = link(), exists(chosen) { return chosen }
+        return ["/Applications/Xcode.app/Contents/Developer", "/Library/Developer/CommandLineTools"].first(where: exists)
+    }
+
+    static let developer = developerDirectory()
+
     /// The selected Xcode's own tools (`git`, `python3`, `make`; `clang`, `cc`, `ld`, `swift`), ahead of `/usr/bin`'s
     /// shims, which go through xcrun and its cache outside the sandbox's folders, and the SDK they build against:
     /// commands get these on PATH and as SDKROOT, so `cc` and `git` run without xcrun (as apps that run Codex do).
     public static let xcodeTools: [String] = {
-        guard let developer = try? FileManager.default.destinationOfSymbolicLink(atPath: "/var/db/xcode_select_link")
-        else { return [] }
+        guard let developer else { return [] }
         return [developer + "/usr/bin", developer + "/Toolchains/XcodeDefault.xctoolchain/usr/bin"]
             .filter { FileManager.default.fileExists(atPath: $0) }
     }()
     public static let sdkRoot: String? = {
-        guard let developer = try? FileManager.default.destinationOfSymbolicLink(atPath: "/var/db/xcode_select_link")
-        else { return nil }
-        let sdk = developer + "/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
-        return FileManager.default.fileExists(atPath: sdk) ? sdk : nil
+        guard let developer else { return nil }
+        // Xcode's, or the Command Line Tools'.
+        return [developer + "/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk", developer + "/SDKs/MacOSX.sdk"]
+            .first { FileManager.default.fileExists(atPath: $0) }
     }()
 
-    /// The Xcode `xcode-select` points to, wherever it's installed (`/Applications/Xcode-26.6.0.app`): the system's
+    /// The Xcode the developer folder is in, wherever it's installed (`/Applications/Xcode-26.6.0.app`): the system's
     /// `python3`, `cc` and `git` are shims that load it (measured: python3 failed when only Xcode.app was readable).
+    /// The Command Line Tools are under /Library/Developer, readable already.
     static let selectedXcode: [URL] = {
-        guard let developer = try? FileManager.default.destinationOfSymbolicLink(atPath: "/var/db/xcode_select_link")
-        else { return [] }
+        guard let developer else { return [] }
         var url = URL(filePath: developer, directoryHint: .isDirectory)
         while url.path(percentEncoded: false) != "/", url.pathExtension != "app" {
             url = url.deletingLastPathComponent()

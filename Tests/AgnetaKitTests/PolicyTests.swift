@@ -246,4 +246,21 @@ import Testing
         #expect(profile.contains("(allow network-outbound (remote tcp \"*:443\"))"))
         #expect(profile.contains("(deny appleevent-send)")) // engines script no other apps either
     }
+
+    /// Commands get the selected developer tools on PATH (the /usr/bin shims would look for Xcode through
+    /// LaunchServices, which commands can't reach, and fail with "Failed to locate 'git'"). The selection is found as
+    /// xcode-select finds it, a Mac with only Xcode that never ran `xcode-select -s` (no link) included.
+    @Test func theDeveloperFolderIsFoundAsXcodeSelectFindsIt() {
+        let xcode = "/Applications/Xcode.app/Contents/Developer", tools = "/Library/Developer/CommandLineTools"
+        func find(_ environment: [String: String] = [:], link: String? = nil, present: Set<String>) -> String? {
+            SandboxProfile.developerDirectory(environment: environment, link: { link }, exists: present.contains)
+        }
+        #expect(find(present: [xcode, tools]) == xcode) // never switched: Xcode
+        #expect(find(present: [tools]) == tools)
+        #expect(find(link: tools, present: [xcode, tools]) == tools) // what xcode-select -s chose
+        let other = "/opt/X.app/Contents/Developer"
+        #expect(find(["DEVELOPER_DIR": other], link: tools, present: [other, tools]) == other)
+        #expect(find(link: "/gone", present: [xcode]) == xcode)
+        #expect(find(present: []) == nil)
+    }
 }
