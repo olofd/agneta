@@ -340,20 +340,12 @@ public actor EngineSupervisor: EngineSource {
         let home = try OwnFolder.ensure(
             EngineHomes.home(root: configuration.root, key: key), under: configuration.root)
         do {
-            for path in paths where !path.split(separator: "/").contains("..") && !path.hasPrefix("/") {
-                // Every folder on the way must be the source home's own, never a link a session planted there.
-                var inside = from
-                var linked = false
-                for part in path.split(separator: "/").dropLast() {
-                    inside = inside.appending(path: String(part))
-                    var info = stat()
-                    if lstat(inside.path(percentEncoded: false), &info) == 0, info.st_mode & S_IFMT == S_IFLNK {
-                        linked = true
-                    }
-                }
-                guard !linked else { continue }
-                try HomeCopy.copy(from.appending(path: path), to: home.appending(path: path))
-            }
+            // By descriptor, never through a link a session planted or swaps in meanwhile (HomeCopy). Off the actor:
+            // a large home takes a while.
+            let copied = from
+            try await Task.detached {
+                for path in paths where !path.hasPrefix("/") { try HomeCopy.copy(source: copied, path: path, to: home) }
+            }.value
         } catch {
             // Never half a copy of a conversation left behind.
             try? FileManager.default.removeItem(at: home)
@@ -416,6 +408,10 @@ public actor EngineSupervisor: EngineSource {
 
         let token = Self.newToken()
         let userHome = configuration.userHome, agnetaRoots = configuration.agnetaRoots
+        // The repositories already in the session's writable folders: what git would run later stays read-only.
+        // Off the supervisor: a large folder takes a while to search, and other engines start meanwhile.
+        let folders = dedicated && policy.tools == .workspace ? [policy.workspace] + policy.writable : []
+        let git = folders.isEmpty ? GitGuard.Found() : await Task.detached { GitGuard.scan(folders) }.value
         let ports = configuration.engineLoopbackPorts + mcpPorts
         var session = session
         session?.policy = policy
@@ -440,6 +436,7 @@ public actor EngineSupervisor: EngineSource {
             tools.verbatim.formUnion(owned)
             tools.literalRoots = trusted
             tools.closedPorts = configuration.agnetaPorts
+            tools.git = git
             let toolProfile = tools.render()
             var environment = [
                 "PATH": (SandboxProfile.xcodeTools + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]).joined(separator: ":"),
@@ -503,6 +500,7 @@ public actor EngineSupervisor: EngineSource {
             profile.ownLoopbackServer = launch.ownLoopbackServer
             profile.exceptions = launch.exceptions
             profile.closedPorts = configuration.agnetaPorts
+            profile.git = git
             if dedicated, let broker { profile.unixSockets = [URL(filePath: broker.socketPath)] }
             if !dedicated { profile.loopbackPorts = []; profile.allLoopback = true }
             // Developer access: engines that run their own tools run them in this profile, so it gets the same reach.

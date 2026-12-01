@@ -99,3 +99,146 @@ import Testing
         #expect(homes == ["a-one"])
     }
 }
+
+/// The reviewer's race: while a fork's copy is taken, the source task swaps what it holds for links to the user's
+/// secrets, as fast as it can. The copy must never hold the secret's bytes: a file, a folder on the way, or a database's
+/// folder swapped mid-copy.
+@Suite(.serialized) struct ForkSeedRaceTests {
+    /// Swaps two entries atomically, over and over, until stopped.
+    final class Swapper: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        private var finished = false
+        init(_ a: URL, _ b: URL) {
+            // Without a trailing slash: one would make rename follow a link that's been swapped in.
+            func plain(_ url: URL) -> String {
+                let path = url.path(percentEncoded: false)
+                return path.hasSuffix("/") ? String(path.dropLast()) : path
+            }
+            let (pa, pb) = (plain(a), plain(b))
+            Thread.detachNewThread { [self] in
+                while !lock.withLock({ done }) { _ = renamex_np(pa, pb, UInt32(RENAME_SWAP)) }
+                lock.withLock { finished = true }
+            }
+        }
+        /// Stops swapping, and waits until the loop has.
+        func stop() {
+            lock.withLock { done = true }
+            while !lock.withLock({ finished }) { usleep(1000) }
+        }
+    }
+
+    static func secretFolder(_ root: URL) throws -> URL {
+        let secret = root.appending(path: "home-secrets", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: secret, withIntermediateDirectories: true)
+        try Data("SECRET-KEY-BYTES\n".utf8).write(to: secret.appending(path: "r.jsonl"))
+        return secret
+    }
+
+    /// The secrets' folder made unwritable, as `~/.ssh` is to a task: the racer reaches it only through its links (an
+    /// unsandboxed racer could otherwise move the secret itself into the task's folder, which a task can't).
+    static func seal(_ secret: URL, _ on: Bool) {
+        try? FileManager.default.setAttributes(
+            [.posixPermissions: on ? 0o500 : 0o700], ofItemAtPath: secret.path(percentEncoded: false))
+    }
+
+    /// Whether any file of the copy holds `needle`: read as it is, never through a link (the copy has none to follow).
+    static func contains(_ folder: URL, _ needle: String) -> String? {
+        guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else {
+            return nil
+        }
+        for case let url as URL in walker {
+            var info = stat()
+            guard lstat(url.path(percentEncoded: false), &info) == 0 else { continue }
+            if info.st_mode & S_IFMT == S_IFLNK { return "a link at \(url.path(percentEncoded: false))" }
+            if info.st_mode & S_IFMT == S_IFREG, let data = try? Data(contentsOf: url),
+                data.range(of: Data(needle.utf8)) != nil
+            {
+                return url.path(percentEncoded: false)
+            }
+        }
+        return nil
+    }
+
+    @Test func aFileOrFolderSwappedForALinkIsNeverFollowed() async throws {
+        let (root, supervisor, source) = try ForkSeedTests.setUp()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let secret = try Self.secretFolder(root)
+        let sessions = source.appending(path: "codex/sessions", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        try Data("{\"ok\":1}\n".utf8).write(to: sessions.appending(path: "r.jsonl"))
+        // The file swapped with a link to the secret file; the folder swapped with a link to the secret folder.
+        let fileLink = sessions.appending(path: "swap")
+        try FileManager.default.createSymbolicLink(at: fileLink, withDestinationURL: secret.appending(path: "r.jsonl"))
+        let folderLink = source.appending(path: "codex/swap")
+        try FileManager.default.createSymbolicLink(at: folderLink, withDestinationURL: secret)
+        Self.seal(secret, true)
+        defer { Self.seal(secret, false) }
+        let files = Swapper(sessions.appending(path: "r.jsonl"), fileLink)
+        let folders = Swapper(sessions, folderLink)
+        var copies = 0
+        var failed: [String] = []
+        for _ in 0..<400 {
+            let key: String
+            do { key = try await supervisor.seed(account: "a", from: "a/one", paths: ["codex"]) } catch {
+                failed.append("\(error)")
+                continue
+            }
+            let home = EngineHomes.home(root: root, key: key)
+            let found = Self.contains(home, "SECRET")
+            #expect(found == nil, "a copy held the secret: \(found ?? "")")
+            // The task's own file, wherever the swaps had put it.
+            if Self.contains(home, "{\"ok\":1}") != nil { copies += 1 }
+            try? FileManager.default.removeItem(at: home)
+        }
+        files.stop()
+        folders.stop()
+        #expect(copies > 0, "the race never let a copy through: \(Set(failed).prefix(3))")
+    }
+
+    @Test func aDatabasesFolderSwappedForALinkReachesNothing() async throws {
+        let (root, supervisor, source) = try ForkSeedTests.setUp()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let secret = try Self.secretFolder(root)
+        // A database of the user's that isn't the task's, in the place a swapped folder would lead.
+        let theirs = try DatabaseQueue(path: secret.appending(path: "opencode.db").path(percentEncoded: false))
+        try await theirs.write { db in
+            try db.execute(sql: "CREATE TABLE t (v TEXT)")
+            try db.execute(sql: "INSERT INTO t VALUES ('SECRET-ROW')")
+        }
+        try theirs.close()
+        let folder = source.appending(path: "opencode", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let own = try DatabaseQueue(path: folder.appending(path: "opencode.db").path(percentEncoded: false))
+        try await own.write { db in
+            try db.execute(sql: "CREATE TABLE t (v TEXT)")
+            try db.execute(sql: "INSERT INTO t VALUES ('task-row')")
+        }
+        try own.close()
+        let link = source.appending(path: "swap")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: secret)
+        Self.seal(secret, true)
+        defer { Self.seal(secret, false) }
+        let swapper = Swapper(folder, link)
+        var copies = 0
+        var failures: [String] = []
+        for _ in 0..<60 {
+            // The database's own folder, swapped for a link: the copy follows the swap into neither, and holds either
+            // the task's database or none.
+            for path in ["opencode", "opencode/opencode.db"] {
+                let key: String
+                do { key = try await supervisor.seed(account: "a", from: "a/one", paths: [path]) } catch {
+                    failures.append("\(error)")
+                    continue
+                }
+                let home = EngineHomes.home(root: root, key: key)
+                let found = Self.contains(home, "SECRET")
+                #expect(found == nil, "a copy held the other database: \(found ?? "")")
+                if Self.contains(home, "task-row") != nil { copies += 1 }
+                try? FileManager.default.removeItem(at: home)
+            }
+        }
+        swapper.stop()
+        #expect(copies > 0, "no copy got through: \(Set(failures).prefix(3))")
+    }
+}

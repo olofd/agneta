@@ -385,6 +385,8 @@ public actor Router {
     var scriptGrants: [String: LiveScriptGrant] = [:]
     /// When the log last heard of a refused script grant, for at most a few a minute.
     var refusalTimes: [Date] = []
+    /// When the kernel was last asked about script grant requests, for a few every ten seconds.
+    var scriptGrantScans: [Date] = []
     /// Processes whose grant the user revoked, as instances: refused for as long as they live.
     var revokedScripts: Set<ToolReach.Instance> = []
     struct LiveScriptGrant {

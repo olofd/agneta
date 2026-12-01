@@ -7,7 +7,7 @@ Notable changes to Agneta, newest first. Versions follow [semantic versioning](h
 **For you**
 
 - **Developer scripts in Agneta Dev.** List a checkout once in Agneta Dev's new **Settings → Developer**, and scripts you run from it get access without the approval window: no wider than the checkout and the folders you list with it, with developer access unless you turn it off, and only while the script runs (a day at most). Never a process inside a sandbox, so no task can grant itself access. Their tasks show in the menu as the script's, Settings lists each live grant with **Revoke** (a revoked script stays refused until it's started again), and the log notes every grant.
-- **Tasks can't reach Agneta itself or plant git hooks.** Agneta's own ports are closed to every engine and command, developer access included, and git's settings and hooks in a task's folders are read-only, so a task can't leave git something to run as you later. `git init`, `git config` and `git remote add` in a task's folder no longer work.
+- **Tasks can't reach Agneta itself or plant git hooks.** Agneta's own ports are closed to every engine and command on every address, developer access included, and what git would run in the repositories already in a task's folders (hooks, settings, the files that point git elsewhere) is read-only, so a task can't leave git something to run as you later. Commits, clones, `git init` and new worktrees work as before; changing an existing repository's settings (`git config`, `git remote add`) from a task doesn't.
 
 **For apps**
 

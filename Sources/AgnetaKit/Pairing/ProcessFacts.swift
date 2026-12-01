@@ -1,5 +1,6 @@
 // What the kernel says about a running process, for a developer script grant (ScriptGrants): its working folder, the
 // arguments it was started with, and when it exits. Read from the kernel, never from anything the process sends.
+import CAgnetaSandbox
 import Darwin
 import Foundation
 
@@ -38,16 +39,14 @@ public enum ProcessFacts {
     }
 
     /// Whether the process runs under a sandbox (Seatbelt), which its children inherit: every process an Agneta task
-    /// starts is. nil when the kernel can't say. `sandbox_check(pid, NULL, SANDBOX_FILTER_NONE)` is non-zero for a
-    /// sandboxed process; it's in libSystem, not in the SDK's headers, so it's looked up.
+    /// starts is. nil when the kernel can't say, which callers treat as a refusal. `sandbox_check(pid, NULL,
+    /// SANDBOX_FILTER_NONE)`, through a C shim (CAgnetaSandbox): it's variadic.
     public static func isSandboxed(_ pid: pid_t) -> Bool? {
-        typealias Check = @convention(c) (pid_t, UnsafePointer<CChar>?, Int32) -> Int32
-        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "sandbox_check") else { return nil }
-        let check = unsafeBitCast(symbol, to: Check.self)
-        errno = 0
-        let answer = check(pid, nil, 0)
-        if answer < 0 || (answer == 0 && errno == ESRCH) { return nil }
-        return answer != 0
+        switch agneta_process_sandboxed(pid) {
+        case 1: true
+        case 0: false
+        default: nil
+        }
     }
 
     /// The process as an instance: its pid with its start time, so a pid used again by another process is never taken

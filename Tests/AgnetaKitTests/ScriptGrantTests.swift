@@ -369,6 +369,38 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: workspace.path(percentEncoded: false)))
     }
 
+    @Test func theKernelIsAskedOnlySoOften() async throws {
+        let setup = try await Self.setup(port: 47791)
+        defer { setup.stack.stop() }
+        var refusals: [String] = []
+        for _ in 0..<(Router.scansPerTenSeconds + 1) {
+            refusals.append((try await setup.refusal(setup.request(pid: 1))).message)
+        }
+        #expect(refusals.last?.contains("try again in a few seconds") == true)
+        #expect(refusals.dropLast().allSatisfy { $0.contains("isn't held by process 1") })
+    }
+
+    @Test func aSandboxedProcessIsSeenAsOne() throws {
+        func spawn(_ sandboxed: Bool) throws -> Process {
+            let process = Process()
+            process.executableURL = URL(filePath: sandboxed ? "/usr/bin/sandbox-exec" : "/bin/sleep")
+            process.arguments = (sandboxed ? ["-p", "(version 1)(allow default)", "/bin/sleep"] : []) + ["5"]
+            try process.run()
+            return process
+        }
+        let plain = try spawn(false), boxed = try spawn(true)
+        defer {
+            plain.terminate()
+            boxed.terminate()
+            plain.waitUntilExit()
+            boxed.waitUntilExit()
+        }
+        usleep(200_000) // sandbox-exec applies the profile, then runs sleep in its place
+        #expect(ProcessFacts.isSandboxed(plain.processIdentifier) == false)
+        #expect(ProcessFacts.isSandboxed(boxed.processIdentifier) == true)
+        #expect(ProcessFacts.isSandboxed(getpid()) == false)
+    }
+
     @Test func checkoutsAreSavedAndCheckedAsFolders() throws {
         let saved = DeveloperCheckout.encode([DeveloperCheckout(path: "/tmp/x", folders: ["/tmp/y"])])
         #expect(DeveloperCheckout.decode(saved).first?.folders == ["/tmp/y"])

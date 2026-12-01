@@ -251,7 +251,7 @@ extension Router {
         }
         // A developer script's grant (Agneta Dev only), before `initialize`, as pairing is: never the approval window.
         if method == "agneta/scriptGrant" {
-            return scriptGrant(appID, port: port, serverPort: serverPort, params: params)
+            return await scriptGrant(appID, port: port, serverPort: serverPort, params: params)
         }
         if method == "agneta/pair" {
             let name = params?["name"]?.stringValue ?? "An app"

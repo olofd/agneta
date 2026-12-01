@@ -45,10 +45,13 @@ public struct SandboxProfile: Sendable {
     public var anyRemote = false
     /// Developer access: commands may use the Security service too, which TLS certificate checks need.
     public var developer = false
-    /// Loopback ports never reached, whatever else is allowed: Agneta's own (its apps' port and diagnostics, release's
-    /// and development's, and an isolated instance's), so nothing a task runs can ask Agneta for a grant or read its
-    /// traces, even under developer access's every-port loopback.
+    /// Ports never reached, on any address, whatever else is allowed: Agneta's own (its apps' port and diagnostics,
+    /// release's and development's, and this instance's when isolated), so nothing a task runs can ask Agneta for a grant
+    /// or read its traces, even under developer access's every-port loopback. Another isolated instance's ports, which
+    /// any free pair can be, aren't known here and aren't covered.
     public var closedPorts: [Int] = SandboxProfile.agnetaPorts
+    /// The repositories in the writable folders, and what of them stays read-only (GitGuard).
+    var git = GitGuard.Found()
     public static let agnetaPorts = [47321, 47323, 47331, 47333]
 
     /// System locations every process needs: binaries, libraries, the toolchain, settings.
@@ -151,7 +154,7 @@ public struct SandboxProfile: Sendable {
         // Raw paths throughout (a folder's name may hold a quote or a backslash); escaped only in the rule.
         let roots = (writable + outerExceptions + exceptions).map(rulePath)
         var pinned = Set(roots)
-        for protected in (denied + readOnly).map(rulePath) {
+        for protected in (denied + readOnly + git.protected + git.pinned).map(rulePath) {
             for root in roots where protected.hasPrefix(root + "/") {
                 var folder = (protected as NSString).deletingLastPathComponent
                 while folder.count > root.count {
@@ -160,17 +163,9 @@ public struct SandboxProfile: Sendable {
                 }
             }
         }
+        // A repository's `.git` itself too: moved aside, it could be replaced by one with settings of its own.
+        pinned.formUnion(git.pinned.map(rulePath))
         return pinned.filter { FileManager.default.fileExists(atPath: $0) }.sorted().map(Self.quoted)
-    }
-
-    /// Sandbox regular expressions for git's settings and hooks under each folder: `.git` itself, and inside any `.git`
-    /// (submodules' and worktrees' included) `hooks`, `config` and `config.worktree`.
-    static func gitProtected(_ folders: [URL]) -> [String] {
-        Set(folders.map { $0.path(percentEncoded: false).trimmingSuffix("/") }).sorted().compactMap { root in
-            guard !root.contains("\""), !root.isEmpty else { return nil }
-            let base = NSRegularExpression.escapedPattern(for: root)
-            return "^\(base)/(.*/)?\\.git(/(.*/)?(hooks(/.*)?|config|config\\.worktree))?$"
-        }
     }
 
     public func render() -> String {
@@ -217,9 +212,9 @@ public struct SandboxProfile: Sendable {
             for path in denialPaths(folder) { rules.append("(deny file-write* (subpath \(path)))") }
         }
         for folder in pinnedFolders() { rules.append("(deny file-write-unlink file-write-create (literal \(folder)))") }
-        // Git's own settings and hooks in any repository inside a writable folder, and the `.git` entry itself (a
-        // worktree's file could point git at a folder of hooks): what git runs later, as the user, outside any sandbox.
-        for pattern in Self.gitProtected(writable) { rules.append("(deny file-write* (regex #\"\(pattern)\"))") }
+        // What git runs later, as the user, in the repositories already in the writable folders (GitGuard): last, so
+        // no exception makes them writable again.
+        for path in git.protected.map(rulePath) { rules.append("(deny file-write* (subpath \(Self.quoted(path))))") }
         rules.append("(allow file-read-metadata)")
         // Network: deny, then allow only what the session needs.
         // Name lookups go through mDNSResponder. Engines need them for their provider, and developer access for the
@@ -239,7 +234,12 @@ public struct SandboxProfile: Sendable {
         for socket in unixSockets {
             rules.append("(allow network-outbound (remote unix-socket (path-literal \(quote(socket)))))")
         }
-        for port in closedPorts { rules.append("(deny network-outbound (remote tcp \"localhost:\(port)\"))") }
+        // Every address form: `localhost` alone misses an IPv4-mapped IPv6 address (`::ffff:127.0.0.1`), which any-host
+        // TCP (developer access) would otherwise let through (measured).
+        for port in closedPorts {
+            rules.append("(deny network-outbound (remote tcp \"localhost:\(port)\"))")
+            rules.append("(deny network-outbound (remote tcp \"*:\(port)\"))")
+        }
         if ownLoopbackServer {
             rules.append("(allow network-bind (local tcp \"localhost:*\"))")
             rules.append("(allow network-inbound (local tcp \"localhost:*\"))")

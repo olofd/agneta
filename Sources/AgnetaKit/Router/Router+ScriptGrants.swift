@@ -59,9 +59,21 @@ extension Router {
     /// How many live grants one process may hold, and how many refusals a minute the log hears of.
     static let grantsPerProcess = 8
     static let refusalsLogged = 10
+    /// How many requests the kernel is asked about every ten seconds.
+    static let scansPerTenSeconds = 20
+
+    /// What the kernel said about a requesting process.
+    enum ProcessCheck: Sendable {
+        case notHeld
+        case sandboxed(ToolReach.Instance)
+        case elsewhere(ToolReach.Instance)
+        case running(ToolReach.Instance)
+    }
 
     /// `agneta/scriptGrant {"name", "kind", "checkout", "script", "pid", "scope"}`, before `initialize`.
-    func scriptGrant(_ appID: UUID, port: Int?, serverPort: Int?, params: JSONValue?) -> Result<JSONValue, RPCError> {
+    func scriptGrant(_ appID: UUID, port: Int?, serverPort: Int?, params: JSONValue?) async -> Result<
+        JSONValue, RPCError
+    > {
         guard let checkouts = developerCheckouts else {
             return .failure(RPCError(code: RPCError.methodNotFound, message: "Agneta doesn't offer agneta/scriptGrant"))
         }
@@ -100,37 +112,52 @@ extension Router {
         // 2. The process holding this connection is the one named, as one instance throughout (its start time: a pid
         // used again by another process is never taken for it), outside any sandbox (an Agneta task, and everything
         // it starts, is inside one: it must never grant itself more), working in the checkout or running a script
-        // there.
+        // there. Asked of the kernel off the router (finding a connection's holder reads every process's
+        // descriptors), and only so often: anything on this Mac can ask.
+        let asked = Date()
+        scriptGrantScans.removeAll { asked.timeIntervalSince($0) > 10 }
+        guard scriptGrantScans.count < Self.scansPerTenSeconds else {
+            return refuse("Agneta Dev is checking many script grant requests: try again in a few seconds.")
+        }
+        scriptGrantScans.append(asked)
         let lookup = scriptGrantLookup
-        let owners = port.flatMap { client in serverPort.map { lookup.connection(client, $0) } } ?? []
-        guard owners == [request.pid], let instance = lookup.instance(request.pid) else {
-            return refuse("This connection isn't held by process \(request.pid) alone.")
+        let pid = request.pid, script = request.script
+        let facts = await Task.detached { () -> ProcessCheck in
+            let owners = port.flatMap { client in serverPort.map { lookup.connection(client, $0) } } ?? []
+            guard owners == [pid], let instance = lookup.instance(pid) else { return .notHeld }
+            guard lookup.sandboxed(pid) == false else { return .sandboxed(instance) }
+            let cwd = lookup.workingDirectory(pid).map { URL(filePath: $0, directoryHint: .isDirectory).realFileURL }
+            let fromCheckout = cwd?.isInside(checkout) == true
+            let runsScript =
+                script.map { script in
+                    script.isInside(checkout)
+                        && (lookup.arguments(pid) ?? []).dropFirst().contains { argument in
+                            let url =
+                                argument.hasPrefix("/")
+                                ? URL(filePath: argument) : cwd.map { $0.appending(path: argument) }
+                            return url?.realFileURL == script
+                        }
+                } ?? false
+            guard fromCheckout || runsScript, lookup.instance(pid) == instance else { return .elsewhere(instance) }
+            return .running(instance)
+        }.value
+        // The connection may have gone, or got a grant, while the kernel was asked.
+        guard let app = apps[appID], app.grant == nil, developerCheckouts?.contains(entry) == true else {
+            return .failure(RPCError(code: RPCError.invalidRequest, message: "This connection changed while it asked"))
+        }
+        let instance: ToolReach.Instance
+        switch facts {
+        case .notHeld: return refuse("This connection isn't held by process \(request.pid) alone.")
+        case .sandboxed:
+            return refuse("Process \(request.pid) runs in a sandbox: script grants are for scripts the developer runs.")
+        case .elsewhere: return refuse("This connection's process isn't running from \(shown).")
+        case .running(let running): instance = running
         }
         // Those gone since are forgotten: a pid used again is another process.
         revokedScripts = revokedScripts.filter { lookup.instance($0.pid) == $0 }
         guard !revokedScripts.contains(instance) else {
             return refuse(
                 "The developer revoked process \(request.pid)'s script grant in Agneta: start the script again.")
-        }
-        guard lookup.sandboxed(request.pid) == false else {
-            return refuse("Process \(request.pid) runs in a sandbox: script grants are for scripts the developer runs.")
-        }
-        let cwd = lookup.workingDirectory(request.pid).map {
-            URL(filePath: $0, directoryHint: .isDirectory).realFileURL
-        }
-        let fromCheckout = cwd?.isInside(checkout) == true
-        let runsScript =
-            request.script.map { script in
-                script.isInside(checkout)
-                    && (lookup.arguments(request.pid) ?? []).dropFirst().contains { argument in
-                        let url =
-                            argument.hasPrefix("/")
-                            ? URL(filePath: argument) : cwd.map { $0.appending(path: argument) }
-                        return url?.realFileURL == script
-                    }
-            } ?? false
-        guard fromCheckout || runsScript, lookup.instance(request.pid) == instance else {
-            return refuse("This connection's process isn't running from \(shown).")
         }
         guard scriptGrants.values.count(where: { $0.grant.pid == request.pid }) < Self.grantsPerProcess else {
             return refuse("Process \(request.pid) already holds \(Self.grantsPerProcess) script grants.")
