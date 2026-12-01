@@ -1620,6 +1620,33 @@ actor FakeEngines: EngineSource {
         #expect(events.all == ["started \(session)", "ended \(session)"], "\(events.all)")
     }
 
+    /// A prompt sent while its task resumes runs on the engine already. If the resume then fails (here: the user paused
+    /// the account meanwhile), the session is taken back, and the prompt's turn must go with it: otherwise the account
+    /// keeps one of its slots until Agneta restarts, and with them all gone nothing more runs on it.
+    @Test func aFailedResumeLetsGoOfAPromptSentDuringIt() async throws {
+        let stack = try await Stack.start(port: 47696)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Resumer")
+        let session = try await stack.session(app, account: "brokered")
+        _ = try await app.request("session/close", ["sessionId": .string(session)])
+        await stack.engines.loading(takes: .seconds(1))
+        let cwd = JSONValue.string(stack.root.appending(path: "work").path(percentEncoded: false))
+        let load = Task {
+            try? await app.request("session/load", ["sessionId": .string(session), "cwd": cwd, "mcpServers": []])
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        let early = Task { try? await app.prompt(session, "slow") }
+        try await Task.sleep(for: .milliseconds(200))
+        await stack.router.setPaused("brokered", true)
+        _ = await load.value
+        _ = await early.value
+        try await Task.sleep(for: .milliseconds(300))
+        let leftover = await stack.router.runningTurns.keys.sorted()
+        #expect(leftover.isEmpty, "turns still holding a slot: \(leftover)")
+    }
+
     /// A prompt that outlives its session (closed, then reopened under the same id) doesn't free the new
     /// session's turn slot when it finally returns.
     @Test func aStalePromptDoesntFreeTheReopenedSessionsTurn() async throws {

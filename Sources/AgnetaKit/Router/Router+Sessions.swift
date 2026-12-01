@@ -307,6 +307,15 @@ extension Router {
     /// Takes back a session whose opening failed, unless it ended meanwhile: then `end()` already let it go.
     func abandon(_ id: String, generation: UUID) async {
         guard current(id, generation), let session = sessions.removeValue(forKey: id) else { return }
+        // A prompt the app sent while it opened (a load registers the session first, under an id the app knows) goes
+        // with it: its turn's slot is let go, and its call, if it reached the engine, ends now.
+        if session.results != nil { dropResults(id) }
+        _ = cancelWaiting(id)
+        finishTurn(id)
+        if let call = inFlight.removeValue(forKey: id) {
+            cutOff.insert(id)
+            call.cancel()
+        }
         byEngine.removeValue(forKey: key(session.lease.key, session.engineSession))
         traces?.session(id)?.writer.record("end", [:])
         traces?.close(task: id)
