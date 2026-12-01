@@ -15,11 +15,12 @@ public enum DeveloperAccess {
     public static func secrets(home: URL) -> [URL] {
         let files = [
             ".ssh", ".gnupg", ".aws", ".azure", ".config/gcloud", ".kube", ".docker/config.json", ".netrc",
-            ".git-credentials",
+            ".git-credentials", ".config/git/credentials",
             ".config/gh", ".config/hub", ".npmrc", ".yarnrc", ".pypirc", ".gem/credentials", ".cargo/credentials.toml",
             ".cargo/credentials", ".terraform.d/credentials.tfrc.json", ".vault-token", ".claude.json", ".claude",
             ".codex",
             ".zsh_history", ".bash_history", ".zsh_sessions", ".python_history", ".node_repl_history", ".lesshst",
+            ".local/share/fish/fish_history", ".config/pip/pip.conf", ".pip/pip.conf", ".config/uv/uv.toml",
             "Library/Keychains", "Library/Cookies", "Library/Mail", "Library/Messages", "Library/Safari",
             "Library/Containers", "Library/Group Containers", "Library/Accounts", "Library/Calendars",
             "Library/Application Support/Google/Chrome", "Library/Application Support/BraveSoftware",
@@ -73,6 +74,12 @@ public enum DeveloperAccess {
         return folders.mapValues { caches.appending(path: $0, directoryHint: .isDirectory).path(percentEncoded: false) }
     }
 
+    /// Homebrew's (Apple silicon, Intel) and MacPorts' prefixes: outside the home folder and the system's, readable under
+    /// developer access only.
+    static let toolchainPrefixes = ["/opt/homebrew", "/usr/local", "/opt/local"].map {
+        URL(filePath: $0, directoryHint: .isDirectory)
+    }
+
     /// Where the user's own toolchains keep their programs, before the system's, as a terminal's PATH would have them.
     public static func path(home: URL) -> String {
         let user = [
@@ -122,6 +129,10 @@ public enum DeveloperAccess {
         let home = home.realFileURL
         let secrets = secrets(home: home)
         profile.readable.append(home)
+        // The user's package managers' programs, on its PATH: run from where they're readable.
+        profile.readable += toolchainPrefixes.filter {
+            FileManager.default.fileExists(atPath: $0.path(percentEncoded: false))
+        }
         profile.writable.append(caches)
         let blocked = secrets + agnetaRoots.map(\.realFileURL)
         // What the process needs inside a blocked folder comes back: its own home and the session's folders

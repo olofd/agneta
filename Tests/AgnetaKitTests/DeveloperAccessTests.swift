@@ -605,3 +605,46 @@ import Testing
     #expect(try run("test -e held/key") != 0, "whether a denied file exists was readable")
     #expect(try run("mkdir -p held/own/a/b && touch held/own/a/b/c") == 0, "the folder allowed back works")
 }
+
+/// A contained command reads the system's own `/usr`, not `/usr/local`, where Intel Homebrew keeps databases' data and
+/// tools' configuration; developer access runs the user's package managers' programs (Homebrew on either kind of Mac,
+/// MacPorts), as a terminal does. Each half runs where that prefix exists.
+@Test func packageManagersAreDevelopersOnly() throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-prefix-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+    ).realFileURL
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    func run(_ profile: SandboxProfile, _ command: String) throws -> Int32 {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
+        process.arguments = ["-p", profile.render(), "/bin/sh", "-c", command]
+        process.currentDirectoryURL = root
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+    let contained = SandboxProfile(kind: .tool, writable: [root], denied: [])
+    var developer = contained
+    DeveloperAccess.widen(&developer, home: root, agnetaRoots: [], caches: root.appending(path: "caches"))
+    #expect(try run(contained, "ls /usr/bin > /dev/null") == 0)
+    for prefix in ["/usr/local", "/opt/homebrew"] where FileManager.default.fileExists(atPath: prefix + "/bin") {
+        #expect(try run(contained, "ls \(prefix)/bin > /dev/null") != 0, "a contained command read \(prefix)")
+        #expect(try run(developer, "ls \(prefix)/bin > /dev/null") == 0, "developer access can't reach \(prefix)")
+    }
+    if FileManager.default.isExecutableFile(atPath: "/opt/homebrew/bin/brew") {
+        #expect(try run(developer, "/opt/homebrew/bin/brew --prefix > /dev/null") == 0)
+    }
+}
+
+/// Git's own credential store in its XDG folder, fish's history and pip's index tokens are secrets as much as the
+/// files beside them in the list.
+@Test func developerAccessKeepsOutTheSecretsBesideTheListedOnes() {
+    let home = URL(filePath: "/Users/someone", directoryHint: .isDirectory)
+    let secrets = Set(DeveloperAccess.secrets(home: home).map { $0.path(percentEncoded: false) })
+    for path in [".config/git/credentials", ".local/share/fish/fish_history", ".config/pip/pip.conf"] {
+        #expect(secrets.contains("/Users/someone/" + path), "\(path)")
+    }
+}

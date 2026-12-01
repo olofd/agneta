@@ -234,7 +234,8 @@ import Testing
             profile.contains(
                 "(deny file-read-data (require-all (require-not (literal \"/\")) (require-not (subpath \"/w\")) (require-not (path-ancestors \"/w\"))"
             ))
-        #expect(profile.contains("(require-not (subpath \"/usr\"))"))
+        #expect(profile.contains("(require-not (subpath \"/usr/bin\"))"))
+        #expect(!profile.contains("(subpath \"/usr\")") && !profile.contains("/usr/local"))
     }
 
     @Test func engineProfileAllowsProvidersAndTheToolServer() {

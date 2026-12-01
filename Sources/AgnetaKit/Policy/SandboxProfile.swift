@@ -46,10 +46,13 @@ public struct SandboxProfile: Sendable {
     /// Developer access: commands may use the Security service too, which TLS certificate checks need.
     public var developer = false
 
-    /// System locations every process needs: binaries, libraries, the toolchain, settings.
+    /// System locations every process needs: binaries, libraries, the toolchain, settings. `/usr` but not `/usr/local`,
+    /// where Intel Homebrew keeps its databases' data and its tools' configuration (as `/opt/homebrew` on Apple silicon,
+    /// which isn't here either).
     public static let systemReadable =
         [
-            "/bin", "/sbin", "/usr", "/System", "/Library/Apple", "/Library/Developer",
+            "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/libexec", "/usr/share", "/usr/standalone",
+            "/System", "/Library/Apple", "/Library/Developer",
             "/Library/Frameworks", "/Library/Preferences", "/Applications/Xcode.app",
             "/private/etc", "/private/var/db", "/private/var/run", "/dev"
         ].map { URL(filePath: $0, directoryHint: .isDirectory) }
