@@ -575,3 +575,33 @@ import Testing
     developer.developer = true
     #expect(try run(developer) == 0, "developer access reads preferences, as a terminal does")
 }
+
+/// A denied folder is never readable: not its files' contents, and not whether they exist, their sizes, times or where
+/// a link points (Seatbelt's `file-read*` leaves metadata out). A folder allowed back inside one still works, the way to
+/// it included (`mkdir -p` looks at each folder on the way).
+@Test func aDeniedFolderShowsNothingOfWhatsInIt() throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-meta-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+    ).realFileURL
+    defer { try? FileManager.default.removeItem(at: root) }
+    let held = root.appending(path: "held", directoryHint: .isDirectory)
+    let own = held.appending(path: "own", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+    try "secret".write(to: held.appending(path: "key"), atomically: true, encoding: .utf8)
+    var profile = SandboxProfile(kind: .tool, writable: [root], denied: [held])
+    profile.exceptions = [own]
+    func run(_ command: String) throws -> Int32 {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
+        process.arguments = ["-p", profile.render(), "/bin/sh", "-c", command]
+        process.currentDirectoryURL = root
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+    #expect(try run("stat held/key") != 0, "a denied file's size and times were readable")
+    #expect(try run("test -e held/key") != 0, "whether a denied file exists was readable")
+    #expect(try run("mkdir -p held/own/a/b && touch held/own/a/b/c") == 0, "the folder allowed back works")
+}

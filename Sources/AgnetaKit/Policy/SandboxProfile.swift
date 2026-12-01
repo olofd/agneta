@@ -176,27 +176,31 @@ public struct SandboxProfile: Sendable {
             "(deny file-write* (require-not (require-any \((writableRules + ["(literal \"/dev/null\")", "(literal \"/dev/tty\")", "(literal \"/dev/dtracehelper\")", "(regex #\"^/dev/fd/\")"]).joined(separator: " ")))))",
             // Reads are allow-listed: the session's folders and system locations only.
             "(deny file-read-data (require-all (require-not (literal \"/\")) \(allowedReads)))",
-            "(deny process-exec* (require-all \(allowedExec)))"
+            "(deny process-exec* (require-all \(allowedExec)))",
+            // Any path's existence, size and times may be read (finding the way to a folder needs it), but not a
+            // denied one's (below).
+            "(allow file-read-metadata)"
         ]
+        // `file-read*` leaves out a file's metadata (measured: `stat` of a denied file still answered), so each
+        // denial names it too, and each folder allowed back inside one gets it again with the way to it (`mkdir -p`
+        // and recursive mkdirs look at every folder on the way).
+        func deny(_ filter: String) {
+            rules.append("(deny file-read* file-write* \(filter))")
+            rules.append("(deny file-read-metadata \(filter))")
+        }
+        func allowBack(_ folder: URL, write: Bool) {
+            rules.append("(allow file-read*\(write ? " file-write*" : "") (subpath \(quote(folder))))")
+            rules.append("(allow file-read-metadata (subpath \(quote(folder))) (path-ancestors \(quote(folder))))")
+        }
         // Developer access's outer layer first, then the policy's and the engine's own denials and exceptions.
-        for folder in outerDenied {
-            rules.append("(deny file-read* file-write* (subpath \(quote(folder))))")
-        }
-        for pattern in deniedPatterns {
-            rules.append("(deny file-read* file-write* (regex #\"\(pattern)\"))")
-        }
-        for folder in outerExceptions {
-            rules.append("(allow file-read* file-write* (subpath \(quote(folder))))")
-        }
-        for folder in readExceptions {
-            rules.append("(allow file-read* (subpath \(quote(folder))))")
-        }
+        for folder in outerDenied { deny("(subpath \(quote(folder)))") }
+        for pattern in deniedPatterns { deny("(regex #\"\(pattern)\")") }
+        for folder in outerExceptions { allowBack(folder, write: true) }
+        for folder in readExceptions { allowBack(folder, write: false) }
         for folder in denied {
-            for path in denialPaths(folder) { rules.append("(deny file-read* file-write* (subpath \(path)))") }
+            for path in denialPaths(folder) { deny("(subpath \(path))") }
         }
-        for folder in exceptions {
-            rules.append("(allow file-read* file-write* (subpath \(quote(folder))))")
-        }
+        for folder in exceptions { allowBack(folder, write: true) }
         // Last, so no exception (a session's folder allowed back inside a denied one) makes these writable again.
         for folder in readOnly {
             for path in denialPaths(folder) { rules.append("(deny file-write* (subpath \(path)))") }
@@ -209,7 +213,6 @@ public struct SandboxProfile: Sendable {
             rules.append("(deny file-write* (regex #\"^\(base)/(.*/)?\\.git/(.*/)?hooks/(\(Self.gitHooks))$\"))")
         }
         for folder in pinnedFolders() { rules.append("(deny file-write-unlink file-write-create (literal \(folder)))") }
-        rules.append("(allow file-read-metadata)")
         // Network: deny, then allow only what the session needs.
         // Name lookups go through mDNSResponder. Engines need them for their provider, and developer access for the
         // internet; a contained command doesn't, and a lookup of `<data>.example.com` would carry data out, so its
