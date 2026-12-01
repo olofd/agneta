@@ -998,8 +998,10 @@ struct SettingsView: View {
 
     enum Pane: String, CaseIterable, Identifiable {
         case general = "General", providers = "Providers", engines = "Engines", apps = "Apps", activity = "Activity",
-            privacy = "Privacy", advanced = "Advanced", about = "About"
+            privacy = "Privacy", advanced = "Advanced", developer = "Developer", about = "About"
         var id: String { rawValue }
+        /// The panes this build shows: Developer only in Agneta Dev.
+        static func shown(development: Bool) -> [Pane] { allCases.filter { $0 != .developer || development } }
         var symbol: String {
             switch self {
             case .general: "gearshape"
@@ -1009,6 +1011,7 @@ struct SettingsView: View {
             case .activity: "clock"
             case .privacy: "hand.raised"
             case .advanced: "wrench.and.screwdriver"
+            case .developer: "hammer"
             case .about: "info.circle"
             }
         }
@@ -1027,7 +1030,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(Pane.allCases, selection: Binding(get: { section }, set: { if let value = $0 { section = value } })) {
+            List(Pane.shown(development: model.isDevelopment), selection: Binding(get: { section }, set: { if let value = $0 { section = value } })) {
                 item in
                 Label(item.rawValue, systemImage: item.symbol).tag(item)
             }
@@ -1042,6 +1045,7 @@ struct SettingsView: View {
                 case .activity: activityPane
                 case .privacy: privacyPane
                 case .advanced: advancedPane
+                case .developer: developerPane
                 case .about: about
                 }
             }
@@ -1282,6 +1286,24 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var appsPane: some View {
+        // Agneta Dev's developer scripts, beside the paired apps, with the same Revoke (Settings → Developer has more).
+        if !model.scriptGrants.isEmpty {
+            Section {
+                ForEach(model.scriptGrants) { grant in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("\(grant.name), developer scripts").font(.system(size: 13, weight: .semibold))
+                            Text(grant.taskLabel + " · pid \(grant.pid)").font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Revoke") { model.revokeScriptGrant(grant.id) }
+                    }
+                }
+            } header: {
+                Text("Developer scripts")
+            }
+        }
         Section {
             if model.grants.isEmpty {
                 Text("No apps yet. When an app asks to use Agneta, you decide here what it may use.").foregroundStyle(
@@ -1472,6 +1494,78 @@ struct SettingsView: View {
         } footer: {
             Text("More tasks wait their turn; one busy provider never holds up another.")
         }
+    }
+
+    /// Agneta Dev only: checkouts whose scripts get access without asking, and the script grants live now.
+    @ViewBuilder private var developerPane: some View {
+        Section {
+            ForEach(model.developerCheckouts) { checkout in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(verbatim: checkout.path).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                            .truncationMode(.middle).textSelection(.enabled)
+                        Spacer()
+                        Button("Remove") { model.removeCheckout(checkout) }
+                    }
+                    Toggle(
+                        "Developer access",
+                        isOn: Binding(get: { checkout.developerAccess }, set: { model.setDeveloperAccess(checkout, $0) })
+                    ).tint(Palette.fill)
+                    ForEach(checkout.folders, id: \.self) { folder in
+                        HStack {
+                            Text(verbatim: folder).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            Button("Remove") { model.removeFolder(folder, from: checkout) }.controlSize(.small)
+                        }
+                    }
+                    Button("Add Folder…") { if let url = Self.chooseFolder() { model.addFolder(url, to: checkout) } }
+                        .controlSize(.small)
+                }
+                .padding(.vertical, 4)
+            }
+            HStack {
+                Button("Add Checkout…") { if let url = Self.chooseFolder() { model.addCheckout(url) } }
+                Spacer()
+            }
+            if let problem = model.checkoutProblem { Text(problem).foregroundStyle(Palette.attention) }
+        } header: {
+            Text("Script grants")
+        } footer: {
+            Text(
+                "Scripts run from these checkouts get access without asking: only from Agneta Dev, only with the checkout, its folders and your toolchains, and only while the script runs, for a day at most. Adding a checkout is your approval."
+            )
+        }
+        Section {
+            if model.scriptGrants.isEmpty {
+                Text("No script has access now.").foregroundStyle(.secondary)
+            }
+            ForEach(model.scriptGrants) { grant in
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(grant.taskLabel).font(.system(size: 13, weight: .semibold))
+                        Text(
+                            "pid \(grant.pid) · started \(grant.started.formatted(date: .omitted, time: .shortened)) · \(grant.tasks) \(grant.tasks == 1 ? "task" : "tasks") · \(grant.sandbox == .developer ? "developer access" : "contained")"
+                        )
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Revoke") { model.revokeScriptGrant(grant.id) }
+                }
+            }
+        } header: {
+            Text("Live script grants")
+        }
+        .onAppear { model.refreshScriptGrants() }
+    }
+
+    /// A folder the user picks.
+    static func chooseFolder() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     /// Which of the user's installs an engine runs through, when they have more than one.

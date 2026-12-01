@@ -1,0 +1,209 @@
+// `agneta/scriptGrant`: a developer script's grant, given without the approval window (ScriptGrants). Every condition
+// is checked before anything is granted, each refusal says in one sentence which one failed, and nothing here ever asks
+// the user: the user's approval was listing the checkout in Settings → Developer.
+import Foundation
+
+extension Router {
+    static let notAllowed: Int64 = -32002
+
+    /// Offers script grants (Agneta Dev), for these checkouts. Called again when the user changes them: a checkout
+    /// removed or changed ends the grants made under it, since they were made on its old terms.
+    public func setDeveloperCheckouts(_ checkouts: [DeveloperCheckout], lookup: ScriptGrantLookup? = nil) async {
+        if let lookup { scriptGrantLookup = lookup }
+        let before = developerCheckouts ?? []
+        developerCheckouts = checkouts
+        let changed = Set(before).subtracting(checkouts).map(\.path)
+        for live in scriptGrants.values where changed.contains(live.grant.entry) {
+            await endScriptGrant(live.grant.id, .checkoutRemoved)
+        }
+    }
+
+    /// The live script grants, oldest first, for Settings.
+    public func scriptGrantList() -> [ScriptGrant] { scriptGrants.values.map(\.grant).sorted { $0.started < $1.started } }
+
+    /// Ends one script process's grant: its token stops working, and the tasks and connections that came in with it
+    /// stop (`stoppedBy: "user"`) and close. Other scripts of the same checkout keep theirs.
+    public func endScriptGrant(_ id: String, _ reason: ScriptGrantEnd) async {
+        guard let live = scriptGrants.removeValue(forKey: id) else { return }
+        live.stopWatching()
+        live.expiry.cancel()
+        onEvent(.scriptGrantEnded(live.grant, reason))
+        tokens = tokens.filter { $0.value.script?.id != id }
+        let affected = apps.filter { $0.value.grant?.script?.id == id }.map(\.key)
+        for appID in affected { apps[appID]?.grant = nil }
+        for appID in affected {
+            for (session, entry) in sessions where entry.app == appID { await stop(session) }
+            if let app = apps[appID] { await hangUp(app, reason: "script grant ended: \(reason.rawValue)") }
+        }
+    }
+
+    /// `agneta/scriptGrant {"name", "kind", "checkout", "script", "pid", "scope"}`, before `initialize`.
+    func scriptGrant(_ appID: UUID, port: Int?, serverPort: Int?, params: JSONValue?) -> Result<JSONValue, RPCError> {
+        guard let checkouts = developerCheckouts else {
+            return .failure(RPCError(code: RPCError.methodNotFound, message: "Agneta doesn't offer agneta/scriptGrant"))
+        }
+        guard apps[appID]?.grant == nil else {
+            return .failure(RPCError(code: RPCError.invalidRequest, message: "This connection already has a grant"))
+        }
+        let request: Request
+        switch Self.parseScriptGrant(params, context: context, known: Set(catalog.entries.keys)) {
+        case .success(let parsed): request = parsed
+        case .failure(let error): return .failure(error)
+        }
+        func refuse(_ reason: String) -> Result<JSONValue, RPCError> {
+            onEvent(
+                .scriptGrantRefused(
+                    name: request.name, checkout: request.checkout.path(percentEncoded: false), pid: request.pid,
+                    reason: reason))
+            return .failure(RPCError(code: Self.notAllowed, message: reason))
+        }
+        let checkout = request.checkout
+        let shown = checkout.path(percentEncoded: false).trimmingSuffix("/")
+        // 1. A checkout the user listed (worktrees and folders under it count as part of it).
+        guard let entry = checkouts.first(where: { checkout.isInside(URL(filePath: $0.path).realFileURL) }) else {
+            return refuse("Agneta Dev auto-accepts script grants only for checkouts in Settings → Developer: \(shown) isn't one.")
+        }
+        // 2. The process holding this connection is the one named, working in the checkout or running a script there.
+        let owners = port.flatMap { client in serverPort.map { scriptGrantLookup.connection(client, $0) } } ?? []
+        guard owners == [request.pid] else {
+            return refuse("This connection isn't held by process \(request.pid) alone.")
+        }
+        let lookup = scriptGrantLookup
+        let cwd = lookup.workingDirectory(request.pid).map { URL(filePath: $0, directoryHint: .isDirectory).realFileURL }
+        let fromCheckout = cwd?.isInside(checkout) == true
+        let runsScript =
+            request.script.map { script in
+                script.isInside(checkout)
+                    && (lookup.arguments(request.pid) ?? []).dropFirst().contains { argument in
+                        let url =
+                            argument.hasPrefix("/")
+                            ? URL(filePath: argument) : cwd.map { $0.appending(path: argument) }
+                        return url?.realFileURL == script
+                    }
+            } ?? false
+        guard fromCheckout || runsScript else {
+            return refuse("This connection's process isn't running from \(shown).")
+        }
+        // 3. No wider than the checkout, the folders listed with it, and the user's toolchains.
+        let roots =
+            [URL(filePath: entry.path).realFileURL] + entry.folders.map { URL(filePath: $0).realFileURL }
+            + ScriptGrantFolders.toolchains(home: context.userHome)
+        if let outside = request.scope.folders.first(where: { folder in !roots.contains { folder.isInside($0) } }) {
+            return refuse(
+                "Script grants cover the checkout and its toolchains: \(outside.path(percentEncoded: false).trimmingSuffix("/")) is outside."
+            )
+        }
+        // 4. Developer access, unless the app asks for less or the user turned it off for this checkout.
+        let sandbox: Sandbox = request.scope.sandbox == .contained || !entry.developerAccess ? .contained : .developer
+        let kinds = Set(request.scope.providers ?? AccountKind.allCases)
+        let id = "sg_" + SecureRandom.bytes(8).map { String(format: "%02x", $0) }.joined()
+        let shared = entry.grantID
+        let now = Date()
+        var info = ScriptGrant(
+            id: id, grant: shared, name: request.name, entry: entry.path, checkout: checkout.path(percentEncoded: false),
+            script: request.script?.path(percentEncoded: false), pid: request.pid, started: now,
+            expires: now.addingTimeInterval(Double(lookup.lifetime.components.seconds)), sandbox: sandbox,
+            folders: request.scope.folders.map { $0.path(percentEncoded: false) })
+        var grant = Grant(
+            id: shared, app: request.name, accounts: accounts.keys.filter { accounts[$0].map { kinds.contains($0.kind) } ?? false }
+                .sorted(),
+            engines: request.engines, tools: request.scope.tools, folders: info.folders, remembered: true,
+            sandbox: sandbox)
+        // The checkout's own workspace, as a paired app's: shared by its scripts, kept between them.
+        if let root = context.appWorkspaces {
+            let workspace = root.appending(path: shared, directoryHint: .isDirectory)
+            guard
+                (try? FileManager.default.createDirectory(
+                    at: workspace, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])) != nil
+            else {
+                return .failure(
+                    RPCError(code: RPCError.internalError, message: "Agneta couldn't create the script's workspace"))
+            }
+            grant.folders.append(workspace.realFileURL.path(percentEncoded: false))
+        }
+        info.folders = grant.folders
+        grant.script = info
+        let token = Self.newToken()
+        tokens[Self.hash(token)] = grant
+        apps[appID]?.grant = grant
+        // It ends with its process, or after its lifetime, whichever comes first.
+        let stop = lookup.watchExit(request.pid) { [weak self] in
+            Task { await self?.endScriptGrant(id, .processExited) }
+        }
+        let lifetime = lookup.lifetime
+        let expiry = Task { [weak self] in
+            try? await Task.sleep(for: lifetime)
+            guard !Task.isCancelled else { return }
+            await self?.endScriptGrant(id, .expired)
+        }
+        scriptGrants[id] = LiveScriptGrant(grant: info, stopWatching: stop, expiry: expiry)
+        onEvent(.scriptGrantStarted(info))
+        var unmet = unmet(request.scope, grant: grant)
+        if request.scope.sandbox != .contained, !entry.developerAccess {
+            unmet.append([
+                "sandbox": "developer", "reason": "developer access is off for this checkout in Settings → Developer"
+            ])
+        }
+        return .success([
+            "token": .string(token), "remembered": false, "access": access(grant), "unmet": .array(unmet),
+            "grant": [
+                "id": .string(id), "appGrant": .string(shared), "checkout": .string(info.checkout),
+                "expiresAt": .string(TraceWriter.timestamp(info.expires))
+            ]
+        ])
+    }
+
+    /// A script grant request, parsed strictly: an unknown field or a wrong type is refused, never ignored.
+    struct Request {
+        var name: String
+        var checkout: URL
+        var script: URL?
+        var pid: Int32
+        var scope: GrantScope.Request
+        var engines: EngineAllowance
+    }
+
+    static func parseScriptGrant(_ params: JSONValue?, context: PolicyContext, known: Set<String>) -> Result<
+        Request, RPCError
+    > {
+        func invalid(_ field: String, _ reason: String) -> Result<Request, RPCError> {
+            .failure(PolicyRejection(field: field, reason: reason).rpcError)
+        }
+        guard let fields = params?.objectValue else { return invalid("params", "expected an object") }
+        let unknown = Set(fields.keys).subtracting(["name", "kind", "checkout", "script", "pid", "scope"])
+        guard unknown.isEmpty else { return invalid("params", "unknown fields \(unknown.sorted().joined(separator: ", "))") }
+        guard let name = fields["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty,
+            name.count <= 100
+        else { return invalid("name", "expected the script's name, at most 100 characters") }
+        guard fields["kind"]?.stringValue == "developer-script" else {
+            return invalid("kind", "expected developer-script")
+        }
+        guard let path = fields["checkout"]?.stringValue, path.hasPrefix("/") else {
+            return invalid("checkout", "expected the checkout's absolute path")
+        }
+        var script: URL?
+        switch fields["script"] {
+        case nil, .null?: script = nil
+        case .string(let value)? where value.hasPrefix("/"): script = URL(filePath: value).realFileURL
+        default: return invalid("script", "expected the script's absolute path, or null")
+        }
+        guard let pid = fields["pid"]?.intValue, pid > 0, pid <= Int64(Int32.max) else {
+            return invalid("pid", "expected the requesting process's id")
+        }
+        let scope: GrantScope.Request
+        do { scope = try GrantScope.requested(fields["scope"], context: context, known: known) } catch let rejection
+            as PolicyRejection
+        {
+            return .failure(rejection.rpcError)
+        } catch {
+            return invalid("scope", "invalid")
+        }
+        // `"all"` engines include those Agneta adds later, as the approval window's default does.
+        let engines: EngineAllowance =
+            fields["scope"]?["engines"].map { $0.stringValue == "all" ? .all : .only(Set(scope.engines ?? [])) } ?? .all
+        return .success(
+            Request(
+                name: name, checkout: URL(filePath: path, directoryHint: .isDirectory).realFileURL, script: script,
+                pid: Int32(pid), scope: scope, engines: engines))
+    }
+}

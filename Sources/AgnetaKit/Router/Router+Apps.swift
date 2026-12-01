@@ -199,6 +199,10 @@ extension Router {
             onEvent(.setupRequested(app: params?["name"]?.stringValue ?? app.grant?.app ?? "An app", kind: kind))
             return .success(["shown": true])
         }
+        // A developer script's grant (Agneta Dev only), before `initialize`, as pairing is: never the approval window.
+        if method == "agneta/scriptGrant" {
+            return scriptGrant(appID, port: port, serverPort: serverPort, params: params)
+        }
         if method == "agneta/pair" {
             let name = params?["name"]?.stringValue ?? "An app"
             // The scope is checked before the user sees anything: a folder Agneta would refuse is never offered.
@@ -245,7 +249,7 @@ extension Router {
             // just allowed. An unverified app is only a name, which another program could give: its new grant starts
             // afresh, and the earlier one is removed. "Allow Once" leaves remembered access alone.
             let remembered = tokens.values.first {
-                $0.remembered && Self.sameApp($0, app: name, identifier: identifier, team: team, verified: verified)
+                $0.saved && Self.sameApp($0, app: name, identifier: identifier, team: team, verified: verified)
             }
             let earlier = answer.remember ? remembered : nil
             let renewed = earlier.flatMap { $0.verified ? $0 : nil }

@@ -242,6 +242,36 @@ public actor AgnetaRuntime {
         try database.deleteGrant(id: id)
     }
 
+    // MARK: Developer script grants
+
+    /// The setting the checkouts are saved under.
+    static let developerCheckoutsKey = "developerCheckouts"
+
+    /// Offers developer script grants (Agneta Dev only: the host decides), for the checkouts the user listed.
+    public func offerScriptGrants(lookup: ScriptGrantLookup? = nil) async {
+        await router.setDeveloperCheckouts(developerCheckouts(), lookup: lookup)
+    }
+
+    /// The checkouts listed in Settings → Developer, as saved.
+    public func developerCheckouts() -> [DeveloperCheckout] {
+        DeveloperCheckout.decode(Self.attempt(log, "read-checkouts") { try database.setting(Self.developerCheckoutsKey) } ?? nil)
+    }
+
+    /// Saves the user's checkouts, and ends the grants of any removed or changed.
+    public func setDeveloperCheckouts(_ checkouts: [DeveloperCheckout]) async {
+        write("set-checkouts") { try database.set(DeveloperCheckout.encode(checkouts), for: Self.developerCheckoutsKey) }
+        await router.setDeveloperCheckouts(checkouts)
+    }
+
+    /// The live script grants, for Settings.
+    public func scriptGrants() async -> [ScriptGrant] { await router.scriptGrantList() }
+
+    /// Revoke in Settings: the grant ends, its tasks stop and its connections close.
+    public func revokeScriptGrant(_ id: String) async {
+        await router.endScriptGrant(id, .revoked)
+        await recorded()
+    }
+
     // MARK: Tasks
 
     /// Stops a running task from Agneta's UI. Returns once history records what Stop ended (a session still starting

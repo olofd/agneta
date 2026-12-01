@@ -349,12 +349,12 @@ extension Router {
         for (hash, grant) in tokens where grant.id == id || grant.countsAs == id {
             var changed = grant
             changed.limits = limits
-            if changed.remembered, let commit { try await commit(hash, changed, nil) }
+            if changed.saved, let commit { try await commit(hash, changed, nil) }
             // Removed while it was saved: stays removed. Anything else changed meanwhile stays as it is now.
             guard var current = tokens[hash], current.id == grant.id else { continue }
             current.limits = limits
             tokens[hash] = current
-            if current.remembered { onEvent(.grantChanged(tokenHash: hash, grant: current)) }
+            if current.saved { onEvent(.grantChanged(tokenHash: hash, grant: current)) }
             await apply(current)
         }
         admitWaiting()

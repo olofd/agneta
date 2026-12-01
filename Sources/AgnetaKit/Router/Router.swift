@@ -42,6 +42,11 @@ public actor Router {
         public var countsAs: String?
         /// Whose usage this grant's tasks count toward (AppMeter).
         public var meter: String { countsAs ?? id }
+        /// A developer script grant's own facts (ScriptGrants), nil for an app the user paired. Kept in memory only: it
+        /// is never saved, and ends with its script's process.
+        public var script: ScriptGrant?
+        /// Saved across launches: a remembered grant the user approved, never a script grant.
+        public var saved: Bool { remembered && script == nil }
 
         public init(
             id: String = UUID().uuidString, app: String, identifier: String? = nil, team: String? = nil,
@@ -80,6 +85,8 @@ public actor Router {
         public var resumed = false
         /// The mode it runs in, as the app was told (`_meta.agneta.sandbox`).
         public var sandbox: Sandbox = .contained
+        /// The developer script grant it runs under, if any (ScriptGrants).
+        public var scriptGrant: String?
     }
 
     /// How a session ended.
@@ -123,6 +130,11 @@ public actor Router {
         /// An app, paired or not, asked Agneta to help the user connect a provider (`agneta/setup`): the host shows its
         /// add-provider window naming the app, narrowed to `kind` when given.
         case setupRequested(app: String, kind: AccountKind?)
+        /// Agneta Dev granted a developer script access without asking (ScriptGrants), or refused it (`reason`, one
+        /// sentence), or a grant ended. Never with its token.
+        case scriptGrantStarted(ScriptGrant)
+        case scriptGrantRefused(name: String, checkout: String, pid: Int32, reason: String)
+        case scriptGrantEnded(ScriptGrant, ScriptGrantEnd)
     }
 
     /// How an account's engine runs tools. Goose's own tools go through Agneta's broker;
@@ -346,6 +358,17 @@ public actor Router {
     var pairing: [UUID: UUID] = [:]
     /// "Allow Once" grants' token hashes, by the connection that paired: they end with it.
     var onceTokens: [UUID: String] = [:]
+    /// The checkouts whose scripts get a grant without asking (ScriptGrants); nil where it isn't offered (the released
+    /// Agneta), and then `agneta/scriptGrant` is an unknown method.
+    var developerCheckouts: [DeveloperCheckout]?
+    var scriptGrantLookup = ScriptGrantLookup.system
+    /// Live script grants by id, with what ends them.
+    var scriptGrants: [String: LiveScriptGrant] = [:]
+    struct LiveScriptGrant {
+        var grant: ScriptGrant
+        var stopWatching: @Sendable () -> Void
+        var expiry: Task<Void, Never>
+    }
     let commit: Commit?
 
     public init(
@@ -408,7 +431,7 @@ public actor Router {
             changed.accounts = allowed
             changed.engines = engines
             changed.sandbox = sandbox
-            if changed.remembered, let commit { try await commit(hash, changed, nil) }
+            if changed.saved, let commit { try await commit(hash, changed, nil) }
             // Access removed while the change was saved stays removed (AgnetaRuntime.setAccess deletes the saved row again).
             // Whatever else changed meanwhile (its limits) stays as it is now.
             guard var current = tokens[hash], current.id == id else { continue }

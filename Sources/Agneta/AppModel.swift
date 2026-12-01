@@ -90,6 +90,12 @@ final class AppModel {
     private var database: AgnetaDatabase? { runtime?.database }
     private var traces: Traces? { runtime?.traces }
     private var diagnostics: DiagnosticsMCP?
+    /// Agneta Dev's developer checkouts, whose scripts get access without asking, and the script grants live now
+    /// (Settings → Developer). Empty in the released Agneta, which never offers them.
+    private(set) var developerCheckouts: [DeveloperCheckout] = []
+    private(set) var scriptGrants: [ScriptGrant] = []
+    /// Why the last checkout or folder couldn't be added, until the next try.
+    private(set) var checkoutProblem: String?
     /// The token diagnostic tools use, while they're allowed (Settings → Advanced).
     private(set) var diagnosticsToken: String?
     private(set) var diagnosticsProblem: String?
@@ -192,6 +198,11 @@ final class AppModel {
         reloadHistory()
         for grant in grants.values { refreshStatus(grant.id) }
         for account in accounts { await configure(account) }
+        // Developer script grants are Agneta Dev's alone: the released Agneta answers agneta/scriptGrant as unknown.
+        if isDevelopment {
+            developerCheckouts = await runtime.developerCheckouts()
+            await runtime.offerScriptGrants()
+        }
 
         if let portProblem {
             serverProblem = portProblem
@@ -417,6 +428,7 @@ final class AppModel {
                     id: info.id, app: info.app, appIdentifier: info.appIdentifier, account: info.account,
                     title: info.title, started: info.started, running: false, stopWarning: info.stopWarning,
                     sandbox: info.sandbox))
+            if info.scriptGrant != nil { refreshScriptGrants() }
         case .turnStarted(let id):
             if let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index].running = true }
         case .turnEnded(let id, let reason):
@@ -463,7 +475,113 @@ final class AppModel {
             remember(options, account: account, engine: engine)
         case .setupRequested(let app, let kind):
             showSetup(app: app, kind: kind)
+        case .scriptGrantStarted(let grant):
+            // One line per grant, at its start and its end; never its token.
+            log.log(
+                "script-grant-accepted",
+                [
+                    "grant": .string(grant.id), "name": .string(grant.name), "checkout": .string(grant.checkout),
+                    "script": grant.script.map(JSONValue.string) ?? .null, "pid": .int(Int64(grant.pid)),
+                    "sandbox": .string(grant.sandbox.rawValue), "folders": .array(grant.folders.map(JSONValue.string)),
+                    "expires": .string(TraceWriter.timestamp(grant.expires))
+                ])
+            refreshScriptGrants()
+        case .scriptGrantRefused(let name, let checkout, let pid, let reason):
+            log.log(
+                "script-grant-refused",
+                [
+                    "name": .string(name), "checkout": .string(checkout), "pid": .int(Int64(pid)),
+                    "reason": .string(reason)
+                ])
+        case .scriptGrantEnded(let grant, let reason):
+            log.log(
+                "script-grant-ended",
+                [
+                    "grant": .string(grant.id), "reason": .string(reason.rawValue), "pid": .int(Int64(grant.pid)),
+                    "tasks": .int(Int64(grant.tasks))
+                ])
+            refreshScriptGrants()
         }
+    }
+
+    // MARK: Developer script grants (Agneta Dev)
+
+    func refreshScriptGrants() {
+        guard let runtime else { return }
+        _Concurrency.Task { scriptGrants = await runtime.scriptGrants() }
+    }
+
+    /// Lists a checkout whose scripts get access without asking. Adding it is the approval, so it's checked as a
+    /// session's folder is: never the home folder, other apps' storage or Agneta's own data.
+    func addCheckout(_ url: URL) {
+        switch DeveloperCheckout.folder(url, context: policyContext) {
+        case .failure(let rejection): checkoutProblem = "\(url.path(percentEncoded: false)) can't be a checkout: \(rejection.reason)."
+        case .success(let path):
+            checkoutProblem = nil
+            guard !developerCheckouts.contains(where: { $0.path == path }) else { return }
+            saveCheckouts(developerCheckouts + [DeveloperCheckout(path: path)])
+            log.log("checkout-added", ["checkout": .string(path)])
+        }
+    }
+
+    /// Removes a checkout: its scripts' grants end, and its scripts are asked no more.
+    func removeCheckout(_ checkout: DeveloperCheckout) {
+        saveCheckouts(developerCheckouts.filter { $0.path != checkout.path })
+        log.log("checkout-removed", ["checkout": .string(checkout.path)])
+    }
+
+    func setDeveloperAccess(_ checkout: DeveloperCheckout, _ on: Bool) {
+        saveCheckouts(developerCheckouts.map { $0.path == checkout.path ? { var c = $0; c.developerAccess = on; return c }($0) : $0 })
+    }
+
+    /// A folder the checkout's scripts' sessions may name besides the checkout and the toolchains.
+    func addFolder(_ url: URL, to checkout: DeveloperCheckout) {
+        switch DeveloperCheckout.folder(url, context: policyContext) {
+        case .failure(let rejection): checkoutProblem = "\(url.path(percentEncoded: false)) can't be added: \(rejection.reason)."
+        case .success(let path):
+            checkoutProblem = nil
+            saveCheckouts(
+                developerCheckouts.map {
+                    guard $0.path == checkout.path, !$0.folders.contains(path) else { return $0 }
+                    var changed = $0
+                    changed.folders.append(path)
+                    return changed
+                })
+        }
+    }
+
+    func removeFolder(_ path: String, from checkout: DeveloperCheckout) {
+        saveCheckouts(
+            developerCheckouts.map {
+                guard $0.path == checkout.path else { return $0 }
+                var changed = $0
+                changed.folders.removeAll { $0 == path }
+                return changed
+            })
+    }
+
+    /// Revoke: the grant's token stops working, its tasks stop and its connections close.
+    func revokeScriptGrant(_ id: String) {
+        guard let runtime else { return }
+        _Concurrency.Task {
+            await runtime.revokeScriptGrant(id)
+            scriptGrants = await runtime.scriptGrants()
+        }
+    }
+
+    private func saveCheckouts(_ checkouts: [DeveloperCheckout]) {
+        developerCheckouts = checkouts
+        guard let runtime else { return }
+        _Concurrency.Task {
+            await runtime.setDeveloperCheckouts(checkouts)
+            scriptGrants = await runtime.scriptGrants()
+        }
+    }
+
+    private var policyContext: PolicyContext {
+        PolicyContext(
+            userHome: FileManager.default.homeDirectoryForCurrentUser, agnetaRoots: [store.root],
+            appWorkspaces: appWorkspaces)
     }
 
     // MARK: Tasks

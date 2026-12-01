@@ -318,10 +318,16 @@ extension Router {
         _ id: String, grant: Grant, account: String, sandbox: Sandbox, title: String, stopWarning: String?,
         resumed: Bool = false
     ) {
-        let info = SessionInfo(
-            id: id, app: grant.app, appIdentifier: grant.verified ? grant.identifier : nil, account: account,
-            title: title,
+        // A developer script's task is shown as its script ("Example (development), script build.ts"), so a person can
+        // tell it from the app's own tasks and stop it.
+        var info = SessionInfo(
+            id: id, app: grant.script?.taskLabel ?? grant.app, appIdentifier: grant.verified ? grant.identifier : nil,
+            account: account, title: title,
             started: Date(), stopWarning: stopWarning, resumed: resumed, sandbox: sandbox)
+        if let script = grant.script {
+            info.scriptGrant = script.id
+            scriptGrants[script.id]?.grant.tasks += 1
+        }
         infos[id] = info
         onEvent(.sessionStarted(info))
     }
@@ -805,6 +811,8 @@ extension Router {
                     policy, engine: lease.engine, kind: account?.kind, dedicated: lease.dedicated)
             ],
             "request": request ?? .null,
+            // The developer script grant it ran under (ScriptGrants), so its trace says it wasn't an approved app's.
+            "grant": grant.script?.record ?? .null,
             "engineResult": result,
             "instructions": instructions.map(JSONValue.string) ?? .null
         ]

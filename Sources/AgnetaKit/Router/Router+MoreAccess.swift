@@ -38,6 +38,13 @@ extension Router {
     func requestAccess(
         _ appID: UUID, grant: Grant, port: Int?, serverPort: Int?, params: JSONValue?
     ) async -> Result<JSONValue, RPCError> {
+        // A script grant's bounds are its checkout's entry in Settings → Developer: nothing widens it from here.
+        if grant.script != nil {
+            return .failure(
+                RPCError(
+                    code: -32002,
+                    message: "A developer script's grant can't ask for more: change its checkout in Settings → Developer"))
+        }
         let asked: GrantScope.Request
         do {
             asked = try GrantScope.requested(params?["scope"], context: context, known: Set(catalog.entries.keys))
@@ -107,7 +114,7 @@ extension Router {
             (next.accounts, next.engines, next.tools, next.sandbox, next.folders) = (
                 changed.accounts, changed.engines, changed.tools, changed.sandbox, changed.folders
             )
-            if next.remembered, let commit {
+            if next.saved, let commit {
                 do { try await commit(hash, next, nil) } catch {
                     return .failure(
                         RPCError(
