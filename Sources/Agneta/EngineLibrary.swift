@@ -578,8 +578,8 @@ final class EngineLibrary {
 
     /// Node and codex-acp inside the bundle (a development build).
     var codexBundled: Bool {
-        FileManager.default.isExecutableFile(atPath: bundled("node").path())
-            && FileManager.default.isReadableFile(atPath: bundledCodexScript.path())
+        FileManager.default.isExecutableFile(atPath: bundled("node").path(percentEncoded: false))
+            && FileManager.default.isReadableFile(atPath: bundledCodexScript.path(percentEncoded: false))
     }
 
     private var bundledCodexScript: URL { bundled.resources.appending(path: "codex-acp/dist/index.js") }

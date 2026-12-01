@@ -133,6 +133,22 @@ def python_compile():
     return report("python", problems, None, f"{len(names)} Python files compile")
 
 
+# `.path()` percent-encodes (Foundation's default): a path with a space ("Agneta Dev.app") then names no file. Paths
+# for the file system are written `path(percentEncoded: false)`.
+ENCODED_PATH = re.compile(rb"\.path\(\)")
+
+
+def swift_paths():
+    problems = []
+    for name in files():
+        if not name.endswith(".swift"):
+            continue
+        for number, line in enumerate(read(name).split(b"\n"), 1):
+            if ENCODED_PATH.search(line.split(b"//", 1)[0]):
+                problems.append(f"{name}:{number}: .path() percent-encodes; write path(percentEncoded: false)")
+    return report("paths", problems, None)
+
+
 def report(check, problems, hint, ok=None):
     for problem in problems:
         print(problem)
@@ -150,10 +166,12 @@ def main(args):
         return data_files()
     if args == ["python"]:
         return python_compile()
+    if args == ["paths"]:
+        return swift_paths()
     if args in (["list", "python"], ["list", "shell"]):
         print("\n".join(of_kind(args[1])))
         return 0
-    print("usage: check-files whitespace [--fix] | data | python | list python|shell", file=sys.stderr)
+    print("usage: check-files whitespace [--fix] | data | python | paths | list python|shell", file=sys.stderr)
     return 2
 
 

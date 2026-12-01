@@ -179,6 +179,31 @@ import Testing
         #expect(library.engines(for: .claude).map(\.id) == ["claude-code", "goose"])
         #expect(library.all.map(\.id) == ["goose", "opencode", "claude-code", "codex"])
     }
+
+    /// The development app is "Agneta Dev.app": a space in the bundle's path. Its bundled Node and codex-acp must still
+    /// be found, or a development build can't sign in to ChatGPT or run Codex at all.
+    @Test func aBundleWhosePathHasASpaceStillCarriesCodex() throws {
+        let root = FileManager.default.temporaryDirectory.appending(
+            path: "agneta-bundle-\(UUID().uuidString.prefix(8))/Agneta Dev.app/Contents", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent().deletingLastPathComponent()) }
+        let programs = root.appending(path: "MacOS", directoryHint: .isDirectory)
+        let resources = root.appending(path: "Resources", directoryHint: .isDirectory)
+        let adapter = resources.appending(path: "codex-acp/dist", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: adapter, withIntermediateDirectories: true)
+        let node = programs.appending(path: "node")
+        try Data("#!/bin/sh\n".utf8).write(to: node)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755], ofItemAtPath: node.path(percentEncoded: false))
+        try Data().write(to: adapter.appending(path: "index.js"))
+
+        let library = EngineLibrary(
+            runtimes: root.appending(path: "Runtimes"), log: OperationalLog(folder: root),
+            bundled: Bundled(programs: programs, resources: resources))
+        #expect(library.codexBundled)
+        #expect(library.supportsCodex)
+        #expect(library.codexRuntime != nil)
+    }
 }
 
 /// The library's download decisions, with a real pinned download from a local archive: what starts by itself, what a
@@ -243,11 +268,11 @@ import Testing
 
         let fake = bin.appending(path: "codex")
         try "#!/bin/sh\ntest \"$1\" = login\n".write(to: fake, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path())
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path(percentEncoded: false))
         let package = root.appending(path: "codex.tar.gz")
         let tar = Process()
         tar.executableURL = URL(filePath: "/usr/bin/tar")
-        tar.arguments = ["-czf", package.path(), "-C", payload.path(), "bin"]
+        tar.arguments = ["-czf", package.path(percentEncoded: false), "-C", payload.path(percentEncoded: false), "bin"]
         try tar.run()
         tar.waitUntilExit()
         try #require(tar.terminationStatus == 0)
@@ -290,7 +315,7 @@ import Testing
         try #require(flow.state?.offersCodexInstall == true)
         flow.windowClosed(attempt)
         #expect(flow.state == nil)
-        #expect(!FileManager.default.fileExists(atPath: runtimes.path()))
+        #expect(!FileManager.default.fileExists(atPath: runtimes.path(percentEncoded: false)))
         #expect(!server.asked)
         #expect(!signedIn)
 
@@ -309,7 +334,7 @@ import Testing
         #expect(flow.state?.finished == true, Comment(rawValue: flow.state?.failed ?? "Sign-in did not finish."))
         #expect(signedIn)
         let installed = try #require(library.program("codex"))
-        #expect(installed.path.path().hasSuffix("codex-cli/0.172.0/bin/codex"))
+        #expect(installed.path.path(percentEncoded: false).hasSuffix("codex-cli/0.172.0/bin/codex"))
         #expect(flow.attempt == attempt)
 
         // Normal Reset stops downloads and clears the cache before rechecking the CLI needed for logout.

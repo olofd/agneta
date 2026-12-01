@@ -4,7 +4,8 @@
 #   scripts/check [--fix] [check ...]   (default: every check)
 #
 #   whitespace  no trailing whitespace, CRLF, conflict markers or blank lines at the end of a file
-#   swift       swift-format (.swift-format) on every line of every Swift file; also the format check's own tests
+#   swift       no percent-encoded .path(); swift-format (.swift-format) on every line of every Swift file; also the
+#               format check's own tests
 #               (scripts/dev/tests)
 #   shell       every shell script parses; ShellCheck (.shellcheckrc) when installed
 #   python      every Python file compiles; the file checks' own tests; Ruff (ruff.toml) when installed
@@ -65,6 +66,7 @@ check_whitespace() {
 }
 
 check_swift() {
+  scripts/dev/check-files paths || return 1
   xcrun --find swift-format > /dev/null 2>&1 || { skip swift-format "it comes with Xcode 26"; return; }
   local version
   version=$(xcrun swift-format --version)

@@ -44,6 +44,14 @@ class WhitespaceTests(Repository):
 
 
 class DataAndPythonTests(Repository):
+    def test_swift_paths_must_not_be_percent_encoded(self):
+        self.write("Sources/A.swift", 'let a = url.path()\nlet b = url.path(percentEncoded: false) // not url.path()\n')
+        self.commit()
+        result = self.run_script("check-files", "paths")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Sources/A.swift:1: .path() percent-encodes", result.stdout)
+        self.assertNotIn("Sources/A.swift:2:", result.stdout)
+
     def test_data_files_must_parse(self):
         self.write("good.json", '{"a": 1}\n')
         self.write("bad.lock", '{"a": \n')
