@@ -150,16 +150,18 @@ import Testing
 
 /// An engine that is a shell script answering `initialize`, shared by an account's app-only sessions as Goose is.
 struct SharedProbeAdapter: EngineAdapter {
-    /// Seconds the engine takes before it answers `initialize`.
+    /// Seconds the engine takes before it answers `initialize`, what it runs first (a trap), and what it does after.
     var startsIn = 0.0
+    var prelude = ""
+    var then = "exec cat > /dev/null"
     var probe: ProbeAdapter {
         ProbeAdapter(
-            script: "sleep \(startsIn)\n" + """
+            script: prelude + "\nsleep \(startsIn)\n" + """
             IFS= read -r line
             id=$(printf '%s' "$line" | sed -E 's/.*"id":([0-9]+).*/\\1/')
             printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{},"agentInfo":{"name":"probe"}}}\\n' "$id"
-            exec cat > /dev/null
-            """)
+
+            """ + then)
     }
     var id: String { "probe" }
     var displayName: String { "Probe" }
@@ -265,6 +267,55 @@ struct SharedProbeAdapter: EngineAdapter {
         #expect(await supervisor.processCount == 0)
         await supervisor.stopAll()
     }
+}
+
+/// A shared engine is handed on only while it can answer: one whose connection closed while its process lives on
+/// (it closed its output) is replaced. And one being stopped still holds the account's state, so its successor starts
+/// only once it's gone: never two processes on one home (Goose's database), however slowly the first stops.
+@Test func aSharedEngineIsReplacedCleanly() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-replace-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+    ).realFileURL
+    defer { try? FileManager.default.removeItem(at: root) }
+    let workspace = root.appending(path: "work", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+    let agneta = root.appending(path: "agneta", directoryHint: .isDirectory)
+    let policy = try SessionPolicy.parse(
+        ["tools": "app-only"], cwd: workspace.path(percentEncoded: false),
+        context: PolicyContext(userHome: FileManager.default.homeDirectoryForCurrentUser, agnetaRoots: [agneta]))
+    let supervisor = EngineSupervisor(
+        .init(shellTool: URL(filePath: "/usr/bin/true"), root: agneta),
+        accounts: ["a": ProviderSetup(kind: .openAI, model: "custom", apiKey: "k")])
+    defer { Task { await supervisor.stopAll() } }
+    func open(_ engine: SharedProbeAdapter) async throws -> EngineLease {
+        try await supervisor.open(account: "a", engine: engine, policy: policy, mcpPorts: [], key: nil, session: nil)
+    }
+
+    let mute = SharedProbeAdapter(then: "exec 1>&-; exec sleep 60")
+    let silent = try await open(mute)
+    for _ in 0..<100 where !(await silent.peer.isClosed) { try await Task.sleep(for: .milliseconds(20)) }
+    await supervisor.release(silent)
+    let next = try await open(mute)
+    #expect(next.pid != silent.pid, "an engine that can't answer was handed out again")
+    await supervisor.release(next)
+    await supervisor.stopAll()
+
+    // Ignores TERM and the end of its input: it stops only when killed, after the grace.
+    let stubborn = SharedProbeAdapter(prelude: "trap '' TERM", then: "exec sleep 60")
+    let other = EngineSupervisor(
+        .init(shellTool: URL(filePath: "/usr/bin/true"), root: agneta),
+        accounts: ["a": ProviderSetup(kind: .openAI, model: "custom", apiKey: "k")])
+    let first = try await other.open(
+        account: "a", engine: stubborn, policy: policy, mcpPorts: [], key: nil, session: nil)
+    await other.release(first)
+    let renewing = Task { await other.renew(account: "a") } // stops it: TERM, ignored, then KILL after the grace
+    try await Task.sleep(for: .milliseconds(150))
+    let second = try await other.open(
+        account: "a", engine: stubborn, policy: policy, mcpPorts: [], key: nil, session: nil)
+    #expect(kill(first.pid, 0) != 0, "a second engine started on the account while the first still ran")
+    await renewing.value
+    await other.release(second)
+    await other.stopAll()
 }
 
 /// A Codex task leaves history through Codex itself (`codex delete --force <id>` on the account's folder), which also

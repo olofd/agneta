@@ -211,7 +211,7 @@ public actor EngineSupervisor: EngineSource {
         }
         for (key, engine) in idle where running[key]?.process.pid == engine.process.pid {
             running.removeValue(forKey: key)
-            await retire(engine, "the provider's settings changed")
+            await retire(key, engine, "the provider's settings changed")
         }
     }
 
@@ -223,7 +223,7 @@ public actor EngineSupervisor: EngineSource {
         accounts.removeValue(forKey: account)
         for (key, engine) in running where key.hasPrefix(account + "/") {
             running.removeValue(forKey: key)
-            await retire(engine, "account removed")
+            await retire(key, engine, "account removed")
         }
     }
 
@@ -282,7 +282,7 @@ public actor EngineSupervisor: EngineSource {
             // is on that engine home, whether still stopping or held by another lease (a fork's helper), so one home
             // never has two processes and no session runs in an engine started with another's sandbox and setup.
             let deadline = ContinuousClock.now + .seconds(20)
-            while stopping.contains(key) || starting[key] != nil || running[key].map({ !$0.process.hasExited }) == true
+            while stopping[key] != nil || starting[key] != nil || running[key].map({ !$0.process.hasExited }) == true
             {
                 guard ContinuousClock.now < deadline else {
                     throw RPCError(
@@ -294,7 +294,22 @@ public actor EngineSupervisor: EngineSource {
         // An idle shared engine from before a settings change (one still starting then) is replaced now.
         if !dedicated, let existing = running[key], isStale(existing), holders[key, default: 0] <= 0 {
             running.removeValue(forKey: key)
-            await retire(existing, "the provider's settings changed")
+            await retire(key, existing, "the provider's settings changed")
+        }
+        // One whose connection closed while its process lives on (it closed its output, or sent a line too long to
+        // read) answers nothing more: it's replaced, not handed to every session from now on.
+        if let existing = running[key], await existing.peer.isClosed,
+            running[key]?.process.pid == existing.process.pid
+        {
+            running.removeValue(forKey: key)
+            await retire(key, existing, "its connection closed")
+        }
+        // A shared engine being stopped still holds the account's state (Goose's database): the next starts after it.
+        if !dedicated {
+            let deadline = ContinuousClock.now + .seconds(20)
+            while stopping[key] != nil, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(25))
+            }
         }
         if let existing = running[key], !existing.process.hasExited {
             holders[key, default: 0] += 1
@@ -520,13 +535,13 @@ public actor EngineSupervisor: EngineSource {
     private func exited(key: String, pid: pid_t) async {
         guard let engine = running[key], engine.process.pid == pid else { return }
         running.removeValue(forKey: key)
-        await retire(engine, "the engine exited")
+        await retire(key, engine, "the engine exited")
     }
 
     /// A dedicated engine stops when its last holder releases it (a fork's brief hold on a task's engine
     /// mustn't stop it under a resumed session); a shared one stays.
-    /// Dedicated engines whose process is being stopped, by key: nothing new starts on their home until it's gone.
-    private var stopping: Set<String> = []
+    /// Engines whose process is being stopped, by key (how many): nothing new starts on that key until they're gone.
+    private var stopping: [String: Int] = [:]
 
     public func release(_ lease: EngineLease) async {
         holders[lease.key, default: 1] -= 1
@@ -535,18 +550,22 @@ public actor EngineSupervisor: EngineSource {
         // A shared engine stays, unless its account's settings changed while sessions held it.
         if !lease.dedicated, let engine = running[lease.key], engine.process.pid == lease.pid, isStale(engine) {
             running.removeValue(forKey: lease.key)
-            await retire(engine, "the provider's settings changed")
+            await retire(lease.key, engine, "the provider's settings changed")
             return
         }
         guard lease.dedicated, let engine = running.removeValue(forKey: lease.key) else { return }
-        stopping.insert(lease.key)
-        defer { stopping.remove(lease.key) }
-        await retire(engine, "session ended")
+        await retire(lease.key, engine, "session ended")
     }
 
     /// Ends an engine that's no longer listed: its commands can't run or start again, then it stops, then the
     /// folders made for it go.
-    private func retire(_ engine: Running, _ reason: String) async {
+    private func retire(_ key: String, _ engine: Running, _ reason: String) async {
+        // Nothing new starts on its key (its home, for a shared engine the account's) until this process is gone.
+        stopping[key, default: 0] += 1
+        defer {
+            stopping[key, default: 1] -= 1
+            if stopping[key, default: 0] <= 0 { stopping[key] = nil }
+        }
         grants.remove(token: engine.token)
         broker?.stopCommands(token: engine.token)
         await engine.peer.close(reason)
@@ -561,9 +580,9 @@ public actor EngineSupervisor: EngineSource {
 
     public func stopAll() async {
         stoppedAll = true
-        let engines = running.values
+        let engines = running
         running.removeAll()
-        for engine in engines { await retire(engine, "Agneta is stopping") }
+        for (key, engine) in engines { await retire(key, engine, "Agneta is stopping") }
         broker?.stop()
     }
 
