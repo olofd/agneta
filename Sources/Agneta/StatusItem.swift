@@ -31,6 +31,9 @@ final class StatusItemController: NSObject {
         withObservationTracking { [weak self] in
             guard let self else { return }
             item.button?.image = Mark.image(size: 18, badge: model.needsAttention, hammer: model.isDevelopment)
+            // The badge, for VoiceOver too: the announcement below is lost if VoiceOver was speaking.
+            let name = model.isDevelopment ? "Agneta Dev" : "Agneta"
+            item.button?.setAccessibilityLabel(model.needsAttention ? "\(name), needs attention" : name)
             let title = model.attentionMessage?.title
             if let title, title != announced {
                 NSAccessibility.post(

@@ -344,7 +344,20 @@ struct AccountRow: View {
             .padding(.vertical, 7).padding(.horizontal, 8)
         }
         .buttonStyle(RowButtonStyle())
+        // What the row shows, badges and plan usage included: an explicit label replaces its children for VoiceOver.
         .accessibilityLabel(
-            "\(account.label), \(account.kind.plan), runs on \(engine)\(needsSignIn ? ", needs sign-in" : "")")
+            [account.label, planUsage ?? account.kind.plan, "runs on \(engine)", badge].compactMap { $0 }
+                .joined(separator: ", "))
+    }
+
+    /// The badge's words, as shown (nil when there's none).
+    private var badge: String? {
+        if needsSignIn { return "Sign in again" }
+        if account.paused { return "Paused" }
+        if let limitedUntil, limitedUntil.map({ $0 > Date() }) ?? true {
+            return limitedUntil.map { "Limit, resets \($0.formatted(date: .omitted, time: .shortened))" }
+                ?? "Limit reached"
+        }
+        return nil
     }
 }
