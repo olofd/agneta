@@ -253,6 +253,8 @@ public actor Router {
     var deletedSessions: [String: Set<String>] = [:]
     var apps: [UUID: App] = [:]
     var tokens: [String: Grant] = [:] // token hash → grant
+    /// What each session masks in traces while it lasts (Router+Results `mask(_:for:)`).
+    var maskedFor: [String: [String]] = [:]
     /// Meters an app's re-pairing moved to its new grant (Router+AppLimits `recount`): old → new.
     var recountedMeters: [String: String] = [:]
     var infos: [String: SessionInfo] = [:]

@@ -89,6 +89,33 @@ import Testing
         #expect(events == ["asked", "submitted", "final"])
     }
 
+    /// What a session masks in traces (its result bearer) is let go when it ends: every string of every record is
+    /// searched for every value masked, so an app opening a session per document would otherwise slow every trace
+    /// for as long as Agneta runs.
+    @Test func aSessionsMasksGoWithIt() async throws {
+        let stack = try await Stack.start(port: 47707)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Masks")
+        let before = stack.traces.mask.registered
+        for _ in 0..<5 {
+            let opened = try await app.request(
+                "session/new",
+                [
+                    "cwd": .string(stack.root.appending(path: "work").path(percentEncoded: false)), "mcpServers": [],
+                    "_meta": [
+                        "agneta/policy": ["tools": "app-only", "approval": "never-ask"],
+                        "agneta": ["account": "brokered"], "agneta/result": ["schema": Self.invoice]
+                    ]
+                ])
+            let session = try #require(opened["sessionId"]?.stringValue)
+            #expect(stack.traces.mask.registered > before)
+            _ = try await app.request("session/close", ["sessionId": .string(session)])
+        }
+        #expect(stack.traces.mask.registered == before)
+    }
+
     @Test func anInvalidValueIsCorrectedWithinTheTurn() async throws {
         let stack = try await Stack.start(port: 47761)
         defer { stack.stop() }

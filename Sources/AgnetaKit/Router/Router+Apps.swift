@@ -126,6 +126,7 @@ extension Router {
             let session = sessions.removeValue(forKey: id)
         else { return }
         if session.results != nil { dropResults(id) }
+        releaseMasks(id)
         // Only a session whose start was announced has an end to announce (a load or fork cut short has none).
         let announced = infos.removeValue(forKey: id) != nil
         _ = cancelWaiting(id)

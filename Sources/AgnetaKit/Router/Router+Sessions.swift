@@ -307,6 +307,7 @@ extension Router {
     /// Takes back a session whose opening failed, unless it ended meanwhile: then `end()` already let it go.
     func abandon(_ id: String, generation: UUID) async {
         guard current(id, generation), let session = sessions.removeValue(forKey: id) else { return }
+        releaseMasks(id)
         // A prompt the app sent while it opened (a load registers the session first, under an id the app knows) goes
         // with it: its turn's slot is let go, and its call, if it reached the engine, ends now.
         if session.results != nil { dropResults(id) }
@@ -729,7 +730,7 @@ extension Router {
     ) -> TraceSession {
         for server in request?["mcpServers"]?.arrayValue ?? [] {
             for header in server["headers"]?.arrayValue ?? [] {
-                if let value = header["value"]?.stringValue { traces.mask.register(value) }
+                if let value = header["value"]?.stringValue { mask(value, for: task) }
             }
         }
         var forwarder: TraceForwarder?

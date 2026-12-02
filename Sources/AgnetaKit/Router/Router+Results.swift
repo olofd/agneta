@@ -27,7 +27,7 @@ extension Router: ResultSessions {
             resultRoutes[id] = (route.id, declaration)
             // The bearer reaches the engine in the session's ACP frames: never in a trace (masked wherever it appears,
             // its "Bearer …" header included).
-            traces?.mask.register(route.bearer)
+            mask(route.bearer, for: id)
             return nil
         } catch {
             return RPCError(
@@ -38,8 +38,21 @@ extension Router: ResultSessions {
     /// Ends a session's route (it closed, or never opened): that route only, so a late removal can't take the route of
     /// a session opened again under the same id.
     func dropResults(_ id: String) {
+        releaseMasks(id)
         guard let route = resultRoutes.removeValue(forKey: id)?.route, let resultServer else { return }
         Task { await resultServer.unregister(route: route) }
+    }
+
+    /// Masks `value` in every trace while session `id` lasts (its result bearer, its app's header values).
+    func mask(_ value: String, for id: String) {
+        traces?.mask.register(value)
+        maskedFor[id, default: []].append(value)
+    }
+
+    /// Lets go what session `id` masked: it ended, or never opened. Once: its list goes with it.
+    func releaseMasks(_ id: String) {
+        guard let values = maskedFor.removeValue(forKey: id) else { return }
+        traces?.mask.release(values)
     }
 
     // MARK: A turn

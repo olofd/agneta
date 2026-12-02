@@ -76,15 +76,30 @@ enum TraceJSON {
 public final class SecretMask: @unchecked Sendable {
     public static let replacement = "‹masked›"
     private let lock = NSLock()
-    private var exact: Set<String> = []
+    /// Each value masked, with how many registered it: one used by several sessions stays until the last lets it go.
+    private var exact: [String: Int] = [:]
 
     public init() {}
 
     /// Registers a value to mask wherever it appears. Short values are ignored (too likely to collide).
     public func register(_ secret: String) {
         guard secret.count >= 12 else { return }
-        lock.withLock { _ = exact.insert(secret) }
+        lock.withLock { exact[secret, default: 0] += 1 }
     }
+
+    /// Lets values go that a session registered, once it has ended: every string of every record is searched for
+    /// every value registered, so values kept for ever would slow every trace as Agneta runs.
+    public func release(_ secrets: [String]) {
+        lock.withLock {
+            for secret in secrets where secret.count >= 12 {
+                exact[secret, default: 1] -= 1
+                if exact[secret, default: 0] <= 0 { exact[secret] = nil }
+            }
+        }
+    }
+
+    /// How many values are masked (for tests).
+    var registered: Int { lock.withLock { exact.count } }
 
     static let secretKeys: Set<String> = [
         "authorization", "proxy-authorization", "token", "access_token", "refresh_token", "id_token",
@@ -105,12 +120,12 @@ public final class SecretMask: @unchecked Sendable {
     ].map { try! NSRegularExpression(pattern: $0) }
 
     public func mask(_ value: JSONValue) -> JSONValue {
-        let exact = lock.withLock { self.exact }
+        let exact = lock.withLock { Set(self.exact.keys) }
         return Self.mask(value, exact: exact)
     }
 
     public func mask(_ text: String) -> String {
-        let exact = lock.withLock { self.exact }
+        let exact = lock.withLock { Set(self.exact.keys) }
         return Self.mask(text, exact: exact)
     }
 
