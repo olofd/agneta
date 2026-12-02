@@ -796,7 +796,11 @@ extension Router {
         else { return }
         // Cancel bypasses the queue: a waiting turn is simply taken out.
         if method == "session/cancel", cancelWaiting(id) { return }
-        try? await session.lease.peer.notify(method, params?.setting("sessionId", to: .string(session.engineSession)))
+        // Waited for briefly: this runs in the app's inbox, so an engine that stopped reading would otherwise hold up
+        // everything the app sends after it, its answers about its other sessions included. It's still written, in
+        // order, once the engine reads.
+        let peer = session.lease.peer, forwarded = params?.setting("sessionId", to: .string(session.engineSession))
+        await Self.bounded(seconds: 1) { try? await peer.notify(method, forwarded) }
     }
 
     func initializeResult(_ grant: Grant) -> JSONValue {
