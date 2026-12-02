@@ -636,11 +636,15 @@ final class AppModel {
             again: { [weak self] in self?.startSignIn(kind, again: existing) }
         ) { [weak self] in
             guard let self else { return }
-            if let index = accounts.firstIndex(where: { $0.id == record.id }) {
-                accounts[index] = record
-            } else {
-                added(record)
+            if existing != nil {
+                // Signing in again: the provider as it is now (renamed or paused meanwhile, say), and only if it's still
+                // here (Sign Out abandons the sign-in, but one may finish first).
+                guard let current = accounts.first(where: { $0.id == record.id }) else { return }
+                needsSignIn.remove(current.id)
+                await configure(current)
+                return
             }
+            added(record)
             needsSignIn.remove(record.id)
             try? database?.save(record)
             await configure(record)
@@ -694,6 +698,8 @@ final class AppModel {
 
     func signOut(_ account: AccountRecord) {
         log.log("signed-out", ["account": .string(account.id), "kind": .string(account.kind.rawValue)])
+        // A sign-in again under way for it ends: it would sign in to a provider that's gone.
+        if signIn.account == account.id { signIn.cancel() }
         accounts.removeAll { $0.id == account.id }
         try? database?.deleteAccount(account.id)
         keychain.delete(account.id)

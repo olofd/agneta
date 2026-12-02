@@ -36,6 +36,8 @@ final class SignInFlow {
     private var discard: (@MainActor () -> Void)?
     /// Starts the same sign-in afresh, for Try Again after a failure.
     private var again: (@MainActor () -> Void)?
+    /// The provider the sign-in under way is for.
+    private(set) var account: String?
     private let library: EngineLibrary
     private let log: OperationalLog
 
@@ -56,6 +58,7 @@ final class SignInFlow {
         self.attempt = attempt
         self.discard = discard
         self.again = again
+        self.account = account
         state = State(kind: kind, text: "Starting…")
         task = _Concurrency.Task { [weak self] in
             guard let self else { return }
@@ -227,6 +230,7 @@ final class SignInFlow {
     /// Stops the sign-in under way: its code prompt answered (nobody will type it), its task cancelled, its attempt
     /// retired.
     func abandon() {
+        account = nil
         codeAnswer?.resume(returning: nil)
         codeAnswer = nil
         task?.cancel()

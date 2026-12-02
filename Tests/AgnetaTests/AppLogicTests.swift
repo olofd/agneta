@@ -149,6 +149,16 @@ import Testing
         signIn.clear()
     }
 
+    /// The flow knows which provider its sign-in is for, so signing that provider out can end it (it would otherwise
+    /// finish and sign in to a provider that's gone), and forgets it once the attempt is over.
+    @Test func aSignInKnowsItsProviderUntilItEnds() {
+        let signIn = flow()
+        _ = signIn.start(.claude, home: FileManager.default.temporaryDirectory, account: "p1") {}
+        #expect(signIn.account == "p1")
+        signIn.clear()
+        #expect(signIn.account == nil)
+    }
+
     /// What a new provider's sign-in made is undone when the attempt ends without signing in: once when it fails, once
     /// when it's cancelled or replaced, never twice.
     @Test func anAttemptThatEndsWithoutSigningInDiscardsItsFolder() async throws {
