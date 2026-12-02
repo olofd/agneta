@@ -253,15 +253,6 @@ final class AppModel {
         save(accounts[index])
     }
 
-    /// The model new tasks on this account start with (nil: the provider's default). An engine running a task keeps
-    /// its model until the task ends; the account's shared engines then start afresh (EngineSupervisor.renew).
-    func setDefaultModel(_ account: AccountRecord, _ model: String?) {
-        guard let index = accounts.firstIndex(where: { $0.id == account.id }) else { return }
-        let trimmed = model?.trimmingCharacters(in: .whitespacesAndNewlines)
-        accounts[index].model = trimmed?.isEmpty == false ? trimmed : nil
-        save(accounts[index])
-    }
-
     // MARK: Default model and effort
 
     /// A provider's default model and effort for new tasks, chosen in Settings from what its engine offers; nil

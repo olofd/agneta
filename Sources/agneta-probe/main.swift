@@ -124,9 +124,12 @@ let (peer, lines) = RPCPeer.stdio(child)
 let raw = options.raw
 
 Task.detached {
-    for try await chunk in LineStream.lines(from: child.stderr) {
-        FileHandle.standardError.write(Data("[goose stderr] ".utf8) + chunk + Data("\n".utf8))
-    }
+    // The engine's stderr, echoed until it ends (a line too long to read ends it too: it's only shown).
+    do {
+        for try await chunk in LineStream.lines(from: child.stderr) {
+            FileHandle.standardError.write(Data("[goose stderr] ".utf8) + chunk + Data("\n".utf8))
+        }
+    } catch {}
 }
 await peer.handle(notifications: { method, params in
     if raw { line("← \(method) \(compact(params))"); return }

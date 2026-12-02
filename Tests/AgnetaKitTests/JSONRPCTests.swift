@@ -112,15 +112,4 @@ import Testing
         #expect(error.code == RPCError.invalidRequest)
         input.finish(); await running.value
     }
-
-    @Test func remapsIDsPerHop() {
-        var map = RPCIDMap()
-        let a = map.forward(.string("app-1"))
-        let b = map.forward(.int(1))
-        #expect(a != b)
-        #expect(map.reverse(b) == .int(1))
-        #expect(map.reverse(a) == .string("app-1"))
-        #expect(map.reverse(a) == nil)
-        #expect(map.pending == 0)
-    }
 }

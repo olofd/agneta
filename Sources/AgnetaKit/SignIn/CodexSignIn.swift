@@ -61,15 +61,18 @@ public struct CodexSignIn: Sendable {
         let watcher = Task {
             for stream in [child.stdout, child.stderr] {
                 Task {
-                    for try await line in LineStream.lines(from: stream) {
-                        let text = String(decoding: line, as: UTF8.self)
-                        if let range = text.range(of: #"https://\S+"#, options: .regularExpression),
-                            let url = URL(string: String(text[range])),
-                            SignInPage.belongs(url, to: SignInPage.openAI)
-                        {
-                            progress(.browserOpened(url))
+                    // Only read for the sign-in page's address: an output that ends, or a line too long, ends this.
+                    do {
+                        for try await line in LineStream.lines(from: stream) {
+                            let text = String(decoding: line, as: UTF8.self)
+                            if let range = text.range(of: #"https://\S+"#, options: .regularExpression),
+                                let url = URL(string: String(text[range])),
+                                SignInPage.belongs(url, to: SignInPage.openAI)
+                            {
+                                progress(.browserOpened(url))
+                            }
                         }
-                    }
+                    } catch {}
                 }
             }
         }

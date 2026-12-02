@@ -1,5 +1,5 @@
-// JSON-RPC 2.0 messages as ACP uses them. The router remaps request IDs per
-// hop, so IDs from different apps and engines never collide.
+// JSON-RPC 2.0 messages as ACP uses them. Each peer numbers its own requests (RPCPeer), so an app's ids and an
+// engine's never meet.
 import Foundation
 
 public enum RPCID: Sendable, Hashable, CustomStringConvertible {
@@ -133,28 +133,4 @@ public enum RPCMessage: Sendable, Hashable {
         case .response: nil
         }
     }
-}
-
-/// Maps IDs on one hop to fresh IDs on the next, and back. One table per
-/// outgoing peer; entries are removed when the response passes back.
-public struct RPCIDMap: Sendable {
-    private var next: Int64 = 1
-    private var originals: [Int64: RPCID] = [:]
-
-    public init() {}
-
-    public mutating func forward(_ original: RPCID) -> RPCID {
-        let mapped = next
-        next += 1
-        originals[mapped] = original
-        return .int(mapped)
-    }
-
-    /// The original ID for a response coming back, or nil if unknown.
-    public mutating func reverse(_ mapped: RPCID) -> RPCID? {
-        guard case .int(let key) = mapped else { return nil }
-        return originals.removeValue(forKey: key)
-    }
-
-    public var pending: Int { originals.count }
 }
