@@ -4,6 +4,8 @@ Notable changes to `@agneta-ai/client`, newest first. Versions follow [semantic 
 
 ## Unreleased
 
+- Changed: a permission handler's `{ optionId }` that the request didn't offer is answered `cancelled`, as in the Swift client, instead of being passed on to the engine.
+- Changed: `reconnect.delay` and `reconnect.maxDelay` must be positive numbers; `delay: 0` retried in a tight loop. A bad value throws `TypeError` when the client is made, as in the Swift client.
 - Fixed: after `requestAccess` was refused or timed out, `pairingCode` still held the code it had shown.
 - Changed: `waitForProvider(kind, { timeout })` rejects with `TimeoutError` (`kind: 'timeout'`) when its own timeout runs out, as the Swift client throws `.timeout`, so an app can tell it from its own abort (`AbortedError`).
 - Fixed: `params` passed to `newSession`, `loadSession` or `fork` replaced the client's own `cwd`, `sessionId` and `_meta`: a `_meta` there silently dropped the policy, task and results declaration (while the client still treated the results as declared). `params` now only adds, as in the Swift client.

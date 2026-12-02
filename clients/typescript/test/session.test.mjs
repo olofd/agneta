@@ -543,6 +543,9 @@ test('permissionResponse falls back to the other option of the kind, else cancel
   assert.deepEqual(permissionResponse('allow', always), { outcome: { outcome: 'selected', optionId: 'x' } });
   assert.deepEqual(permissionResponse('reject', always), { outcome: { outcome: 'cancelled' } });
   assert.deepEqual(permissionResponse({ outcome: { outcome: 'cancelled' } }, always), { outcome: { outcome: 'cancelled' } });
+  // An option the request didn't offer is a no (as in the Swift client), never passed on to the engine.
+  assert.deepEqual(permissionResponse({ optionId: 'x' }, always), { outcome: { outcome: 'selected', optionId: 'x' } });
+  assert.deepEqual(permissionResponse({ optionId: 'nope' }, always), { outcome: { outcome: 'cancelled' } });
 });
 
 test('reading the access report: engines per provider, and a provider to run on', () => {

@@ -251,6 +251,14 @@ export class AgnetaClient extends Emitter<ClientEvents> {
     this.installURL = options.installURL !== undefined ? options.installURL : known?.installURL ?? null;
     this.homebrew = known?.homebrew ?? null;
     this.bundleIdentifier = options.bundleIdentifier !== undefined ? options.bundleIdentifier : known?.bundleIdentifier ?? null;
+    if (typeof options.reconnect === 'object') {
+      // A delay of 0 (or less) would retry in a tight loop after a drop; the Swift client refuses these too.
+      for (const [key, value] of Object.entries(options.reconnect)) {
+        if ((key === 'delay' || key === 'maxDelay') && (typeof value !== 'number' || !Number.isFinite(value) || value <= 0)) {
+          throw new TypeError(`reconnect.${key} must be a positive number of milliseconds, not ${JSON.stringify(value)}.`);
+        }
+      }
+    }
     if (options.minimumVersion !== undefined && !/^\d+(\.\d+){0,2}$/.test(options.minimumVersion)) {
       throw new TypeError(`minimumVersion must be a version such as "0.5.0", not ${JSON.stringify(options.minimumVersion)}.`);
     }

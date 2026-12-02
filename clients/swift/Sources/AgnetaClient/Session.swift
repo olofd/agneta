@@ -278,7 +278,9 @@ public struct TurnResult: Sendable, Equatable {
         return turn
     }
     public func cancel() async throws {
-        try requireActive()
+        // Nothing to cancel on a session that has ended (a Stop button racing sessionStopped): as in the TypeScript
+        // client, that's no error.
+        guard ended == nil else { return }
         if let current = turn {
             await current.waitUntilEnqueued()
             guard !current.done, turn === current else { return }

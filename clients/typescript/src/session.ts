@@ -48,7 +48,11 @@ export type PermissionHandler = (request: PermissionRequest) => PermissionAnswer
 /** The ACP response for an answer: `allow` picks the allow option (once where there is one), `reject` the reject option. */
 export function permissionResponse(answer: PermissionAnswer, options: readonly PermissionOption[]): RequestPermissionResponse {
   if (typeof answer === 'object' && 'outcome' in answer) return answer;
-  if (typeof answer === 'object') return { outcome: { outcome: 'selected', optionId: answer.optionId } };
+  // An option the request didn't offer is a no, as in the Swift client: never passed on for the engine to guess at.
+  if (typeof answer === 'object') {
+    const offered = options.some((option) => option.optionId === answer.optionId);
+    return offered ? { outcome: { outcome: 'selected', optionId: answer.optionId } } : { outcome: { outcome: 'cancelled' } };
+  }
   const pick = (...kinds: PermissionOption['kind'][]) => kinds.map((kind) => options.find((option) => option.kind === kind)).find(Boolean);
   const option = answer === 'allow' ? pick('allow_once', 'allow_always') : answer === 'reject' ? pick('reject_once', 'reject_always') : undefined;
   return option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : { outcome: { outcome: 'cancelled' } };

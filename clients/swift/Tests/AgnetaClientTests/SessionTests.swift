@@ -157,6 +157,15 @@ import Testing
         #expect(result.stoppedBy == "reach"); #expect(result.cancelled)
         #expect(session.ended == .stopped(by: "reach", detail: "tool port vanished"))
     }
+    /// Cancel on a session that has ended is no error, as in the TypeScript client: a Stop button may race the end.
+    @Test func cancellingAnEndedSessionIsNoError() async throws {
+        let host = StandIn(), client = try host.client()
+        defer { client.close() }
+        _ = try await client.connect()
+        let session = try await client.newSession(.init())
+        try await session.close()
+        try await session.cancel()
+    }
     @Test func tracePagesMustAdvanceAndPreserveLargeIntegers() async throws {
         let host = StandIn(), client = try host.client()
         defer { client.close() }

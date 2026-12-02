@@ -2,6 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
+- `cancel()` on a session that has ended does nothing, as in the TypeScript client, instead of throwing: a Stop button may race the session's end.
 - `traceRecords(_:)` on a task still running ends at its newest record (read again from its last `seq` for more); it threw "Trace pagination did not advance" there.
 - `waitForAgneta(timeout:)` stays `.connecting` while it tries again, once a second after the first 5 s, instead of flipping between `.connecting` and `.disconnected` with every attempt.
 - `requestAccess(scope:)` (`agneta/requestAccess`): a paired app asks for more (a provider, an engine, workspace tools, folders, developer access); the user approves in Agneta, and the grant changes in place, with the same token. Returns `RequestAccessResult` (`changed`, `access`, `unmet`); a no throws `.notAllowed`.

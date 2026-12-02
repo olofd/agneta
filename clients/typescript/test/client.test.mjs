@@ -477,6 +477,13 @@ test('the app\'s own connect while a quiet reconnect runs connects its own way: 
   assert.equal(client.state, 'connected');
 });
 
+test('reconnect delays must be positive: a delay of 0 would retry in a tight loop', () => {
+  for (const reconnect of [{ delay: 0 }, { delay: -1 }, { maxDelay: Number.NaN }]) {
+    assert.throws(() => new AgnetaClient({ name: 'Example', reconnect }), TypeError, JSON.stringify(reconnect));
+  }
+  assert.ok(new AgnetaClient({ name: 'Example', reconnect: { delay: 10, maxDelay: 100 } }));
+});
+
 test('close promptly rejects connect while a token load is still pending', async (t) => {
   const { agneta } = await setUp(t);
   let entered, release;
