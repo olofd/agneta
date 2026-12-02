@@ -113,7 +113,7 @@ final class SignInFlow {
     private func codexForSignIn(attempt: UUID) async throws -> InstalledCLI {
         guard library.supportsCodex else {
             throw SetupError(
-                description: "Open a build of Agneta that includes the Codex runtime to sign in to ChatGPT.")
+                description: "This copy of Agneta can't sign in to ChatGPT. Download Agneta from its website, then try again.")
         }
         var problem: String?
         while library.program("codex") == nil {
@@ -121,7 +121,7 @@ final class SignInFlow {
             guard self.attempt == attempt else { throw CancellationError() }
             let missing =
                 library.availableInstalls("codex").isEmpty
-                ? "Codex CLI is needed to sign in to ChatGPT."
+                ? "Signing in to ChatGPT needs Codex, OpenAI's coding tool."
                 : "Agneta needs Codex \(CLILocator.codexMinimum) or later."
             guard let size = library.codexInstallSize else {
                 throw SetupError(description: "\(missing) Install Codex, then try again.")

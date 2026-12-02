@@ -397,7 +397,7 @@ final class EngineLibrary {
             return usable.compactMap { ProviderEngines.uncontainedReason($0, for: account.kind) }.first
         }
         return reasons.count == providers.count
-            ? reasons.first.map { $0 + ". Tick another engine under Advanced to keep this app's tasks contained." }
+            ? reasons.first.map { $0 + ". Tick another engine under Engines to keep this app's tasks contained." }
             : nil
     }
 

@@ -1215,7 +1215,7 @@ struct SettingsView: View {
         } footer: {
             FormNote {
                 Text(
-                    "Pay as you go on your provider account. Keys stay in your Keychain and reach Agneta's engine only while a task runs."
+                    "You pay your provider for what you use. Agneta keeps the key in your Keychain and uses it only while a task runs."
                 )
             }
         }
@@ -1263,6 +1263,13 @@ struct SettingsView: View {
                             Text(model.library.choice(engine, for: kind)).tag(engine.id)
                         }
                     }
+                    // What choosing Goose for a Claude plan means, where it's chosen.
+                    if kind == .claude, model.library.chosenEngine(for: kind) == "goose" {
+                        Text(
+                            "With Goose, Claude Code can use all of its own tools and your claude.ai connectors. Agneta only limits which folders it can reach."
+                        )
+                        .font(.system(size: 12)).foregroundStyle(Palette.attention)
+                    }
                 } else {
                     LabeledContent(Self.providerName(kind)) {
                         Text(
@@ -1277,7 +1284,7 @@ struct SettingsView: View {
         } footer: {
             FormNote {
                 Text(
-                    "Apps choose the engine for each task; these are used when they don't. A ChatGPT plan works only with Codex; a Claude plan with Claude Code, or Goose running that Claude Code. Through Goose, Claude Code uses all its own tools and your claude.ai connectors, as in Terminal: what an app's tasks may do isn't limited there, apart from the folders they can reach."
+                    "Used when an app doesn't choose an engine for a task."
                 )
             }
         }
@@ -1292,7 +1299,7 @@ struct SettingsView: View {
         } footer: {
             FormNote {
                 Text(
-                    "Goose is built in. OpenCode and Codex's runtime download the first time they're needed, pinned and checked. Claude Code and Codex are your own installs; when you have more than one, choose which."
+                    "Goose comes with Agneta. OpenCode and Codex's helper download the first time they're needed. Claude Code and Codex are apps you install yourself; if you have more than one copy, choose which one Agneta uses."
                 )
             }
         }
@@ -1333,7 +1340,7 @@ struct SettingsView: View {
     @ViewBuilder private var appsPane: some View {
         Section {
             if model.grants.isEmpty {
-                Text("No apps yet. When an app asks to use Agneta, you decide here what it may use.").foregroundStyle(
+                Text("No apps yet. When an app wants to use your AI, Agneta asks you first, and apps you allow appear here.").foregroundStyle(
                     .secondary)
             }
             ForEach(model.grants.values.sorted { $0.created < $1.created }, id: \.id) { grant in
@@ -1361,7 +1368,7 @@ struct SettingsView: View {
         } footer: {
             FormNote {
                 Text(
-                    "An app may use the providers ticked for it, and chooses an engine for each task from those under Engines. Its limits are yours to set: it's told when one is reached."
+                    "Each app can use only the providers ticked for it. Limits cap what it spends or runs, and the app is told when it reaches one."
                 )
             }
         }

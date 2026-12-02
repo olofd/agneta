@@ -381,7 +381,7 @@ import Testing
         let home = accounts.appending(path: "account")
         _ = flow.start(.chatGPT, home: home, account: "account") { signedIn = true }
         try await waitUntil { flow.state?.failed != nil }
-        #expect(flow.state?.failed?.contains("includes the Codex runtime") == true)
+        #expect(flow.state?.failed?.contains("can't sign in to ChatGPT") == true)
         #expect(flow.state?.offersCodexInstall == false)
         #expect(!server.asked)
 
