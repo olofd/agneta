@@ -77,6 +77,27 @@ import Testing
         do { _ = try await opening.value; Issue.record("Expected cancellation") } catch is CancellationError {}
         #expect(client.connection == nil); #expect(client.state == .disconnected); #expect(host.transport.closed)
     }
+    /// Waiting for Agneta to start tries again and again; the app sees connecting once, then connected, not a flicker
+    /// of connecting and disconnected with every attempt (about 8 a second, for minutes, before).
+    @Test func waitingForAgnetaStaysConnecting() async throws {
+        let host = StandIn()
+        var refusals = 5
+        host.transport.startAction = {
+            if refusals > 0 {
+                refusals -= 1
+                throw AgnetaError(.notRunning, "not running")
+            }
+            host.transport.closed = false // the stand-in is one transport for every attempt; a real one is new each time
+        }
+        let client = try host.client()
+        defer { client.close() }
+        var states: [ClientState] = []
+        _ = client.onEvent { if case .state(let state) = $0 { states.append(state) } }
+        let opened = try await client.waitForAgneta(timeout: 5)
+        #expect(opened.isOpen && client.connection === opened, "refusals left: \(refusals)")
+        #expect(states == [.connecting, .connected] || states == [.connecting], "\(states)")
+        #expect(!states.contains(.disconnected))
+    }
     @Test func cancellationOfPendingGuideIgnoresLateYes() async throws {
         let environment = FakeEnvironment()
         let host = StandIn()

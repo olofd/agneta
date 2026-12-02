@@ -120,7 +120,9 @@ public enum ClientEvent: Sendable, Equatable {
         opening = (id, task)
         defer { if opening?.0 == id { opening = nil } }
         do { return try await awaitShared(task) } catch {
-            if connection == nil { setState(.disconnected) }; throw error
+            // While waitForAgneta tries again, it stays connecting: one attempt after another isn't a state change.
+            if connection == nil, !waitingForAgneta { setState(.disconnected) }
+            throw error
         }
     }
 
@@ -430,6 +432,8 @@ public enum ClientEvent: Sendable, Equatable {
         try Task.checkCancellation()
         guard generation == epoch else { throw CancellationError() }
     }
+    /// waitForAgneta is trying to open again and again: failed attempts don't leave `connecting`.
+    private var waitingForAgneta = false
     private func setState(_ state: ClientState) {
         if self.state != state { self.state = state; events.emit(.state(state)) }
     }
@@ -567,6 +571,11 @@ public enum ClientEvent: Sendable, Equatable {
         guard limit.isFinite, limit >= 0 else { throw AgnetaError(.invalidParams, "Invalid wait timeout.") }
         let start = ContinuousClock.now, epoch = generation
         var slowStage = 0
+        waitingForAgneta = true
+        defer {
+            waitingForAgneta = false
+            if connection == nil { setState(.disconnected) }
+        }
         while true {
             try ensure(epoch)
             do { return try await open() } catch let error as AgnetaError where error.kind == .notRunning {
@@ -583,7 +592,9 @@ public enum ClientEvent: Sendable, Equatable {
                         seconds: Int(clamping: elapsed.components.seconds), keepWaiting: stage == 2)
                 }
             }
-            try await Task.sleep(for: .milliseconds(250))
+            // Often at first (Agneta usually starts within seconds), then once a second.
+            let waited = start.duration(to: .now)
+            try await Task.sleep(for: waited < .seconds(5) ? .milliseconds(250) : .seconds(1))
         }
     }
     private func reach(_ connect: ConnectOptions, epoch: UUID) async throws -> Connection {
