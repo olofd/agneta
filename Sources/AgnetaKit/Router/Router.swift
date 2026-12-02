@@ -790,7 +790,7 @@ public actor Router {
             await Self.bounded(seconds: 1) { try? await peer.notify("agneta/sessionStopped", params) }
         }
         await Self.closeOnEngine(session)
-        await end(id, .stopped)
+        await end(id, .stopped, generation: session.generation)
     }
 
     /// The broker refused a command on `lease`'s engine: a contained session's socket or port is no longer served by

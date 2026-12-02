@@ -113,14 +113,18 @@ extension Router {
         for (id, session) in sessions where session.app == app {
             traces?.session(id)?.writer.record("lifecycle", ["event": "stop", "by": "app", "reason": "disconnected"])
             await Self.closeOnEngine(session)
-            await end(id, .closed)
+            await end(id, .closed, generation: session.generation)
         }
     }
 
     /// Everything that changes the router's state happens before the first wait, so a load or new session
     /// arriving meanwhile can't have its routing removed by this one.
-    func end(_ id: String, _ ending: Ending) async {
-        guard let session = sessions.removeValue(forKey: id) else { return }
+    /// `generation`: the session a caller saw before it waited (on the engine's close, which takes up to seconds).
+    /// Meanwhile it may have ended and been loaded again under its id: that one isn't the caller's to end.
+    func end(_ id: String, _ ending: Ending, generation: UUID? = nil) async {
+        guard generation == nil || sessions[id]?.generation == generation,
+            let session = sessions.removeValue(forKey: id)
+        else { return }
         if session.results != nil { dropResults(id) }
         // Only a session whose start was announced has an end to announce (a load or fork cut short has none).
         let announced = infos.removeValue(forKey: id) != nil
@@ -373,7 +377,7 @@ extension Router {
             // The session ends whatever the engine answers, and if it doesn't answer at all.
             trace?.writer.record("lifecycle", ["event": "stop", "by": "app", "reason": "closed"])
             await Self.closeOnEngine(session)
-            await end(id, .closed)
+            await end(id, .closed, generation: generation)
             return .success([:])
         }
         if method == "session/prompt", runningTurns[id] != nil || waiting.contains(where: { $0.session == id }) {

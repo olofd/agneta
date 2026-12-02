@@ -1199,6 +1199,28 @@ actor FakeEngines: EngineSource {
         #expect(!texts.contains("from the app that left"), "\(texts)")
     }
 
+    /// Stop waits for the engine to close the session, for seconds when it doesn't answer. Meanwhile the session may
+    /// end another way and the app resume it under the same id: that resumed session is the app's, and Stop's end,
+    /// when its wait is over, leaves it alone.
+    @Test func aStopThatWaitedLeavesTheResumedSessionAlone() async throws {
+        let stack = try await Stack.start(port: 47704)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Resumes")
+        let session = try await stack.session(app, account: "brokered")
+        await stack.engines.closing(.hang)
+        let stopping = Task { await stack.router.stop(session) }
+        try await Task.sleep(for: .milliseconds(200))
+        await stack.router.end(session, .closed) // as its engine going does, while Stop still waits
+        await stack.engines.closing(.answer)
+        let cwd = JSONValue.string(stack.root.appending(path: "work").path(percentEncoded: false))
+        _ = try await app.request("session/load", ["sessionId": .string(session), "cwd": cwd, "mcpServers": []])
+        await stopping.value
+        let answer = try await app.prompt(session, "hello")
+        #expect(answer["stopReason"]?.stringValue == "end_turn")
+    }
+
     /// turns beyond the limits wait in order, the app is told, cancel takes a waiting
     /// turn out, and a full queue is a clear error.
     @Test func turnsBeyondTheLimitsWaitInOrder() async throws {
