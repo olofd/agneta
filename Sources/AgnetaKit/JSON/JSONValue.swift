@@ -313,3 +313,20 @@ public enum JSONCoding {
         return deepest
     }
 }
+
+extension JSONValue {
+    /// This value with every array or object `levels` deep (and deeper) replaced by a note that it was: for writing a
+    /// value somewhere that must stay readable, whatever an app or engine nested.
+    func cutOff(below levels: Int) -> JSONValue {
+        switch self {
+        case .array(let items):
+            guard levels > 1 else { return "(nested too deeply to record)" }
+            return .array(items.map { $0.cutOff(below: levels - 1) })
+        case .object(let fields):
+            guard levels > 1 else { return "(nested too deeply to record)" }
+            return .object(fields.mapValues { $0.cutOff(below: levels - 1) })
+        default:
+            return self
+        }
+    }
+}

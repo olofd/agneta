@@ -228,6 +228,10 @@ public final class TraceWriter: @unchecked Sendable {
         }
     }
 
+    /// How deep a record's field may nest: the record and a JSON-RPC reply around it (result, records, the list) add
+    /// a few levels, and JSON nested past `JSONCoding.maxDepth` is refused by every reader.
+    static let maxValueDepth = JSONCoding.maxDepth - 16
+
     /// Numbers, masks and writes one record now, on the writer's queue; the caller has checked the caps.
     private func append(turn: Int64, at now: Date, elapsed: Duration, type: String, fields: [String: JSONValue]) {
         let numbered: Int64? = lock.withLock {
@@ -237,11 +241,16 @@ public final class TraceWriter: @unchecked Sendable {
         }
         guard let seq = numbered else { return }
         let mono = elapsed.components.seconds * 1_000_000_000 + elapsed.components.attoseconds / 1_000_000_000
-        let masked = mask.mask(.object(fields)).objectValue ?? [:]
+        // A value nested deeper than a record can carry is cut off there: read back inside a JSON-RPC reply (an app's
+        // agneta/trace/read, the live agneta/trace), the record must stay within what every reader accepts.
+        let masked = (mask.mask(.object(fields)).objectValue ?? [:]).mapValues {
+            $0.cutOff(below: Self.maxValueDepth)
+        }
         let header: [(String, JSONValue)] = [
             ("v", 1), ("seq", .int(seq)), ("t", .string(Self.timestamp(now))), ("mono", .int(mono)),
             ("task", .string(task)), ("turn", .int(turn)), ("type", .string(type))
         ]
+        var written = masked
         var line = TraceJSON.line(header: header, fields: masked)
         if line.count > limits.maxRecordBytes {
             // What identifies the record stays; its content is replaced by its size.
@@ -249,7 +258,8 @@ public final class TraceWriter: @unchecked Sendable {
             for key in ["kind", "call", "tool", "extension", "event", "status", "isError", "n", "stopReason"] {
                 stub[key] = masked[key]
             }
-            line = TraceJSON.line(header: header, fields: stub.filter { $0.value != .null })
+            written = stub.filter { $0.value != .null }
+            line = TraceJSON.line(header: header, fields: written)
         }
         do {
             guard let handle else { throw CocoaError(.fileNoSuchFile) }
@@ -259,7 +269,8 @@ public final class TraceWriter: @unchecked Sendable {
             return
         }
         if let listener = lock.withLock({ self.listener }) {
-            listener(.object(masked.merging(header, uniquingKeysWith: { _, header in header })))
+            // What's on disk, the stub of an oversize record included: live and read back, an app sees the same.
+            listener(.object(written.merging(header, uniquingKeysWith: { _, header in header })))
         }
         let sync: Bool = lock.withLock {
             bytes += line.count

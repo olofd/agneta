@@ -374,6 +374,31 @@ import Testing
         #expect(record["content"] == nil && (record["oversize"]?.intValue ?? 0) > 10_000)
     }
 
+    /// A record stays readable however deeply a model or an engine nested what it holds: wrapped in the JSON-RPC reply an
+    /// app reads it in, it's within what every reader accepts (a value one level deeper made `agneta/trace/read` fail
+    /// on that page every time, so nothing after it could be read). And a record cut down to its stub reaches a live
+    /// reader as it's written, not whole.
+    @Test func aRecordStaysReadableAndLiveReadersGetWhatsWritten() throws {
+        let file = try folder().appending(path: "t.jsonl")
+        let writer = TraceWriter(task: "t", file: file, mask: SecretMask(), limits: .init(maxRecordBytes: 2_000))
+        let live = LockedValue<[JSONValue]>([])
+        writer.observe { record in live.set(live.value + [record]) }
+        var deep: JSONValue = "bottom"
+        for _ in 0..<(JSONCoding.maxDepth - 2) { deep = ["v": deep] }
+        writer.record("event", ["kind": "result-submitted", "value": deep])
+        writer.record(
+            "event", ["kind": "tool-result", "call": "c1", "content": .string(String(repeating: "y", count: 10_000))])
+        writer.close()
+        for record in try lines(file) {
+            let reply: JSONValue = ["jsonrpc": "2.0", "id": 1, "result": ["records": [record], "complete": true]]
+            let encoded = try JSONCoding.encode(reply)
+            #expect(JSONCoding.nesting(of: encoded) <= JSONCoding.maxDepth, "\(record["kind"] ?? .null)")
+            _ = try JSONCoding.decode(encoded)
+        }
+        let stub = try #require(live.value.last)
+        #expect(stub["content"] == nil && stub["oversize"] != nil, "a live reader got the whole oversize record")
+    }
+
     /// A trace that can't be written says so instead of pretending to be whole.
     @Test func anUnwritableTraceReportsAProblem() throws {
         let directory = try folder() // a folder where the file should be: it can't be opened for writing
