@@ -1749,6 +1749,34 @@ actor FakeEngines: EngineSource {
         #expect(asked.all.count == 1 && withdrawn.all == asked.all)
     }
 
+    /// One pairing request waits for the user per connection: a second sent at once is refused, so a connection can't
+    /// pile windows up on the user, and its disconnect withdraws the one there is. A connection that pairs Allow Once
+    /// twice keeps only the second grant: the first isn't kept on, unseen, with its usage.
+    @Test func aConnectionAsksToPairOnceAtATime() async throws {
+        let asked = Recorder()
+        let stack = try await Stack.start(
+            port: 47703,
+            approve: { request in
+                asked.add(request.id.uuidString)
+                try? await Task.sleep(for: .milliseconds(300))
+                return Router.PairingAnswer(accounts: ["brokered"], remember: false)
+            })
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        async let first: JSONValue? = try? app.request("agneta/pair", ["name": "Eager"])
+        async let second: JSONValue? = try? app.request("agneta/pair", ["name": "Eager"])
+        let answers = await [first, second].compactMap { $0 }
+        #expect(asked.all.count == 1, "\(asked.all)")
+        #expect(answers.count == 1)
+
+        let again = try await app.request("agneta/pair", ["name": "Eager"])
+        let later = try #require(again["token"]?.stringValue)
+        let once = await stack.router.tokens.values.filter { !$0.remembered }.count
+        #expect(once == 1, "the earlier Allow Once grant was kept: \(once) held")
+        _ = try await app.request("initialize", ["protocolVersion": 1, "_meta": ["agneta": ["token": .string(later)]]])
+    }
+
     /// A prompt while one runs is refused, not run alongside.
     @Test func aSecondPromptWhileATurnRunsIsRefused() async throws {
         let stack = try await Stack.start(port: 47438)

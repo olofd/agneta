@@ -220,6 +220,15 @@ extension Router {
             } catch {
                 return .failure(RPCError(code: RPCError.invalidParams, message: "Invalid scope"))
             }
+            // One request waits for the user per connection (more access too): taken before anything waits, so a
+            // second at once finds it, and a disconnect withdraws the one window there is.
+            guard pairing[appID] == nil else {
+                return .failure(
+                    RPCError(code: RPCError.invalidRequest, message: "An earlier request is waiting for the user"))
+            }
+            let requestID = UUID()
+            pairing[appID] = requestID
+            defer { if pairing[appID] == requestID { pairing[appID] = nil } }
             let peer = port.flatMap { client in
                 serverPort.flatMap { PeerIdentity.forLoopbackPort(client, serverPort: $0) }
             }
@@ -231,16 +240,18 @@ extension Router {
                 // Uniform over all six-digit codes, from the system generator (cryptographic on Apple platforms).
                 code = String(format: "%06ld", Int.random(in: 0..<1_000_000))
                 try? await app.peer.notify("agneta/pairingCode", ["code": .string(code!), "name": .string(name)])
+                // Gone meanwhile: there's no one to show the window for.
+                guard pairing[appID] == requestID else {
+                    return .failure(RPCError(code: RPCError.internalError, message: "The app disconnected"))
+                }
             }
             var request = PairingRequest(
-                id: UUID(), app: name, peer: peer, code: code, tools: scope.tools, folders: scope.folders)
+                id: requestID, app: name, peer: peer, code: code, tools: scope.tools, folders: scope.folders)
             request.sandbox = scope.sandbox ?? .default
             request.sandboxAsked = scope.sandbox
             request.providers = scope.providers
             request.engines = scope.engines
-            pairing[appID] = request.id
             let decision = await approve(request)
-            pairing[appID] = nil
             guard let answer = decision, !answer.accounts.isEmpty else {
                 return .failure(RPCError(code: -32002, message: "\(name) wasn't allowed to use Agneta"))
             }
@@ -298,6 +309,10 @@ extension Router {
                 if earlier.id != grant.id { recount(from: earlier.id, to: grant.id) }
             }
             tokens[hash] = grant
+            // An Allow Once token this connection held before ends: it was for this connection, which holds this one now.
+            if let earlierOnce = onceTokens.removeValue(forKey: appID), earlierOnce != hash {
+                tokens.removeValue(forKey: earlierOnce)
+            }
             if !answer.remember { onceTokens[appID] = hash }
             await move(appID, to: grant) // the live entry, not a copy from before the approval
             onEvent(
