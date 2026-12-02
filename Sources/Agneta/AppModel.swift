@@ -134,6 +134,13 @@ final class AppModel {
         approvals.dismiss = { WindowPresenter.shared.closeApproval() }
         approvals.order = { [weak self] in self?.accounts.map(\.id) ?? [] }
         approvals.allowance = { [weak self] engines in self?.library.allowance(engines) ?? .all }
+        approvals.busy = { [weak self] in
+            self?.signIn.state != nil || WindowPresenter.shared.window("settings")?.isVisible == true
+        }
+        approvals.waits = { [weak self] request, seconds in
+            guard let router = self?.runtime?.router else { return }
+            _Concurrency.Task { await router.pairingWaits(request, seconds: seconds) }
+        }
     }
 
     var dataFolder: URL { store.root }

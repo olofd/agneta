@@ -2,6 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
+- `pair` and `requestAccess(scope:)` wait as long as Agneta says the user is still busy with them (`agneta/pairingWait`, sent while the user connects a provider from the approval window), plus ten seconds, instead of giving up at `timeouts.pair`.
 - `SessionEnd.stopped` and the turn's `.stopped` event carry `limit` (`agneta/sessionStopped`'s: which limit, its value, who set it) when a limit stopped the session.
 - `cancel()` on a session that has ended does nothing, as in the TypeScript client, instead of throwing: a Stop button may race the session's end.
 - `traceRecords(_:)` on a task still running ends at its newest record (read again from its last `seq` for more); it threw "Trace pagination did not advance" there.

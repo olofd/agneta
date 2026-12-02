@@ -291,6 +291,7 @@ When your app needs data rather than prose, declare a JSON Schema when the sessi
 | From Agneta | Meaning, and what to show |
 | --- | --- |
 | `agneta/catalogChanged {"catalog"}` | Before pairing: a provider was connected or removed, or an engine changed |
+| `agneta/pairingWait {"seconds"}` | The user is busy with your waiting `agneta/pair` or `agneta/requestAccess` (connecting a provider from the approval window): wait at least `seconds` longer |
 | `agneta/accessChanged {"access"}` | What your app may use changed: providers or engines added, removed, paused, downloading or ready, or its sandbox mode. Update your pickers |
 | `agneta/queued {"sessionId", "position", "waitingFor"}` | The provider is busy, or (`waitingFor: "app"`) your app is at the user's limit of tasks at once; the turn waits its place and runs later |
 | `agneta/sessionStopped {"stoppedBy": "user"}` | The user pressed Stop in Agneta. Show it as stopped, not as an error |

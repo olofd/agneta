@@ -85,7 +85,13 @@ interface Pending {
   resolve(value: unknown): void;
   reject(error: unknown): void;
   cleanup(): void;
+  /** Moves the timeout to `ms` from now, if that's later. */
+  extend(ms: number): void;
 }
+
+/** The requests that wait for the user, which `agneta/pairingWait` extends, and the margin added to its `seconds`. */
+const waitsForUser = new Set(['agneta/pair', 'agneta/requestAccess']);
+const pairingWaitMargin = 10_000;
 
 const OPEN = 1;
 
@@ -185,9 +191,22 @@ export class Connection extends Emitter<ConnectionEvents> {
     const id = this.#nextId++;
     return new Promise((resolve, reject) => {
       const timeout = options.timeout ?? this.requestTimeout;
-      const timer = timeout > 0 && Number.isFinite(timeout)
-        ? setTimeout(() => { this.#pending.delete(id); cleanup(); reject(new TimeoutError(method, timeout)); }, timeout)
-        : undefined;
+      const started = Date.now();
+      // A deadline rather than a fixed delay: Agneta may extend a request that waits for the user.
+      let deadline = timeout > 0 && Number.isFinite(timeout) ? started + timeout : undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const arm = () => {
+        if (deadline === undefined) return;
+        const ms = deadline - started;
+        timer = setTimeout(() => { this.#pending.delete(id); cleanup(); reject(new TimeoutError(method, ms)); }, deadline - Date.now());
+      };
+      arm();
+      const extend = (ms: number) => {
+        if (deadline === undefined || Date.now() + ms <= deadline) return;
+        deadline = Date.now() + ms;
+        clearTimeout(timer);
+        arm();
+      };
       const abort = () => { this.#pending.delete(id); cleanup(); reject(new AbortedError(method, { cause: options.signal?.reason })); };
       const cleanup = () => {
         if (timer) clearTimeout(timer);
@@ -195,7 +214,7 @@ export class Connection extends Emitter<ConnectionEvents> {
       };
       if (options.signal?.aborted) return abort();
       options.signal?.addEventListener('abort', abort, { once: true });
-      this.#pending.set(id, { method, resolve, reject, cleanup });
+      this.#pending.set(id, { method, resolve, reject, cleanup, extend });
       const message: JsonRpcRequest = { jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) };
       try {
         this.#send(message, options.signal);
@@ -274,6 +293,15 @@ export class Connection extends Emitter<ConnectionEvents> {
     if (failed) throw failure;
   }
 
+  /** The user is busy with a request that waits for them: it waits `seconds` more (and a margin), within an hour. */
+  #pairingWait(params: unknown): void {
+    const seconds = (params as { seconds?: unknown } | undefined)?.seconds;
+    if (typeof seconds !== 'number' || !(seconds > 0) || seconds > 3600) return;
+    for (const pending of this.#pending.values()) {
+      if (waitsForUser.has(pending.method)) pending.extend(seconds * 1000 + pairingWaitMargin);
+    }
+  }
+
   #receive(data: unknown): void {
     if (this.#closedError) return;
     let text: string;
@@ -298,6 +326,7 @@ export class Connection extends Emitter<ConnectionEvents> {
     if (this.#closedError) return;
     if (typeof value.method === 'string') {
       if (value.id === undefined || value.id === null) {
+        if (value.method === 'agneta/pairingWait') this.#pairingWait((value as JsonRpcNotification).params);
         this.emit('notification', value.method, (value as JsonRpcNotification).params);
       } else {
         void this.#answer(value as JsonRpcRequest);

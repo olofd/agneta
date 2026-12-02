@@ -122,6 +122,14 @@ export interface PairingCodeParams {
   name: string;
 }
 
+/**
+ * The user is busy with the app's waiting `agneta/pair` or `agneta/requestAccess` (connecting a provider from the
+ * approval window): the request waits up to `seconds` more from now. The client extends its timeout to match.
+ */
+export interface PairingWaitParams {
+  seconds: number;
+}
+
 // MARK: Access
 
 /** What a session on an engine can do beyond plain ACP. */
@@ -746,6 +754,7 @@ export interface AppNotifications {
 export interface AgnetaNotifications {
   'session/update': SessionNotification;
   'agneta/pairingCode': PairingCodeParams;
+  'agneta/pairingWait': PairingWaitParams;
   'agneta/catalogChanged': { catalog: Catalog };
   'agneta/accessChanged': { access: Access };
   'agneta/queued': QueuedParams;

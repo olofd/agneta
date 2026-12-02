@@ -27,6 +27,19 @@ import Testing
         connection.close()
         await expectKind(.connectionClosed) { try await closing.value }
     }
+    /// `agneta/pairingWait`: the user is busy with a request that waits for them, which waits on; others don't.
+    @Test func aPairingWaitExtendsOnlyTheRequestWaitingForTheUser() async throws {
+        let socket = ScriptedTransport(), connection = try await Connection.open(transport: socket)
+        defer { connection.close() }
+        let pair = Task { try await connection.request("agneta/pair", options: .init(timeout: 0.2)) }
+        let other = Task { try await connection.request("agneta/catalog", options: .init(timeout: 0.2)) }
+        try await eventually { socket.sent.count == 2 }
+        socket.notify("agneta/pairingWait", ["seconds": 1])
+        await expectKind(.timeout) { try await other.value }
+        try await Task.sleep(for: .milliseconds(300))
+        socket.reply(socket.calls("agneta/pair")[0], result: ["token": "t"])
+        #expect(try await pair.value["token"] == "t")
+    }
     @Test func outOfOrderResponsesRemainCorrelated() async throws {
         let socket = ScriptedTransport(), connection = try await Connection.open(transport: socket)
         defer { connection.close() }

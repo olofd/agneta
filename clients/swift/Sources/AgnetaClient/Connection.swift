@@ -26,9 +26,14 @@ public enum ConnectionEvent: Sendable, Equatable {
     private struct Pending {
         let method: String
         let continuation: CheckedContinuation<JSONValue, any Error>
+        let started = ContinuousClock.now
+        var deadline: ContinuousClock.Instant?
         var timer: Task<Void, Never>?
         var sender: Task<Void, Never>?
     }
+    /// The requests that wait for the user, which `agneta/pairingWait` extends, and the margin added to its `seconds`.
+    private static let waitsForUser: Set<String> = ["agneta/pair", "agneta/requestAccess"]
+    private static let pairingWaitMargin: Duration = .seconds(10)
     private var pending: [String: Pending] = [:]
     private var handlers: [String: (UUID, Handler)] = [:]
     private var lastSend: Task<Void, any Error>?
@@ -115,15 +120,7 @@ public enum ConnectionEvent: Sendable, Equatable {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
                 pending[id] = Pending(method: method, continuation: continuation)
-                if timeout > 0 {
-                    pending[id]?.timer = Task { @MainActor [weak self] in
-                        do { try await Task.sleep(for: .seconds(timeout)) } catch { return }
-                        self?.settle(
-                            id,
-                            .failure(
-                                AgnetaError(.timeout, "\(method) timed out after \(timeout) seconds.", method: method)))
-                    }
-                }
+                if timeout > 0 { arm(id, until: .now + .seconds(timeout), seconds: "\(timeout)") }
                 let sent = enqueue(message, text: text, requestID: id)
                 pending[id]?.sender = Task { @MainActor [weak self] in
                     do { try await sent.value } catch { self?.settle(id, .failure(transportError(error))) }
@@ -191,6 +188,28 @@ public enum ConnectionEvent: Sendable, Equatable {
     private func encode(_ value: JSONValue) throws -> String {
         String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
     }
+    /// Times a request out at `deadline` (a deadline rather than a delay: Agneta may extend one waiting for the user),
+    /// saying it waited `seconds`.
+    private func arm(_ id: String, until deadline: ContinuousClock.Instant, seconds: String) {
+        guard let call = pending[id] else { return }
+        call.timer?.cancel()
+        pending[id]?.deadline = deadline
+        let method = call.method
+        pending[id]?.timer = Task { @MainActor [weak self] in
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            self?.settle(
+                id, .failure(AgnetaError(.timeout, "\(method) timed out after \(seconds) seconds.", method: method)))
+        }
+    }
+    /// The user is busy with a request that waits for them: it waits `seconds` more (and a margin), within an hour.
+    private func pairingWait(_ params: JSONValue) {
+        guard let seconds = params["seconds"]?.double, seconds > 0, seconds <= 3600 else { return }
+        let deadline = ContinuousClock.now + .seconds(seconds) + Self.pairingWaitMargin
+        for (id, call) in pending where Self.waitsForUser.contains(call.method) {
+            guard let current = call.deadline, current < deadline else { continue }
+            arm(id, until: deadline, seconds: "\((deadline - call.started).components.seconds)")
+        }
+    }
     private func settle(_ id: String, _ result: Result<JSONValue, any Error>) {
         guard let call = pending.removeValue(forKey: id) else { return }
         call.timer?.cancel(); call.sender?.cancel()
@@ -252,6 +271,7 @@ public enum ConnectionEvent: Sendable, Equatable {
                     _ = try? await enqueue(reply, text: text).value
                 }
             } else {
+                if method == "agneta/pairingWait" { pairingWait(params) }
                 events.emit(.notification(method: method, params: params))
             }
             return

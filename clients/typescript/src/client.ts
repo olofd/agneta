@@ -35,7 +35,7 @@ export interface Timeouts {
   request: number;
   /** The WebSocket upgrade. Default 5 s. */
   connect: number;
-  /** `agneta/pair`: past Agneta's 5-minute approval window. Default 310 s. */
+  /** `agneta/pair` and `agneta/requestAccess`: past Agneta's 5-minute approval window, longer when Agneta says the user is busy with it (`agneta/pairingWait`). Default 310 s. */
   pair: number;
   /** `session/new`, `session/load`, `agneta/fork`, each attempt (an engine starts within 60 s). Default 180 s. */
   session: number;

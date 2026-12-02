@@ -1,5 +1,6 @@
 // Apps asking for access, as the approval window shows them: one at a time, each answered exactly once (by the user,
-// by closing its window, by its app going away, after five minutes, or by Reset), in AgnetaKit's ApprovalQueue.
+// by closing its window, by its app going away, after five minutes, or by Reset), in AgnetaKit's ApprovalQueue. The
+// five minutes start again, and the app hears so, while the user connects a provider from the window.
 import AgnetaKit
 import Foundation
 import Observation
@@ -36,8 +37,13 @@ final class Approvals {
         var remembered = false
     }
 
-    /// A request nobody answers is refused after this long: a window nobody saw shouldn't keep its app waiting.
-    static let timeout: Duration = .seconds(300)
+    /// A request nobody answers is refused after this long: a window nobody saw shouldn't keep its app waiting. It
+    /// starts when the request is shown, and again while the user connects a provider from it.
+    var timeout: Duration = .seconds(300)
+    /// When each request shown is refused unless the user is busy with it.
+    private var deadlines: [UUID: ContinuousClock.Instant] = [:]
+    /// The request whose window the user chose to connect a provider from.
+    private var connectingFrom: UUID?
 
     /// The request on screen; the window's edits change what it allows.
     var current: Request? {
@@ -53,6 +59,11 @@ final class Approvals {
     var order: @MainActor () -> [String] = { [] }
     /// What a set of ticked engines allows (EngineLibrary.allowance).
     var allowance: @MainActor (Set<String>) -> EngineAllowance = { _ in .all }
+    /// Whether the user is connecting a provider (a sign-in under way, or Settings open for a key), which keeps the
+    /// request on screen waiting.
+    var busy: @MainActor () -> Bool = { false }
+    /// Tells a request's app it waits up to this many seconds more (Router.pairingWaits), so it keeps waiting too.
+    var waits: @MainActor (UUID, Int) -> Void = { _, _ in }
 
     /// Asks the user, and waits for the answer: nil for Don't Allow.
     func ask(_ pairing: Router.PairingRequest, allowed: Set<String>, engines: Set<String>, replaces: Bool = false) async
@@ -71,13 +82,36 @@ final class Approvals {
         }
     }
 
-    /// Shows a request, and gives it its five minutes from now: one waiting behind another isn't refused unseen.
+    /// Shows a request, and gives it its five minutes from now: one waiting behind another isn't refused unseen, and
+    /// its app, whose own wait started when it asked, hears that it waits on.
     private func show(_ id: UUID) {
         present(id)
-        _Concurrency.Task { [weak self] in
-            try? await _Concurrency.Task.sleep(for: Self.timeout)
-            self?.settle(id, with: nil)
+        extend(id, from: true)
+        _Concurrency.Task { [weak self] in await self?.expire(id) }
+    }
+
+    /// Refuses a request once its time is up, unless the user is connecting a provider: then it waits on.
+    private func expire(_ id: UUID) async {
+        while let deadline = deadlines[id] {
+            try? await _Concurrency.Task.sleep(until: deadline, clock: .continuous)
+            guard let now = deadlines[id] else { return }
+            if now > deadline { continue }
+            if connectingFrom == id && busy() { extend(id) } else { settle(id, with: nil) }
         }
+    }
+
+    /// Gives a request shown its five minutes again from now, and tells its app.
+    private func extend(_ id: UUID, from start: Bool = false) {
+        guard start || deadlines[id] != nil else { return }
+        deadlines[id] = .now + timeout
+        waits(id, Int(timeout.components.seconds))
+    }
+
+    /// The user chose to connect a provider from the window: the request waits on while they do.
+    func connecting() {
+        guard let id = current?.id else { return }
+        connectingFrom = id
+        extend(id)
     }
 
     /// The user's answer to the request on screen: nil for Don't Allow, else Allow Once (`remember` false) or Always
@@ -95,6 +129,8 @@ final class Approvals {
 
     /// Answers a request, shown or waiting; nil is Don't Allow. Answering one already answered does nothing.
     func settle(_ id: UUID, with answer: Router.PairingAnswer?) {
+        deadlines[id] = nil
+        if connectingFrom == id { connectingFrom = nil }
         guard queue.answer(id, with: answer) else { return }
         dismiss()
         if let next = current?.id {
@@ -106,10 +142,14 @@ final class Approvals {
     /// asked for its kind.
     func providerAdded(_ id: String, kind: AccountKind) {
         if current?.allowed.isEmpty == true || current?.kinds?.contains(kind) == true { current?.allowed.insert(id) }
+        // Signed in: the user has five minutes from now to answer.
+        if let request = current?.id { extend(request) }
     }
 
     /// Refuses every request (Reset).
     func refuseAll() {
+        deadlines = [:]
+        connectingFrom = nil
         queue.refuseAll()
         dismiss()
     }

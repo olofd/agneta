@@ -88,6 +88,45 @@ import Testing
         _ = await answer
     }
 
+    /// A request is refused once its time is up, unless the user is connecting a provider from its window: then it
+    /// waits on, and its app hears so each time; a sign-in that ends gives the user the time again to answer.
+    @Test func aRequestWaitsWhileTheUserConnectsAProvider() async throws {
+        let window = Window(), approvals = desk(window)
+        approvals.timeout = .milliseconds(200)
+        final class User {
+            var busy = false
+            var heard: [Int] = []
+        }
+        let user = User()
+        approvals.busy = { user.busy }
+        approvals.waits = { _, seconds in user.heard.append(seconds) }
+
+        // Unattended: refused when its time is up.
+        let unattended = await approvals.ask(Router.PairingRequest(app: "Left"), allowed: ["a"], engines: [])
+        #expect(unattended == nil && user.heard == [0], "shown: its app hears it waits")
+
+        // Busy, but not from this window (Settings open on its own): refused all the same.
+        user.heard = []
+        user.busy = true
+        let elsewhere = await approvals.ask(Router.PairingRequest(app: "Elsewhere"), allowed: ["a"], engines: [])
+        #expect(elsewhere == nil)
+
+        // Connecting from its window: it outlasts its time, and the app keeps hearing it waits.
+        user.heard = []
+        async let answer = approvals.ask(
+            Router.PairingRequest(app: "Patient"), allowed: [], engines: ["goose", "opencode"])
+        try await Task.sleep(for: .milliseconds(50))
+        approvals.connecting()
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(approvals.current?.app == "Patient", "refused while the user was signing in")
+        #expect(user.heard.count >= 3, "\(user.heard)")
+        user.busy = false
+        approvals.providerAdded("b", kind: .claude)
+        try await Task.sleep(for: .milliseconds(100))
+        approvals.answer(remember: false)
+        #expect(await answer == Router.PairingAnswer(accounts: ["b"], engines: .all, remember: false))
+    }
+
     /// Reset refuses everything, shown or waiting, and closes the window.
     @Test func resetRefusesAll() async throws {
         let window = Window(), approvals = desk(window)

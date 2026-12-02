@@ -4,6 +4,7 @@ Notable changes to `@agneta-ai/client`, newest first. Versions follow [semantic 
 
 ## Unreleased
 
+- Changed: `pair` and `requestAccess` wait as long as Agneta says the user is still busy with them (`agneta/pairingWait`, sent while the user connects a provider from the approval window), plus ten seconds, instead of giving up at `timeouts.pair`.
 - Added: a session stopped by a limit says which: `ended`'s `{ reason: 'stopped', stoppedBy: 'limit' }` and the turn's `stopped` event carry `limit` (`agneta/sessionStopped`'s: which limit, its value, who set it).
 - Changed: a permission handler's `{ optionId }` that the request didn't offer is answered `cancelled`, as in the Swift client, instead of being passed on to the engine.
 - Changed: `reconnect.delay` and `reconnect.maxDelay` must be positive numbers; `delay: 0` retried in a tight loop. A bad value throws `TypeError` when the client is made, as in the Swift client; left `undefined`, they take their defaults.

@@ -103,7 +103,24 @@ extension Router {
     func admits(_ app: UUID, size: Int) -> Bool { size <= concurrency.unpairedFrame || apps[app]?.grant != nil }
 
     func closeIfUnpaired(_ id: UUID) async {
-        if let app = apps[id], app.grant == nil { await hangUp(app, reason: "didn't pair in time") }
+        guard let app = apps[id], app.grant == nil else { return }
+        // Its request is still on screen: the approval window bounds that wait (it may run long while the user connects
+        // a provider from it), so look again later.
+        if pairing[id] != nil {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(30))
+                await self?.closeIfUnpaired(id)
+            }
+            return
+        }
+        await hangUp(app, reason: "didn't pair in time")
+    }
+
+    /// The user is busy with a pairing or more-access request (connecting a provider from the approval window), which
+    /// now waits up to `seconds` more: its app hears `agneta/pairingWait`, so it keeps waiting too.
+    public func pairingWaits(_ request: UUID, seconds: Int) async {
+        guard let app = pairing.first(where: { $0.value == request }).flatMap({ apps[$0.key] }) else { return }
+        try? await app.peer.notify("agneta/pairingWait", ["seconds": .int(Int64(seconds))])
     }
 
     func disconnect(_ app: UUID) async {

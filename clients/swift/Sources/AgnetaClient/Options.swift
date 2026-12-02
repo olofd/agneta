@@ -14,6 +14,8 @@ public struct Timeouts: Sendable {
     /// All durations in seconds. Zero disables a deadline.
     public var connect: TimeInterval = 5
     public var request: TimeInterval = 30
+    /// `agneta/pair` and `agneta/requestAccess`: past Agneta's 5-minute approval window, longer when Agneta says the
+    /// user is busy with it (`agneta/pairingWait`).
     public var pair: TimeInterval = 310
     public var session: TimeInterval = 180
     public var prompt: TimeInterval = 0

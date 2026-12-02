@@ -1788,6 +1788,33 @@ actor FakeEngines: EngineSource {
         #expect(asked.all.count == 1 && withdrawn.all == asked.all)
     }
 
+    /// While the user connects a provider from the approval window, the request outlasts the time an unpaired connection
+    /// gets, and its app hears how much longer it waits (`agneta/pairingWait`), so it doesn't give up meanwhile.
+    @Test func aPairingRequestTheUserIsBusyWithWaitsOn() async throws {
+        let asked = Recorder()
+        let stack = try await Stack.start(
+            port: 47911, concurrency: .init(unpairedFor: .milliseconds(300)),
+            approve: { request in
+                asked.add(request.id.uuidString)
+                try? await Task.sleep(for: .milliseconds(1200)) // the user signs in, then allows it
+                return Router.PairingAnswer(accounts: ["brokered"], remember: false)
+            })
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port), other = AppClient(port: stack.port)
+        defer { app.close(); other.close() }
+        let pairing = Task { try await app.request("agneta/pair", ["name": "Patient"]) }
+        for _ in 0..<40 where asked.all.isEmpty { try await Task.sleep(for: .milliseconds(25)) }
+        let request = try #require(UUID(uuidString: asked.all.first ?? ""))
+        let bystander = Task { try? await other.request("agneta/pair", ["name": "Bystander"]) }
+        for _ in 0..<40 where asked.all.count < 2 { try await Task.sleep(for: .milliseconds(25)) }
+        await stack.router.pairingWaits(request, seconds: 300)
+        let paired = try await pairing.value
+        #expect(paired["token"]?.stringValue != nil, "closed while the user was still deciding")
+        _ = await bystander.value
+        let heard = app.notifications("agneta/pairingWait") + other.notifications("agneta/pairingWait")
+        #expect(heard == [["seconds": 300]], "\(heard)")
+    }
+
     /// One pairing request waits for the user per connection: a second sent at once is refused, so a connection can't
     /// pile windows up on the user, and its disconnect withdraws the one there is. A connection that pairs Allow Once
     /// twice keeps only the second grant: the first isn't kept on, unseen, with its usage.

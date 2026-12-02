@@ -45,6 +45,25 @@ test('a timeout rejects that call only; the connection stays open and a late ans
   assert.equal(await slow, 'late');
 });
 
+test('agneta/pairingWait extends a request waiting for the user, and only that', { timeout: 5000 }, async (t) => {
+  let allow;
+  const agneta = await standIn((message) => {
+    if (message.method === 'agneta/pair') return new Promise((resolve) => { allow = () => resolve({ result: { token: 't' } }); });
+    return new Promise(() => {});
+  });
+  t.after(() => agneta.close());
+  const connection = await Connection.open({ url: agneta.url, requestTimeout: 200 });
+  t.after(() => connection.close());
+  const pair = connection.request('agneta/pair', { name: 'Patient' });
+  const other = connection.request('agneta/catalog', {});
+  while (agneta.received.length < 2) await new Promise((resolve) => setTimeout(resolve, 10));
+  agneta.notify('agneta/pairingWait', { seconds: 1 });
+  await assert.rejects(other, TimeoutError);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  allow();
+  assert.deepEqual(await pair, { token: 't' });
+});
+
 test('an AbortSignal ends a call', async (t) => {
   const agneta = await standIn(() => new Promise(() => {}));
   t.after(() => agneta.close());

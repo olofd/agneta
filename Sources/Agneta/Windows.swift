@@ -641,6 +641,7 @@ extension ApprovalView {
                     }
                     Spacer()
                     Button("Connect") {
+                        model.approvals.connecting()
                         WindowPresenter.shared.lowerApproval()
                         if kind.subscription != nil {
                             model.startSignIn(kind)
@@ -815,7 +816,10 @@ struct NoProviderYet: View {
 
     /// A plan signs in; an API key is entered in Settings → Providers.
     private func connect(_ kind: AccountKind) {
-        if inApproval { WindowPresenter.shared.lowerApproval() }
+        if inApproval {
+            model.approvals.connecting()
+            WindowPresenter.shared.lowerApproval()
+        }
         if kind.subscription != nil {
             model.startSignIn(kind)
         } else {
