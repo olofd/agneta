@@ -145,6 +145,13 @@ public struct SandboxProfile: Sendable {
         return literal ?? url.realFileURL.path(percentEncoded: false).trimmingSuffix("/")
     }
 
+    /// A path as the start of a sandbox regular expression. A `"` would end the rule's `#"…"` (no escape works inside
+    /// it: measured, sandbox-exec then refuses the whole profile), so it's matched as any character: the rules built
+    /// on this are denials, so they cover that path and, at worst, a neighbour that differs only there.
+    static func regexPath(_ path: String) -> String {
+        NSRegularExpression.escapedPattern(for: path).replacingOccurrences(of: "\"", with: ".")
+    }
+
     static func quoted(_ path: String) -> String {
         "\"" + path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
@@ -229,7 +236,7 @@ public struct SandboxProfile: Sendable {
         // an existing repository's config and hooks, and a hook in any repository, a new one included.
         for path in gitMetadata() { rules.append("(deny file-write* (subpath \(Self.quoted(path))))") }
         for root in writable.map(rulePath) {
-            let base = NSRegularExpression.escapedPattern(for: root)
+            let base = Self.regexPath(root)
             rules.append("(deny file-write* (regex #\"^\(base)/(.*/)?\\.git/(.*/)?hooks/(\(Self.gitHooks))$\"))")
         }
         for folder in pinnedFolders() { rules.append("(deny file-write-unlink file-write-create (literal \(folder)))") }
@@ -288,10 +295,12 @@ public struct SandboxProfile: Sendable {
         return rules.joined(separator: "\n") + "\n"
     }
 
-    /// The git metadata of each repository at the top of a writable folder (its submodules' too) that makes git run a
-    /// program: `config` (core.fsmonitor, core.hooksPath, filters, aliases, includes) and `hooks`. Raw paths. A
-    /// repository a session makes itself keeps its config writable (`git init` writes it); its hooks are still kept out
-    /// by name (`render`).
+    /// The git metadata of each repository at the top of a writable folder (its submodules' and worktrees' too) that
+    /// makes git run a program: `config` (core.fsmonitor, core.hooksPath, filters, aliases, includes), `hooks`, and
+    /// `commondir`, which would send git to a config and hooks elsewhere (git writes it only when it makes a worktree).
+    /// Raw paths. A repository a session makes itself keeps its config writable (`git init` writes it); its hooks are
+    /// still kept out by name (`render`). Not covered: repositories deeper in a writable folder, and one a session makes
+    /// inside a repository (docs/ARCHITECTURE.md).
     func gitMetadata() -> [String] {
         var paths: [String] = []
         for root in writable.map(rulePath) {
@@ -300,9 +309,13 @@ public struct SandboxProfile: Sendable {
             guard FileManager.default.fileExists(atPath: git, isDirectory: &isFolder), isFolder.boolValue else {
                 continue
             }
-            let modules = ((try? FileManager.default.contentsOfDirectory(atPath: git + "/modules")) ?? []).sorted()
-            for folder in [git] + modules.map({ git + "/modules/" + $0 }) {
-                paths += ["config", "config.worktree", "hooks"].map { folder + "/" + $0 }
+            func folders(_ name: String) -> [String] {
+                ((try? FileManager.default.contentsOfDirectory(atPath: git + "/" + name)) ?? []).sorted().map {
+                    git + "/" + name + "/" + $0
+                }
+            }
+            for folder in [git] + folders("modules") + folders("worktrees") {
+                paths += ["config", "config.worktree", "hooks", "commondir"].map { folder + "/" + $0 }
             }
         }
         return paths

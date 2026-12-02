@@ -539,6 +539,8 @@ import Testing
     #expect(try run("touch notes.txt") == 0, "the workspace itself is writable")
     #expect(try run("printf '[core]\\n\\tfsmonitor = ./x\\n' >> .git/config") != 0, "appended to .git/config")
     #expect(try run("printf '#!/bin/sh\\n' > .git/hooks/pre-commit") != 0, "planted a git hook")
+    // commondir would send git to a config and hooks of the session's own making, elsewhere in the workspace.
+    #expect(try run("mkdir other && printf '%s\\n' \"$PWD/other\" > .git/commondir") != 0, "redirected git's config")
     #expect(try String(contentsOf: config, encoding: .utf8) == "[core]\n\tbare = false\n")
     #expect(try run("mv .git moved") != 0, "moved the repository's metadata away to replace it")
     // Git itself still works: a new repository, a commit and a branch; that repository's hooks stay out too.
@@ -547,6 +549,33 @@ import Testing
     #expect(try run("cd fresh && \(committer) commit -qm a") == 0)
     #expect(try run("cd fresh && git checkout -qb feature && git status --short") == 0)
     #expect(try run("printf '#!/bin/sh\\n' > fresh/.git/hooks/post-checkout") != 0, "planted a new repository's hook")
+}
+
+/// A writable folder whose path holds a `"`: the profile still loads (a quote inside a rule's regular expression ended
+/// it, and sandbox-exec refused the whole profile: no engine started, no command ran), and git's hooks stay out there.
+@Test func aWorkspaceWhosePathHoldsAQuoteStillWorksAndKeepsHooksOut() throws {
+    let workspace = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-\"quoted\"-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+    ).realFileURL
+    defer { try? FileManager.default.removeItem(at: workspace) }
+    try FileManager.default.createDirectory(
+        at: workspace.appending(path: ".git/hooks"), withIntermediateDirectories: true)
+    func run(_ command: String) throws -> Int32 {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
+        process.arguments = [
+            "-p", SandboxProfile(kind: .tool, writable: [workspace], denied: []).render(), "/bin/sh", "-c", command
+        ]
+        process.currentDirectoryURL = workspace
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+    #expect(try run("touch notes.txt") == 0, "the profile loads and the workspace is writable")
+    #expect(try run("printf '#!/bin/sh\\n' > .git/hooks/pre-commit") != 0, "planted a git hook")
+    #expect(try run("mkdir -p sub/.git/hooks && printf '#!/bin/sh\\n' > sub/.git/hooks/post-checkout") != 0)
 }
 
 /// A contained command can't read (or write) any app's preferences through the preference service, which reads and

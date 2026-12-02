@@ -43,8 +43,7 @@ public enum DeveloperAccess {
     /// app's workspace beside it), as sandbox regular expressions: never reachable under developer access, apart from
     /// the session's own folders inside it.
     public static func agnetaData(home: URL) -> [String] {
-        let library = NSRegularExpression.escapedPattern(
-            for: home.realFileURL.appending(path: "Library").path(percentEncoded: false))
+        let library = SandboxProfile.regexPath(home.realFileURL.appending(path: "Library").path(percentEncoded: false))
         return [
             "^\(library)/(Application Support|Caches|Preferences|HTTPStorages|WebKit)/com\\.objectivecoder\\.agneta",
             "^\(library)/Logs/Agneta"
