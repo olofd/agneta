@@ -477,11 +477,32 @@ test('the app\'s own connect while a quiet reconnect runs connects its own way: 
   assert.equal(client.state, 'connected');
 });
 
+test('the app\'s own connect while a quiet reconnect runs still answers to its signal', { timeout: 5000 }, async (t) => {
+  const { agneta } = await setUp(t);
+  let entered, loads = 0;
+  const started = new Promise((resolve) => { entered = resolve; });
+  const tokens = memoryTokenStore('kept-token');
+  const load = tokens.load.bind(tokens);
+  // The quiet reconnect's token load never answers: only the signal can end the app's connect.
+  tokens.load = async () => { if (++loads === 2) { entered(); await new Promise(() => {}); } return load(); };
+  const client = new AgnetaClient({ name: 'Example', port: agneta.port, reconnect: { delay: 1, maxDelay: 2 }, tokens });
+  t.after(() => client.close());
+  await client.connect();
+  agneta.drop();
+  await started;
+  const controller = new AbortController();
+  const mine = client.connect({ signal: controller.signal });
+  controller.abort();
+  await assert.rejects(mine, (error) => error.name === 'AbortedError');
+});
+
 test('reconnect delays must be positive: a delay of 0 would retry in a tight loop', () => {
   for (const reconnect of [{ delay: 0 }, { delay: -1 }, { maxDelay: Number.NaN }]) {
     assert.throws(() => new AgnetaClient({ name: 'Example', reconnect }), TypeError, JSON.stringify(reconnect));
   }
   assert.ok(new AgnetaClient({ name: 'Example', reconnect: { delay: 10, maxDelay: 100 } }));
+  // Left undefined, as options spread from elsewhere often are: the default.
+  assert.ok(new AgnetaClient({ name: 'Example', reconnect: { delay: undefined, maxDelay: undefined } }));
 });
 
 test('close promptly rejects connect while a token load is still pending', async (t) => {

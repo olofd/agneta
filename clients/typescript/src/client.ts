@@ -254,7 +254,8 @@ export class AgnetaClient extends Emitter<ClientEvents> {
     if (typeof options.reconnect === 'object') {
       // A delay of 0 (or less) would retry in a tight loop after a drop; the Swift client refuses these too.
       for (const [key, value] of Object.entries(options.reconnect)) {
-        if ((key === 'delay' || key === 'maxDelay') && (typeof value !== 'number' || !Number.isFinite(value) || value <= 0)) {
+        // An explicit undefined (options spread from elsewhere) means the default, as leaving it out does.
+        if ((key === 'delay' || key === 'maxDelay') && value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value <= 0)) {
           throw new TypeError(`reconnect.${key} must be a positive number of milliseconds, not ${JSON.stringify(value)}.`);
         }
       }
@@ -311,7 +312,9 @@ export class AgnetaClient extends Emitter<ClientEvents> {
       this.#reconnectGeneration++;
       this.#quiet = false;
       this.#cancelReconnect();
-      return this.#connecting.then(() => undefined, () => undefined).then(() => this.#startConnect(options, false));
+      // The app's signal ends this wait too: the quiet attempt may take as long as Agneta does to answer.
+      const settled = this.#connecting.then(() => undefined, () => undefined);
+      return abortable(settled, options.signal).then(() => this.#startConnect(options, false));
     }
     if (!quiet) { this.#reconnectGeneration++; this.#quiet = false; }
     const connecting = this.#cancellable(options.signal, (signal) => this.#connect({ ...options, signal })).finally(() => { if (this.#connecting === connecting) this.#connecting = null; });

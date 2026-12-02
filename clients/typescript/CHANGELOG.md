@@ -6,11 +6,11 @@ Notable changes to `@agneta-ai/client`, newest first. Versions follow [semantic 
 
 - Added: a session stopped by a limit says which: `ended`'s `{ reason: 'stopped', stoppedBy: 'limit' }` and the turn's `stopped` event carry `limit` (`agneta/sessionStopped`'s: which limit, its value, who set it).
 - Changed: a permission handler's `{ optionId }` that the request didn't offer is answered `cancelled`, as in the Swift client, instead of being passed on to the engine.
-- Changed: `reconnect.delay` and `reconnect.maxDelay` must be positive numbers; `delay: 0` retried in a tight loop. A bad value throws `TypeError` when the client is made, as in the Swift client.
+- Changed: `reconnect.delay` and `reconnect.maxDelay` must be positive numbers; `delay: 0` retried in a tight loop. A bad value throws `TypeError` when the client is made, as in the Swift client; left `undefined`, they take their defaults.
 - Fixed: after `requestAccess` was refused or timed out, `pairingCode` still held the code it had shown.
 - Changed: `waitForProvider(kind, { timeout })` rejects with `TimeoutError` (`kind: 'timeout'`) when its own timeout runs out, as the Swift client throws `.timeout`, so an app can tell it from its own abort (`AbortedError`).
 - Fixed: `params` passed to `newSession`, `loadSession` or `fork` replaced the client's own `cwd`, `sessionId` and `_meta`: a `_meta` there silently dropped the policy, task and results declaration (while the client still treated the results as declared). `params` now only adds, as in the Swift client.
-- Fixed: `connect()` while a reconnect was retrying in the background got that reconnect's outcome: a removed access failed with `NeedsPairingError` instead of opening Agneta's approval window, a stopped Agneta failed without asking `guide`, and the retries went on. The app's own connect now takes over: the reconnect stops, and it connects its own way.
+- Fixed: `connect()` while a reconnect was retrying in the background got that reconnect's outcome: a removed access failed with `NeedsPairingError` instead of opening Agneta's approval window, a stopped Agneta failed without asking `guide`, and the retries went on. The app's own connect now takes over: the reconnect stops, and it connects its own way (its `signal` ends the wait for the reconnect's last attempt too).
 - `requestAccess(scope)` (`agneta/requestAccess`): a paired app asks for more (a provider, an engine, workspace tools, folders, developer access); the user approves in Agneta, and the grant changes in place, with the same token. Resolves with `{ changed, access, unmet }`; a no rejects with `NotAllowedError`. Needs an Agneta that lists `agneta/requestAccess` in its extensions.
 
 ## 0.1.0 (2026-11-22)
