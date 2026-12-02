@@ -234,6 +234,8 @@ export class AgnetaClient extends Emitter<ClientEvents> {
   #operations = new Set<AbortController>();
   /** Reconnecting: never guide (Agneta quit; it comes back when the user opens it), and no progress. */
   #quiet = false;
+  /** Whether the connect in flight is a quiet reconnect (`#reconnectOnce`). */
+  #connectingQuietly = false;
   /** The connect in progress: its progress listener, and whether the user already agreed to update Agneta. */
   #flow: { options: ConnectOptions; updateAsked: boolean } | null = null;
 
@@ -293,11 +295,20 @@ export class AgnetaClient extends Emitter<ClientEvents> {
       if (!quiet) { this.#reconnectGeneration++; this.#cancelReconnect(); this.#quiet = false; }
       return Promise.resolve(this.#access);
     }
-    // One connect at a time: a second call while one runs gets the same outcome.
-    if (this.#connecting) return this.#connecting;
+    // One connect at a time: a second call while one runs gets the same outcome. Not the app's own connect while a
+    // quiet reconnect runs, which never pairs or guides: that one stops reconnecting, lets the attempt finish, and
+    // connects its own way (already connected by then, it has the access at once).
+    if (this.#connecting) {
+      if (quiet || !this.#connectingQuietly) return this.#connecting;
+      this.#reconnectGeneration++;
+      this.#quiet = false;
+      this.#cancelReconnect();
+      return this.#connecting.then(() => undefined, () => undefined).then(() => this.#startConnect(options, false));
+    }
     if (!quiet) { this.#reconnectGeneration++; this.#quiet = false; }
     const connecting = this.#cancellable(options.signal, (signal) => this.#connect({ ...options, signal })).finally(() => { if (this.#connecting === connecting) this.#connecting = null; });
     this.#connecting = connecting;
+    this.#connectingQuietly = quiet;
     return connecting;
   }
 

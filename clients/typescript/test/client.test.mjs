@@ -453,6 +453,29 @@ test('a cancelled automatic reconnect cannot reschedule over a new explicit conn
   assert.equal(loads, 3);
 });
 
+test('the app\'s own connect while a quiet reconnect runs connects its own way: it pairs when the token is refused', async (t) => {
+  const { agneta, state } = await setUp(t);
+  let release, entered, loads = 0;
+  const holding = new Promise((resolve) => { release = resolve; });
+  const started = new Promise((resolve) => { entered = resolve; });
+  const tokens = memoryTokenStore('kept-token');
+  const load = tokens.load.bind(tokens);
+  tokens.load = async () => { if (++loads === 2) { entered(); await holding; } return load(); };
+  const client = new AgnetaClient({ name: 'Example', port: agneta.port, reconnect: { delay: 1, maxDelay: 2 }, tokens });
+  t.after(() => client.close());
+  await client.connect();
+  agneta.drop();
+  await started; // the quiet reconnect waits on the token store
+  state.tokens.clear(); // meanwhile the user removed the app in Agneta
+  const paired = agneta.calls('agneta/pair').length;
+  const mine = client.connect();
+  release();
+  const access = await mine;
+  assert.ok(access);
+  assert.equal(agneta.calls('agneta/pair').length, paired + 1, 'the app\'s connect didn\'t pair');
+  assert.equal(client.state, 'connected');
+});
+
 test('close promptly rejects connect while a token load is still pending', async (t) => {
   const { agneta } = await setUp(t);
   let entered, release;
