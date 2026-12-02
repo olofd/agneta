@@ -233,10 +233,22 @@ extension TraceExport {
 }
 
 extension Traces {
-    /// Every record of a task, or nil if it has no trace.
+    /// Every record of a task, or nil if it has no trace. Read a line at a time: a line that isn't a record (one cut
+    /// short when Agneta stopped mid-write, a character split there) is skipped alone, never the whole trace, and a
+    /// line too long to be one is dropped to its end.
     public func records(task: String) -> [JSONValue]? {
-        guard let text = try? String(contentsOf: file(for: task), encoding: .utf8) else { return nil }
-        return text.split(separator: "\n").compactMap { try? JSONCoding.decode(Data($0.utf8)) }
+        guard let handle = try? FileHandle(forReadingFrom: file(for: task)) else { return nil }
+        defer { try? handle.close() }
+        var splitter = LineSplitter(limit: 64 << 20)
+        var records: [JSONValue] = []
+        func take(_ line: Data) { if let record = try? JSONCoding.decode(line) { records.append(record) } }
+        while true {
+            let chunk = handle.readData(ofLength: 1 << 20)
+            if chunk.isEmpty { break }
+            do { try splitter.push(chunk).forEach(take) } catch { splitter = LineSplitter(limit: 64 << 20) }
+        }
+        splitter.finish().map(take)
+        return records
     }
 }
 

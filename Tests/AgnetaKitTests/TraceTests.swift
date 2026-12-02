@@ -399,6 +399,19 @@ import Testing
         #expect(stub["content"] == nil && stub["oversize"] != nil, "a live reader got the whole oversize record")
     }
 
+    /// A line cut short when Agneta stopped mid-write may end inside a character. It costs only itself: the records
+    /// around it are still read (Task Details, agneta-diag and the diagnostics server read them so), not "no trace".
+    @Test func aBrokenLineCostsOnlyItself() throws {
+        let traces = Traces(folder: try folder())
+        let file = traces.file(for: "t")
+        var data = Data(#"{"v":1,"seq":1,"type":"meta"}"#.utf8) + Data("\n".utf8)
+        data += Data(#"{"v":1,"seq":2,"type":"event","text":"caf"#.utf8) + Data([0xC3]) + Data("\n".utf8)
+        data += Data(#"{"v":1,"seq":3,"type":"end"}"#.utf8) + Data("\n".utf8)
+        try data.write(to: file)
+        let records = try #require(traces.records(task: "t"))
+        #expect(records.map { $0["seq"]?.intValue } == [1, 3])
+    }
+
     /// A trace that can't be written says so instead of pretending to be whole.
     @Test func anUnwritableTraceReportsAProblem() throws {
         let directory = try folder() // a folder where the file should be: it can't be opened for writing

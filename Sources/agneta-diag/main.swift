@@ -57,10 +57,8 @@ let traces = Traces(folder: store.tracesFolder)
 }
 
 @MainActor func records(_ task: String) -> [JSONValue] {
-    guard let text = try? String(contentsOf: traces.file(for: task), encoding: .utf8) else {
-        fail("can't read the trace of \(task)")
-    }
-    return text.split(separator: "\n").compactMap { try? JSONCoding.decode(Data($0.utf8)) }
+    guard let records = traces.records(task: task) else { fail("can't read the trace of \(task)") }
+    return records
 }
 
 @MainActor func json(_ value: JSONValue) -> String {

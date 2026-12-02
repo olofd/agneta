@@ -168,7 +168,8 @@ public final class DiagnosticsMCP: @unchecked Sendable {
                 return "This task ran on a shared engine; its log is shared with other tasks and not shown here."
             }
             let log = EngineHomes.home(root: root, key: key).appending(path: "engine.log")
-            let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+            // Kept under 1 MB by cutting at a byte (EngineSupervisor): a character split there is replaced, not the log.
+            let text = (try? Data(contentsOf: log)).map { String(decoding: $0, as: UTF8.self) } ?? ""
             let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
             let count = min(max(Int(arguments["lines"]?.intValue ?? 100), 1), 2000)
             return text.isEmpty
