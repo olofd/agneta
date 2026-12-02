@@ -153,7 +153,9 @@ struct SharedProbeAdapter: EngineAdapter {
     /// Seconds the engine takes before it answers `initialize`, what it runs first (a trap), and what it does after.
     var startsIn = 0.0
     var prelude = ""
-    var then = "exec cat > /dev/null"
+    /// After answering it reads until its input ends, its output kept open as a real engine's is (closing it, as
+    /// `exec cat > /dev/null` did, ends its connection: such an engine is replaced, not reused).
+    var then = "while IFS= read -r _; do :; done"
     var probe: ProbeAdapter {
         ProbeAdapter(
             script: prelude + "\nsleep \(startsIn)\n" + """

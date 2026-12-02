@@ -1178,7 +1178,7 @@ actor FakeEngines: EngineSource {
     /// opened under. Stopping an app's sessions (it disconnected, or lost its access) waits on each engine in turn, and
     /// a turn admitted meanwhile, its app already gone, must not reach its engine.
     @Test func aTurnAdmittedAfterItsAppWentNeverReachesTheEngine() async throws {
-        let stack = try await Stack.start(port: 47702, concurrency: .init(global: 8, perAccount: 1, queue: 8))
+        let stack = try await Stack.start(port: 47902, concurrency: .init(global: 8, perAccount: 1, queue: 8))
         defer { stack.stop() }
         let busy = AppClient(port: stack.port), leaving = AppClient(port: stack.port)
         defer { busy.close(); leaving.close() }
@@ -1203,7 +1203,7 @@ actor FakeEngines: EngineSource {
     /// end another way and the app resume it under the same id: that resumed session is the app's, and Stop's end,
     /// when its wait is over, leaves it alone.
     @Test func aStopThatWaitedLeavesTheResumedSessionAlone() async throws {
-        let stack = try await Stack.start(port: 47704)
+        let stack = try await Stack.start(port: 47904)
         defer { stack.stop() }
         let app = AppClient(port: stack.port)
         defer { app.close() }
@@ -1777,7 +1777,7 @@ actor FakeEngines: EngineSource {
     @Test func aConnectionAsksToPairOnceAtATime() async throws {
         let asked = Recorder()
         let stack = try await Stack.start(
-            port: 47703,
+            port: 47903,
             approve: { request in
                 asked.add(request.id.uuidString)
                 try? await Task.sleep(for: .milliseconds(300))

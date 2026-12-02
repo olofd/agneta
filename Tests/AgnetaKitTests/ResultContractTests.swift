@@ -93,7 +93,7 @@ import Testing
     /// searched for every value masked, so an app opening a session per document would otherwise slow every trace
     /// for as long as Agneta runs.
     @Test func aSessionsMasksGoWithIt() async throws {
-        let stack = try await Stack.start(port: 47707)
+        let stack = try await Stack.start(port: 47907)
         defer { stack.stop() }
         let app = AppClient(port: stack.port)
         defer { app.close() }

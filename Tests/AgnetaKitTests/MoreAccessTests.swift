@@ -102,7 +102,7 @@ import Testing
     @Test func developerAccessWithoutWorkspaceToolsIsntAskedFor() async throws {
         let asked = Recorder()
         let stack = try await Stack.start(
-            port: 47706,
+            port: 47906,
             approve: { request in
                 asked.add(request.current == nil ? "pair" : "more")
                 return Router.PairingAnswer(accounts: ["brokered"], remember: true, sandbox: .developer)
@@ -124,7 +124,7 @@ import Testing
     @Test func aSettingsChangeWhileTheWindowIsOpenStays() async throws {
         let router = LockedValue<Router?>(nil)
         let stack = try await Stack.start(
-            port: 47700,
+            port: 47900,
             approve: { request in
                 guard let current = request.current else {
                     return Router.PairingAnswer(
@@ -158,7 +158,7 @@ import Testing
     @Test func twoRequestsAtOnceAskTheUserOnce() async throws {
         let asked = Recorder()
         let stack = try await Stack.start(
-            port: 47701,
+            port: 47901,
             approve: { request in
                 guard request.current != nil else {
                     return Router.PairingAnswer(accounts: ["brokered"], remember: true)

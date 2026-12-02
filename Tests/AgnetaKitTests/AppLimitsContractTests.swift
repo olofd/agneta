@@ -238,7 +238,7 @@ final class TestClock: @unchecked Sendable {
     /// there) and then fails gives its new-task count back where the count went, not to the grant that's gone: the new
     /// grant isn't left one task short until the hour is over.
     @Test func aTaskThatFailsAfterItsAppPairedAgainGivesItsCountBack() async throws {
-        let stack = try await Stack.start(port: 47705)
+        let stack = try await Stack.start(port: 47905)
         defer { stack.stop() }
         let app = AppClient(port: stack.port)
         defer { app.close() }
