@@ -31,14 +31,16 @@ import Testing
             Issue.record("listened on a port nc holds")
         } catch {
             let problem = PortInUse.problem(error, port: port, holder: seen)
-            #expect(problem == "nc is using port \(port), which apps connect to Agneta on. Quit it, then choose Try Again.")
+            #expect(
+                problem == "nc is using port \(port), which apps connect to Agneta on. Quit it, then choose Try Again.")
         }
     }
 
     @Test func wordsForEveryCase() {
         #expect(
             PortInUse.problem(NWError.posix(.EADDRINUSE), port: 47321, holder: nil)
-                == "Another program is using port 47321, which apps connect to Agneta on. Quit it, then choose Try Again.")
+                == "Another program is using port 47321, which apps connect to Agneta on. Quit it, then choose Try Again."
+        )
         #expect(
             PortInUse.problem(NWError.posix(.EACCES), port: 47321, holder: nil)
                 .hasPrefix("Agneta couldn't open port 47321, which apps connect to it on ("))

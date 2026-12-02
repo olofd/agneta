@@ -23,7 +23,8 @@ enum PortInUse {
         var buffer = [CChar](repeating: 0, count: Int(4 * MAXPATHLEN))
         let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
         guard length > 0 else { return nil }
-        return name(ofProgramAt: String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self))
+        return name(
+            ofProgramAt: String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self))
     }
 
     /// A program's name as the user knows it: its outermost app bundle's ("Docker" for a helper inside Docker.app),
