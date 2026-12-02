@@ -151,7 +151,7 @@ Non-object roots are wrapped and unwrapped, including local references; saved sc
 
 Set `ClientOptions.permissions` or `SessionOptions.permissions` to an async handler returning `.allow`, `.reject`, `.cancel` or `.option(id)`. Once-options are preferred. Without a handler, or if it throws, permission is rejected. The library installs no filesystem or terminal handlers; unsupported incoming requests get JSON-RPC `-32601`.
 
-`session.readTrace`/`client.readTrace` read a page; `client.traceRecords(id, after:types:limit:)` is a lazy paged sequence. Nonadvancing pages fail instead of looping. Set `SessionOptions.trace` for live records, attach `onEvent` before opening to receive early records, and recover a live overflow from its cursor. Trace timestamps/sequence integers stay 64-bit integers.
+`session.readTrace`/`client.readTrace` read a page; `client.traceRecords(id, after:types:limit:)` is a lazy paged sequence: it ends at the newest record (for a task still running, read again from its last `seq` for more), and a page whose records don't move the cursor fails instead of looping. Set `SessionOptions.trace` for live records, attach `onEvent` before opening to receive early records, and recover a live overflow from its cursor. Trace timestamps/sequence integers stay 64-bit integers.
 
 ## Raw access and reconnection
 

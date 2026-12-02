@@ -431,7 +431,10 @@ public struct TraceRecords: AsyncSequence, Sendable {
                 complete = page.complete
                 buffer = page.records; index = 0
                 if !page.complete {
-                    guard let next = page.next ?? page.records.last?.seq, next > after else {
+                    let next = page.next ?? page.records.last?.seq
+                    // Caught up with a task still running: nothing new yet ends the sequence (read again later for more).
+                    if page.records.isEmpty, next == nil || next == after { return nil }
+                    guard let next, next > after else {
                         throw AgnetaError(.protocolViolation, "Trace pagination did not advance.")
                     }
                     after = next

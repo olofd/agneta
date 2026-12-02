@@ -179,11 +179,31 @@ import Testing
         var records: [TraceRecord] = []
         for try await record in client.traceRecords("s1") { records.append(record) }
         #expect(records.count == 1); #expect(records[0].raw["mono"]?.integer == 9_007_199_254_740_993)
+        // Records that don't move the cursor: the server is wrong, and reading would never end.
         host.overrides = { _, message, socket in
-            socket.reply(message, result: ["records": [], "next": 0, "complete": false]); return true
+            socket.reply(message, result: ["records": [["seq": 1, "type": "meta"]], "next": 0, "complete": false])
+            return true
         }
         await expectKind(.protocolViolation) {
             for try await _ in client.traceRecords("s1") {}
         }
+    }
+    /// A running task's trace, read up to its newest record: Agneta answers the next page with no records, `next` equal
+    /// to `after` and `complete: false` (Traces.read). That's "nothing new yet", not a server that fails to advance;
+    /// APP_PROTOCOL.md says traces read "for running and finished tasks".
+    @Test func readingARunningTasksTraceEndsWhenCaughtUp() async throws {
+        let host = StandIn(), client = try host.client()
+        defer { client.close() }
+        _ = try await client.connect()
+        host.overrides = { method, message, socket in
+            guard method == "agneta/trace/read" else { return false }
+            let after = message["params"]?["after"]?.integer ?? 0
+            let records: JSONValue = after < 5 ? [["seq": 5, "type": "meta"]] : []
+            socket.reply(message, result: ["records": records, "next": 5, "complete": false])
+            return true
+        }
+        var records: [TraceRecord] = []
+        for try await record in client.traceRecords("s1") { records.append(record) }
+        #expect(records.map { $0.raw["seq"]?.integer } == [5])
     }
 }
