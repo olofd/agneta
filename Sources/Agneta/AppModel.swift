@@ -224,9 +224,18 @@ final class AppModel {
                 for await connection in server.connections { _Concurrency.Task { await router.serve(connection) } }
             }
         } catch {
-            serverProblem = "Agneta couldn't open its connection for apps (port \(port) may be in use)."
             log.error("server-unavailable", ["port": .int(Int64(port)), "reason": .string("\(error)")])
+            let port = Int(port)
+            let holder = await _Concurrency.Task.detached { PortInUse.holder(of: port) }.value
+            serverProblem = PortInUse.problem(error, port: port, holder: holder)
         }
+    }
+
+    /// Try Again after the port apps connect to was taken: once whatever held it has quit.
+    func listenAgain() {
+        guard let runtime, server == nil, portProblem == nil else { return }
+        serverProblem = nil
+        _Concurrency.Task { await listen(runtime.router) }
     }
 
     /// Quitting: stops listening now, and returns the rest (stopping engines and recording their tasks), which needs
@@ -598,8 +607,7 @@ final class AppModel {
                 alert.informativeText =
                     "It can't connect until Agneta quits, but its access would come back after that. Try Remove Access again.\n\n\(error.localizedDescription)"
                 // It comes after the click, once saving failed: in front, not behind whatever the user went on to.
-                NSApp.activate()
-                alert.runModal()
+                alert.runInFront()
             }
         }
     }
@@ -613,8 +621,7 @@ final class AppModel {
             alert.messageText = "Agneta can't add a provider now"
             alert.informativeText =
                 (storeProblem ?? "Agneta's data isn't open.") + " Reset Agneta in Settings → Privacy, then try again."
-            NSApp.activate()
-            alert.runModal()
+            alert.runInFront()
             return
         }
         var record = existing ?? AccountRecord(kind: kind, label: kind.provider)
@@ -841,7 +848,7 @@ final class AppModel {
             alert.messageText = "Some sign-ins may still be in your Keychain"
             alert.informativeText = "Agneta reset everything else.\n\n" + explanation
             alert.addButton(withTitle: "OK")
-            alert.runModal()
+            alert.runInFront()
         }
     }
 
@@ -912,7 +919,7 @@ final class AppModel {
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Reset Agneta")
         alert.buttons.last?.hasDestructiveAction = true
-        if alert.runModal() == .alertSecondButtonReturn { _Concurrency.Task { await resetAgneta() } }
+        if alert.runInFront() == .alertSecondButtonReturn { _Concurrency.Task { await resetAgneta() } }
     }
 
     func retryReset() {
@@ -963,10 +970,14 @@ final class AppModel {
             return ("Sign-ins may remain in your Keychain", explanation, "Dismiss", { self.dismissLeftoverSignIns() })
         }
         if let problem = serverProblem {
-            return (
-                "Apps can't connect", problem, "Settings",
-                { WindowPresenter.shared.showSettings(self, section: .general) }
-            )
+            // A port set for an isolated instance is fixed where it's started; one that was taken can be tried again.
+            if portProblem != nil {
+                return (
+                    "Apps can't connect", problem, "Settings",
+                    { WindowPresenter.shared.showSettings(self, section: .general) }
+                )
+            }
+            return ("Apps can't connect", problem, "Try Again", { self.listenAgain() })
         }
         if let problem = traceProblem {
             return (

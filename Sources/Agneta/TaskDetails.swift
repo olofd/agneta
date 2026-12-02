@@ -211,7 +211,7 @@ extension AppModel {
             let alert = NSAlert()
             alert.messageText = "Agneta couldn't export the diagnostics"
             alert.informativeText = failure
-            alert.runModal()
+            alert.runInFront()
         }
     }
 }

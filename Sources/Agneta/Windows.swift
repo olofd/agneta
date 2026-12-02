@@ -198,8 +198,7 @@ final class WindowPresenter {
             : model.updates.unavailableReason
         alert.addButton(withTitle: "OK")
         if model.isDevelopment { alert.addButton(withTitle: "Open Releases") }
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertSecondButtonReturn,
+        if alert.runInFront() == .alertSecondButtonReturn,
             let url = URL(string: "https://github.com/olofd/agneta/releases/latest")
         {
             NSWorkspace.shared.open(url)
@@ -221,8 +220,7 @@ final class WindowPresenter {
         alert.informativeText = running.map { "• \($0.title) (\($0.app))" }.joined(separator: "\n")
         alert.addButton(withTitle: button)
         alert.addButton(withTitle: "Cancel")
-        NSApp.activate(ignoringOtherApps: true)
-        return alert.runModal() == .alertFirstButtonReturn
+        return alert.runInFront() == .alertFirstButtonReturn
     }
 }
 
@@ -1251,7 +1249,7 @@ struct SettingsView: View {
         alert.addButton(withTitle: "Rename")
         alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = field
-        if alert.runModal() == .alertFirstButtonReturn { model.rename(account, to: field.stringValue) }
+        if alert.runInFront() == .alertFirstButtonReturn { model.rename(account, to: field.stringValue) }
     }
 
     /// Asks before removing an app's access: its tasks stop, and it has to ask again. Cancel is the Return default.
@@ -1265,7 +1263,7 @@ struct SettingsView: View {
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Remove Access")
         alert.buttons.last?.hasDestructiveAction = true
-        if alert.runModal() == .alertSecondButtonReturn { model.removeAccess(grant.id) }
+        if alert.runInFront() == .alertSecondButtonReturn { model.removeAccess(grant.id) }
     }
 
     private func confirmSignOut(_ account: AccountRecord) {
@@ -1277,7 +1275,7 @@ struct SettingsView: View {
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Sign Out")
         alert.buttons.last?.hasDestructiveAction = true
-        if alert.runModal() == .alertSecondButtonReturn { model.signOut(account) }
+        if alert.runInFront() == .alertSecondButtonReturn { model.signOut(account) }
     }
 
     /// Engines: each kind of provider's default (tasks that don't pick an engine run on it), and what each engine is,
@@ -1616,7 +1614,7 @@ struct SettingsView: View {
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Clear History")
         alert.buttons.last?.hasDestructiveAction = true
-        if alert.runModal() == .alertSecondButtonReturn { model.clearHistory() }
+        if alert.runInFront() == .alertSecondButtonReturn { model.clearHistory() }
     }
 
     private func confirmReset() { model.confirmReset() }

@@ -404,3 +404,13 @@ enum CostText {
         return plan ? "\(amount) at API prices (your plan covers it)" : amount
     }
 }
+
+extension NSAlert {
+    /// Shows the alert in front of every app, and waits for the answer. Agneta lives in the menu bar and is often not
+    /// the active app when an alert comes (after a click in its panel, or once work in the background finished), and an
+    /// inactive app's alert opens behind the others' windows, where the user never sees it.
+    @MainActor @discardableResult func runInFront() -> NSApplication.ModalResponse {
+        NSApp.activate(ignoringOtherApps: true)
+        return runModal()
+    }
+}

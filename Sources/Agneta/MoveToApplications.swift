@@ -180,8 +180,7 @@ enum MoveToApplications {
         alert.addButton(withTitle: "Not Now")
         alert.showsSuppressionButton = true
         alert.suppressionButton?.title = "Don't ask again"
-        NSApp.activate(ignoringOtherApps: true)
-        let answer = alert.runModal()
+        let answer = alert.runInFront()
         if alert.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: suppressedKey) }
         guard answer == .alertFirstButtonReturn else {
             model.log.log("move-to-applications", ["outcome": "declined", "placement": .string("\(placement)")])
@@ -196,7 +195,7 @@ enum MoveToApplications {
                 failed.messageText = "Agneta couldn't move itself"
                 failed.informativeText =
                     "\(error.localizedDescription)\n\nQuit Agneta, drag it into Applications yourself, and open it from there."
-                failed.runModal()
+                failed.runInFront()
                 return false
             }
             model.log.log(
