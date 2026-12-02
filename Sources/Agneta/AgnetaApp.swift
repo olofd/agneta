@@ -11,6 +11,18 @@ struct AgnetaApp: App {
     var body: some Scene {
         // All windows are AppKit (StatusItemController, WindowPresenter); SwiftUI needs one scene.
         Settings { EmptyView() }
+            // Its main menu's keys still work while an Agneta window is in front: ⌘, opens Agneta's Settings (not this
+            // empty scene), and ⌘Q asks about running tasks first, as Quit in the panel does.
+            .commands {
+                CommandGroup(replacing: .appSettings) {
+                    Button("Settings…") { WindowPresenter.shared.showSettings(delegate.model) }
+                        .keyboardShortcut(",")
+                }
+                CommandGroup(replacing: .appTermination) {
+                    Button("Quit Agneta") { WindowPresenter.shared.quit(delegate.model) }
+                        .keyboardShortcut("q")
+                }
+            }
     }
 }
 
