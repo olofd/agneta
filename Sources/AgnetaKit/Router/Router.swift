@@ -253,6 +253,8 @@ public actor Router {
     var deletedSessions: [String: Set<String>] = [:]
     var apps: [UUID: App] = [:]
     var tokens: [String: Grant] = [:] // token hash → grant
+    /// Meters an app's re-pairing moved to its new grant (Router+AppLimits `recount`): old → new.
+    var recountedMeters: [String: String] = [:]
     var infos: [String: SessionInfo] = [:]
     var onEvent: @Sendable (Event) -> Void = { _ in }
     var sessions: [String: Session] = [:]

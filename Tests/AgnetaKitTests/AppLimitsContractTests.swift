@@ -234,6 +234,32 @@ final class TestClock: @unchecked Sendable {
         #expect(outcomes.count(where: { $0 }) == 3)
     }
 
+    /// A task still starting when its app pairs again (an app Agneta can't verify gets a new grant, and its usage moves
+    /// there) and then fails gives its new-task count back where the count went, not to the grant that's gone: the new
+    /// grant isn't left one task short until the hour is over.
+    @Test func aTaskThatFailsAfterItsAppPairedAgainGivesItsCountBack() async throws {
+        let stack = try await Stack.start(port: 47705)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Again")
+        let first = try await Self.grant(stack, "Again")
+        try await stack.router.setLimits(grant: first, limits: AppLimits(newTasks: .init(max: 1, period: .hour)))
+        await stack.engines.starting(takes: .milliseconds(600))
+        let starting = Task { try? await stack.session(app, account: "brokered") }
+        try await Task.sleep(for: .milliseconds(200))
+        let other = AppClient(port: stack.port)
+        defer { other.close() }
+        try await other.pairAndInitialize("Again") // replaces the grant: the starting task's app has lost it
+        #expect(await starting.value == nil)
+        let renewed = try await Self.grant(stack, "Again")
+        #expect(renewed != first)
+        try await Task.sleep(for: .milliseconds(800)) // its launch ends, and it's refused: the app has lost its grant
+        #expect(await stack.router.appStatus(grant: renewed).started == 0, "the failed task still counts")
+        await stack.engines.starting(takes: .zero)
+        _ = try await stack.session(other, account: "brokered") // the one new task the hour allows
+    }
+
     @Test func limitsTravelWithTheApp() async throws {
         let answers = RememberAnswers([true, false])
         let stack = try await Stack.start(

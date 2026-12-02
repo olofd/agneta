@@ -162,11 +162,20 @@ extension Router {
         return at
     }
 
-    func refundTask(meter id: String, at date: Date) { meters[id]?.taskRefunded(startedAt: date) }
+    func refundTask(meter id: String, at date: Date) { meters[meter(now: id)]?.taskRefunded(startedAt: date) }
+
+    /// Where a meter's usage counts now: an app that paired again under a new grant moved it there (`recount`), and a
+    /// task that started before refunds or commits where its reservation went.
+    func meter(now id: String) -> String {
+        var id = id, seen: Set<String> = []
+        while let next = recountedMeters[id], seen.insert(id).inserted { id = next }
+        return id
+    }
 
     /// An app paired again under a new grant: what counted toward the old one counts toward the new one from now on,
     /// its running turns, waiting turns and Allow Once grants included.
     func recount(from old: String, to new: String) {
+        recountedMeters[old] = new
         if let usage = meters.removeValue(forKey: old) { meters[new] = usage }
         for (id, session) in sessions where session.meter == old { sessions[id]?.meter = new }
         for (id, turn) in runningTurns where turn.meter == old { runningTurns[id]?.meter = new }
@@ -176,7 +185,8 @@ extension Router {
     }
 
     /// The task counted at `date` started: it's saved with the app's usage.
-    func taskCommitted(meter id: String, at date: Date) {
+    func taskCommitted(meter given: String, at date: Date) {
+        let id = meter(now: given)
         onEvent(.appUsage(grant: id, hour: AppMeter.hour(of: date), usage: AppMeter.Usage(tasks: 1)))
     }
 
