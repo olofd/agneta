@@ -714,6 +714,7 @@ public actor Router {
         }
         // Its usage goes with it, its stopped turns' included, unless an Allow Once grant still counts against it.
         if !tokens.values.contains(where: { $0.meter == id }) { meters[id] = nil }
+        removeBuildCaches(of: id)
     }
 
     /// Ends everything for Reset: no grant works, every session stops, every app connection closes,

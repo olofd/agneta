@@ -166,13 +166,7 @@ extension Router {
                 ).rpcError)
         }
         // Developer access builds with the app's own caches, warm across its sessions and apart from the user's.
-        if policy.sandbox == .developer {
-            let root =
-                context.appWorkspaces
-                ?? FileManager.default.temporaryDirectory.appending(path: "agneta-apps", directoryHint: .isDirectory)
-            policy.buildCaches = root.realFileURL.appending(
-                path: ".build-caches/\(grant.id)", directoryHint: .isDirectory)
-        }
+        if policy.sandbox == .developer { policy.buildCaches = Self.buildCaches(of: grant.id, in: context) }
         // A contained task's sockets and ports: within its folders, or the app's own (ToolReach). Last, since it waits:
         // the probes run off the router (one app's slow or silent servers never hold up another's), and nothing after
         // them reads the router's state. What a later step needs is checked again after its own waits (`refusal`).
@@ -842,5 +836,20 @@ extension Router {
                     "msToInitialize": .double((startMs * 10).rounded() / 10)
                 ])
         }
+    }
+
+    /// Where an app's build caches are (developer access): kept across its sessions, until its grant goes.
+    static func buildCaches(of grant: String, in context: PolicyContext) -> URL {
+        let root =
+            context.appWorkspaces
+            ?? FileManager.default.temporaryDirectory.appending(path: "agneta-apps", directoryHint: .isDirectory)
+        return root.realFileURL.appending(path: ".build-caches/\(grant)", directoryHint: .isDirectory)
+    }
+
+    /// Deletes a grant's build caches once it's gone and its sessions have stopped: off the router, since they can
+    /// hold gigabytes. Removing a folder removes the links in it, never what they point to.
+    func removeBuildCaches(of grant: String) {
+        let folder = Self.buildCaches(of: grant, in: context)
+        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
     }
 }

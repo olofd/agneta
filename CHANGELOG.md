@@ -11,6 +11,7 @@ Notable changes to Agneta, newest first. Versions follow [semantic versioning](h
 - **Clearer words.** Settings' footers read from the left; the Engines pane says what Goose means for a Claude plan where you choose it; the approval window says what developer access lets tasks do without "Like Terminal"; costs on a plan say they're at API prices and covered by it; a failed download or sign-in says why, and a failed sign-in can be tried again from its window.
 - **Fewer stalls.** An update waits for running tasks only, not open idle ones. Stopping many stuck tasks takes as long as one. A failed resume no longer keeps a provider's turn slot until Agneta restarts. Reading the signature of an app that pairs or connects no longer holds up every other app.
 - An app's request in the approval window no longer runs out while you connect a provider from it: it waits for the sign-in, and gives you five minutes from then to answer.
+- **Less left behind.** An engine's earlier versions are deleted once an update has installed the new one, and so is a download Agneta quit in the middle of (each version of Codex's runtime is hundreds of MB). An app's build caches are deleted with its access.
 - ⌘Q asks about running tasks, and ⌘, opens Agneta's Settings. Clicking a running task in the panel opens it. VoiceOver hears a provider's badges and the menu bar item's.
 
 **For apps**

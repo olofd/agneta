@@ -133,7 +133,8 @@ extension Router {
     func disconnect(_ app: UUID) async {
         apps.removeValue(forKey: app)
         if let request = pairing.removeValue(forKey: app) { onEvent(.pairingWithdrawn(request)) }
-        if let hash = onceTokens.removeValue(forKey: app) { tokens.removeValue(forKey: hash) }
+        // Allow Once ends with its connection, and its build caches with it.
+        let once = onceTokens.removeValue(forKey: app).flatMap { tokens.removeValue(forKey: $0) }
         // Each closed on its engine at once (one that doesn't answer takes seconds), then ended.
         await withTaskGroup(of: Void.self) { group in
             for (id, session) in sessions where session.app == app {
@@ -145,6 +146,7 @@ extension Router {
                 }
             }
         }
+        if let once { removeBuildCaches(of: once.id) }
     }
 
     /// Everything that changes the router's state happens before the first wait, so a load or new session
@@ -348,11 +350,14 @@ extension Router {
             }
             tokens[hash] = grant
             // An Allow Once token this connection held before ends: it was for this connection, which holds this one now.
+            var endedOnce: Grant?
             if let earlierOnce = onceTokens.removeValue(forKey: appID), earlierOnce != hash {
-                tokens.removeValue(forKey: earlierOnce)
+                endedOnce = tokens.removeValue(forKey: earlierOnce)
             }
             if !answer.remember { onceTokens[appID] = hash }
             await move(appID, to: grant) // the live entry, not a copy from before the approval
+            // Its tasks stopped with the move: its build caches go too.
+            if let endedOnce, endedOnce.id != grant.id { removeBuildCaches(of: endedOnce.id) }
             onEvent(
                 .paired(tokenHash: hash, grant: grant, replaced: earlier.flatMap { $0.id == grant.id ? nil : $0.id }))
             // The app's other connections on the earlier grant: a renewed one's get what was just allowed (their

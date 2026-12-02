@@ -1837,6 +1837,48 @@ actor FakeEngines: EngineSource {
         #expect(try await paired["token"]?.stringValue != nil)
     }
 
+    /// An app's build caches go with its access: when the user removes it, and when an Allow Once connection ends.
+    @Test func buildCachesGoWithTheirGrant() async throws {
+        let stack = try await Stack.start(
+            port: 47913, appWorkspaces: true,
+            approve: { request in Router.PairingAnswer(accounts: ["brokered"], remember: request.app != "Once") })
+        defer { stack.stop() }
+        let context = await stack.router.context
+        func caches(of grant: String) throws -> URL {
+            let folder = Router.buildCaches(of: grant, in: context)
+            try FileManager.default.createDirectory(
+                at: folder.appending(path: "npm"), withIntermediateDirectories: true)
+            try Data("cached".utf8).write(to: folder.appending(path: "npm/package.tgz"))
+            return folder
+        }
+        func gone(_ folder: URL) async throws -> Bool {
+            for _ in 0..<40 where FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            return !FileManager.default.fileExists(atPath: folder.path(percentEncoded: false))
+        }
+        // Always Allow, then Remove Access.
+        let kept = AppClient(port: stack.port)
+        defer { kept.close() }
+        try await kept.pairAndInitialize("Kept")
+        let grant = try #require(await stack.router.tokens.values.first { $0.app == "Kept" }?.id)
+        let keptCaches = try caches(of: grant)
+        let other = try caches(of: "another-app")
+        await stack.router.revoke(grant: grant)
+        #expect(try await gone(keptCaches), "Remove Access left the app's build caches")
+
+        // Allow Once: they go when its connection does.
+        let once = AppClient(port: stack.port)
+        let paired = try await once.request("agneta/pair", ["name": "Once"])
+        let token = try #require(paired["token"]?.stringValue)
+        _ = try await once.request("initialize", ["protocolVersion": 1, "_meta": ["agneta": ["token": .string(token)]]])
+        let onceGrant = try #require(await stack.router.tokens.values.first { $0.app == "Once" }?.id)
+        let onceCaches = try caches(of: onceGrant)
+        once.close()
+        #expect(try await gone(onceCaches), "an Allow Once connection's build caches outlived it")
+        #expect(FileManager.default.fileExists(atPath: other.path(percentEncoded: false)), "another app's went too")
+    }
+
     /// One pairing request waits for the user per connection: a second sent at once is refused, so a connection can't
     /// pile windows up on the user, and its disconnect withdraws the one there is. A connection that pairs Allow Once
     /// twice keeps only the second grant: the first isn't kept on, unseen, with its usage.

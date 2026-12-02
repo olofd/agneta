@@ -188,6 +188,44 @@ import Testing
         #expect(installer.verified("codex-cli", executable: "bin/codex") == nil)
     }
 
+    /// Earlier pins' versions go once the pinned one is installed (until then one shows the program was installed, to
+    /// follow a new pin), and so do installs Agneta quit in the middle of; a program the lock doesn't pin is left alone.
+    @Test func earlierVersionsAndUnfinishedInstallsAreRemoved() throws {
+        let root = FileManager.default.temporaryDirectory.appending(
+            path: "agneta-runtime-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+        ).realFileURL
+        defer { try? FileManager.default.removeItem(at: root) }
+        let runtimes = root.appending(path: "Runtimes", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: runtimes, withIntermediateDirectories: true)
+        let lock = root.appending(path: "codex-cli.lock")
+        let asset: JSONValue = ["url": "https://example.com/codex.tar.gz", "sha256": "00"]
+        try JSONCoding.encode(
+            ["engine": "codex-cli", "version": "2", "assets": .object([RuntimeInstaller.architecture: asset])]
+                as JSONValue
+        ).write(to: lock)
+        let fm = FileManager.default
+        for folder in ["codex-cli/1", "codex-cli/.1-old-AB12", "unpinned/7", ".staging-CD34/bin"] {
+            try fm.createDirectory(at: runtimes.appending(path: folder), withIntermediateDirectories: true)
+        }
+        func here(_ path: String) -> Bool {
+            fm.fileExists(atPath: runtimes.appending(path: path).path(percentEncoded: false))
+        }
+        let installer = RuntimeInstaller(lockFile: lock, runtimes: runtimes)
+
+        installer.pruneOlder("codex-cli")
+        #expect(here("codex-cli/1"), "the only install was removed before its successor was here")
+
+        try fm.createDirectory(at: runtimes.appending(path: "codex-cli/2"), withIntermediateDirectories: true)
+        installer.pruneOlder("codex-cli")
+        installer.pruneOlder("unpinned")
+        RuntimeInstaller.removeLeftovers(in: runtimes)
+        #expect(
+            try fm.contentsOfDirectory(atPath: runtimes.appending(path: "codex-cli").path(percentEncoded: false)) == [
+                "2"
+            ])
+        #expect(here("unpinned/7") && !here(".staging-CD34"))
+    }
+
     /// Codex's runtime: a program (node) with a folder beside it (codex-acp), installed together under the lock's name.
     @Test func installsAProgramWithWhatSitsBesideIt() async throws {
         let root = FileManager.default.temporaryDirectory.appending(

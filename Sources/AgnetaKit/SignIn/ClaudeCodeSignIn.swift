@@ -101,6 +101,29 @@ public struct RuntimeInstaller: Sendable {
         return Self.isInstalled(executable: program, folder: folder, asset: asset) ? program : nil
     }
 
+    /// Removes what earlier pins left of `name` (other versions, and copies moved aside), once its pinned version is
+    /// installed: until then an earlier version stays, which shows the program was installed (to follow a new pin).
+    /// Nothing in this process runs a version other than its pin.
+    public func pruneOlder(_ name: String) {
+        guard let asset = try? asset(name) else { return }
+        let parent = runtimes.appending(path: name, directoryHint: .isDirectory)
+        let current = parent.appending(path: asset.version, directoryHint: .isDirectory)
+        guard FileManager.default.fileExists(atPath: current.path(percentEncoded: false)) else { return }
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: parent.path(percentEncoded: false))) ?? []
+        for entry in entries where entry != asset.version {
+            try? FileManager.default.removeItem(at: parent.appending(path: entry))
+        }
+    }
+
+    /// What installs that never finished left in `runtimes` (Agneta quit while unpacking): for launch, before any
+    /// install starts.
+    public static func removeLeftovers(in runtimes: URL) {
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: runtimes.path(percentEncoded: false))) ?? []
+        for entry in entries where entry.hasPrefix(".staging-") {
+            try? FileManager.default.removeItem(at: runtimes.appending(path: entry))
+        }
+    }
+
     private func installNow(
         _ name: String, executable program: String, asset: Asset, folder: URL, progress: SignInProgress?,
         received: (@Sendable (Int64, Int64?) -> Void)?
@@ -174,6 +197,7 @@ public struct RuntimeInstaller: Sendable {
         } catch {
             guard Self.isInstalled(executable: executable, folder: folder, asset: asset) else { throw error }
         }
+        pruneOlder(name)
         return executable
     }
 

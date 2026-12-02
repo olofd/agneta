@@ -190,6 +190,9 @@ final class EngineLibrary {
     /// hands it every catalog, in order.
     func start(_ runtime: AgnetaRuntime) async {
         database = runtime.database
+        // Nothing installs yet: what an install cut short left can go.
+        let runtimes = runtimes
+        await _Concurrency.Task.detached { RuntimeInstaller.removeLeftovers(in: runtimes) }.value
         for kind in AccountKind.allCases {
             if let engine = try? runtime.database.setting(ProviderEngines.settingKey(kind)) {
                 defaults.selected[kind] = engine
@@ -245,7 +248,10 @@ final class EngineLibrary {
         return await withTaskGroup(of: (String, URL?).self) { group in
             for (id, download) in programs {
                 group.addTask(priority: .userInitiated) {
-                    (id, download.installer.verified(download.name, executable: download.executable))
+                    let program = download.installer.verified(download.name, executable: download.executable)
+                    // The pinned version is here: earlier ones aren't needed any more.
+                    if program != nil { download.installer.pruneOlder(download.name) }
+                    return (id, program)
                 }
             }
             var checked: [String: URL?] = [:]

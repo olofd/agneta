@@ -201,11 +201,11 @@ Everything is in Agneta's Application Support folder, named by its bundle identi
 | `agneta.sqlite` | Accounts, grants (by token hash, with the limits the user set), each app's usage by hour, task history, turns, recorded engines, settings |
 | `Accounts/<id>/` | Each account's engine home and sign-in |
 | `Engines/<account>-<id>/` | Dedicated engines' homes |
-| `Runtimes/` | Downloaded runtimes (OpenCode, `claude-agent-acp`, and in releases Codex's runtime) |
+| `Runtimes/` | Downloaded runtimes (OpenCode, `claude-agent-acp`, and in releases Codex's runtime), one version each: an earlier pin's goes once the new one is installed, and an install cut short at the next launch |
 | `Traces/` | Task traces ([DIAGNOSTICS.md](DIAGNOSTICS.md)) |
 | `Tokens/` | One owner-only file per running engine, holding its broker token |
 
-Beside it, `… Workspaces/<grant>` holds each app's own workspace, and `… Workspaces/.build-caches/<grant>` each app's build caches under developer access.
+Beside it, `… Workspaces/<grant>` holds each app's own workspace, and `… Workspaces/.build-caches/<grant>` each app's build caches under developer access. The caches go with the grant: at Remove Access, when pairing again replaces it, and when an Allow Once connection ends. The workspace stays: it may hold the app's work.
 
 - **The database** is SQLite through GRDB. **Before 1.0 there's no compatibility promise.** The schema may change in place, and a database made with another schema is refused, untouched, so the user resets. Small forward migrations are added where they're cheap, as the sandbox modes did (grants made before them migrate as contained). Compatibility starts at 1.0.
 - **Retention.** Task history, traces and engine homes are kept 30 days by default (or a week, 90 days, or none), pruned at launch and daily. Each app's usage by hour (what its tasks on API keys cost, tokens, turns and new tasks, for its limits) is kept 35 days whatever history keeps, so clearing history doesn't reset a limit; Remove Access deletes it.
