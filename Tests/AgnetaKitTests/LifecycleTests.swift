@@ -150,13 +150,17 @@ import Testing
 
 /// An engine that is a shell script answering `initialize`, shared by an account's app-only sessions as Goose is.
 struct SharedProbeAdapter: EngineAdapter {
-    let probe = ProbeAdapter(
-        script: """
+    /// Seconds the engine takes before it answers `initialize`.
+    var startsIn = 0.0
+    var probe: ProbeAdapter {
+        ProbeAdapter(
+            script: "sleep \(startsIn)\n" + """
             IFS= read -r line
             id=$(printf '%s' "$line" | sed -E 's/.*"id":([0-9]+).*/\\1/')
             printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{},"agentInfo":{"name":"probe"}}}\\n' "$id"
             exec cat > /dev/null
             """)
+    }
     var id: String { "probe" }
     var displayName: String { "Probe" }
     var capabilities: EngineCapabilities {
@@ -228,6 +232,37 @@ struct SharedProbeAdapter: EngineAdapter {
         let third = try await open()
         #expect(third.pid != second.pid)
         await supervisor.release(third)
+        await supervisor.stopAll()
+    }
+}
+
+/// Remove Account, Quit and Reset stop an account's engines, the one still starting included: it would otherwise
+/// finish starting after them and run on, unseen, with the account's key or sign-in.
+@Test func anEngineStillStartingDoesntOutliveItsAccount() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-starting-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+    ).realFileURL
+    defer { try? FileManager.default.removeItem(at: root) }
+    let workspace = root.appending(path: "work", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+    let agneta = root.appending(path: "agneta", directoryHint: .isDirectory)
+    let policy = try SessionPolicy.parse(
+        ["tools": "app-only"], cwd: workspace.path(percentEncoded: false),
+        context: PolicyContext(userHome: FileManager.default.homeDirectoryForCurrentUser, agnetaRoots: [agneta]))
+    for everything in [false, true] {
+        let supervisor = EngineSupervisor(
+            .init(shellTool: URL(filePath: "/usr/bin/true"), root: agneta),
+            accounts: ["a": ProviderSetup(kind: .openAI, model: "custom", apiKey: "k")])
+        let opening = Task {
+            try await supervisor.open(
+                account: "a", engine: SharedProbeAdapter(startsIn: 1), policy: policy, mcpPorts: [], key: nil,
+                session: nil)
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        if everything { await supervisor.stopAll() } else { await supervisor.remove(account: "a") }
+        let lease = try? await opening.value
+        #expect(lease == nil, "an engine started for \(everything ? "a stopped Agneta" : "a removed account")")
+        #expect(await supervisor.processCount == 0)
         await supervisor.stopAll()
     }
 }

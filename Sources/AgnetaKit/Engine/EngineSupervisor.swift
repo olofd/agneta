@@ -101,6 +101,8 @@ public actor EngineSupervisor: EngineSource {
     /// Each account's provider: how its engines sign in and which model they use.
     private var accounts: [String: ProviderSetup] = [:]
     private var running: [String: Running] = [:]
+    /// Every engine was stopped (Quit, Reset): none starts after it.
+    private var stoppedAll = false
     private var starting: [String: Task<EngineLease, Error>] = [:]
     private var holders: [String: Int] = [:]
     /// Each account's setup generation, bumped by `renew`: a shared engine from an earlier one stops once nothing holds it.
@@ -476,6 +478,14 @@ public actor EngineSupervisor: EngineSource {
         }
         let (peer, lines) = RPCPeer.stdio(process)
         Task { await peer.run(lines) }
+        /// An engine that won't run after all: stopped, its broker grant revoked, its own folders removed.
+        func discard() async {
+            await stop(process)
+            grants.remove(token: token)
+            for folder in launch.temporary + (tokenFile.map { [$0] } ?? []) {
+                try? FileManager.default.removeItem(at: folder)
+            }
+        }
         let initialized: JSONValue
         do {
             initialized = try await Self.within(configuration.startDeadline) {
@@ -484,12 +494,14 @@ public actor EngineSupervisor: EngineSource {
                     ["protocolVersion": 1, "clientCapabilities": [:], "clientInfo": ["name": "agneta", "version": "0"]])
             }
         } catch {
-            await stop(process)
-            grants.remove(token: token)
-            for folder in launch.temporary + (tokenFile.map { [$0] } ?? []) {
-                try? FileManager.default.removeItem(at: folder)
-            }
+            await discard()
             throw RPCError(code: RPCError.internalError, message: "The engine didn't start: \(error)")
+        }
+        // Its account removed, or every engine stopped (Quit, Reset), while it started: Remove Account and stopAll stop
+        // only engines that have started, so this one would run on, unseen, with the account's key or sign-in.
+        guard !stoppedAll, accounts[account] != nil else {
+            await discard()
+            throw RPCError(code: RPCError.internalError, message: "The engine's account was removed while it started")
         }
         running[key] = Running(
             process: process, peer: peer, token: token, grant: grant, workspace: dedicated ? policy.workspace : nil,
@@ -548,6 +560,7 @@ public actor EngineSupervisor: EngineSource {
     }
 
     public func stopAll() async {
+        stoppedAll = true
         let engines = running.values
         running.removeAll()
         for engine in engines { await retire(engine, "Agneta is stopping") }
