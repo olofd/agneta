@@ -2,6 +2,30 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
+## Unreleased
+
+**For you**
+
+- **Contained tasks are contained further.** A contained task's commands could reach the network through system services that connect for them (a page WebKit loads went past "no internet"), read and write any app's preferences, and read the clipboard; they now reach no system service but user lookups and logging. They also can't change an existing git repository's settings or hooks, which your own `git` would later run outside any sandbox, nor see what's in a folder kept from them (names, sizes and times included). Commands find Xcode's tools on a Mac that never ran `xcode-select`.
+- **Remove Access reaches everything of an app:** its Allow Once connections too, and tasks on a connection that paired again. It now asks before it stops an app's tasks. More access asked for while Settings changes stays as you set it.
+- **Clearer words.** Settings' footers read from the left; the Engines pane says what Goose means for a Claude plan where you choose it; the approval window says what developer access lets tasks do without "Like Terminal"; costs on a plan say they're at API prices and covered by it; a failed download or sign-in says why, and a failed sign-in can be tried again from its window.
+- **Fewer stalls.** An update waits for running tasks only, not open idle ones. Stopping many stuck tasks takes as long as one. A failed resume no longer keeps a provider's turn slot until Agneta restarts.
+- ⌘Q asks about running tasks, and ⌘, opens Agneta's Settings. Clicking a running task in the panel opens it. VoiceOver hears a provider's badges and the menu bar item's.
+
+**For apps**
+
+- Pairing and More access take one request at a time per connection: a second while one waits is refused with `-32600` (More access did this already). A connection that pairs again, or initializes with another token, has the tasks of its earlier grant stopped (`agneta/sessionStopped`).
+- An app running on a signed runtime (`node`, Python, Electron in development) pairs as an app Agneta can't verify: the runtime's signature is the same for every script ([APP_PROTOCOL.md](https://github.com/olofd/agneta/blob/main/docs/APP_PROTOCOL.md)).
+- A folder an app asks for may not reach Agneta's own working places (app workspaces, build caches, its items in the temp folder).
+- Typed results refuse patterns with back references and read `[:…:]` inside a class as ECMA-262 does.
+- A Claude plan's transcript folder belongs to the workspace that first used it: another workspace whose name Claude Code maps to the same folder is refused.
+
+**Fixes**
+
+- Development builds ("Agneta Dev.app") lost Codex and ChatGPT sign-in since 0.9.0's Codex install (a space in the path). Codex Agneta installed follows its pin when a release changes it.
+- An engine still starting no longer outlives its account, Reset or Quit; a shared engine whose connection closed is replaced; one being replaced is gone before the next starts.
+- Trace records stay readable however deeply a value nests, a broken last line no longer hides a whole trace, and live readers get what's written.
+
 ## 0.9.0 (2026-11-29)
 
 **For you**
