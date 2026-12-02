@@ -515,7 +515,7 @@ final class EngineLibrary {
     /// (`downloads`), so the sign-in window, the panel and Settings all show how far along it is.
     func install(_ engine: String, progress: SignInProgress? = nil) async throws -> URL {
         guard let download = pinnedDownload(engine) else {
-            throw SignInError.provider("\(name(engine)) isn't pinned in this build")
+            throw InstallError("\(name(engine)) isn't part of this build of Agneta")
         }
         let tracked =
             download.asset != nil && downloads[engine] == nil

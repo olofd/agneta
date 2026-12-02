@@ -93,7 +93,7 @@ import Testing
         let installer = RuntimeInstaller(
             lockFile: lock, runtimes: root.appending(path: "Runtimes", directoryHint: .isDirectory))
         #expect(try installer.asset("tool").size == 1234)
-        #expect(throws: SignInError.self) { _ = try installer.asset("other") }
+        #expect(throws: InstallError.self) { _ = try installer.asset("other") }
         let tool = try await installer.install("tool")
         #expect(tool.path(percentEncoded: false).hasSuffix("Runtimes/tool/2/tool"))
         #expect(FileManager.default.isExecutableFile(atPath: tool.path(percentEncoded: false)))
@@ -199,6 +199,8 @@ import Testing
         let (installer, root, zip) = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }
         try Data("not the pinned archive".utf8).write(to: zip)
-        await #expect(throws: SignInError.self) { _ = try await installer.install("tool") }
+        await #expect(throws: InstallError("the download didn't match its pinned checksum")) {
+            _ = try await installer.install("tool")
+        }
     }
 }

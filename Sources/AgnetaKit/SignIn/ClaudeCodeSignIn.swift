@@ -11,6 +11,15 @@
 import CryptoKit
 import Foundation
 
+/// Why a pinned download couldn't be installed, in words for the person waiting on it ("… couldn't be downloaded:
+/// the download didn't match its pinned checksum").
+public struct InstallError: LocalizedError, CustomStringConvertible, Equatable {
+    public let reason: String
+    public init(_ reason: String) { self.reason = reason }
+    public var errorDescription: String? { reason }
+    public var description: String { reason }
+}
+
 public struct RuntimeInstaller: Sendable {
     /// `size`: the archive's size in bytes, when the lock records it (to say how big a download is before it starts).
     public struct Asset: Sendable {
@@ -41,7 +50,7 @@ public struct RuntimeInstaller: Sendable {
             let asset = entry["assets"]?[Self.architecture],
             let url = asset["url"]?.stringValue.flatMap(URL.init(string:)),
             let sha = asset["sha256"]?.stringValue
-        else { throw SignInError.provider("\(name) isn't pinned for \(Self.architecture)") }
+        else { throw InstallError("it isn't pinned for this Mac (\(Self.architecture))") }
         return Asset(url: url, sha256: sha, version: version, size: asset["size"]?.intValue.map(Int.init))
     }
 
@@ -101,7 +110,7 @@ public struct RuntimeInstaller: Sendable {
         try Task.checkCancellation()
         let data = try Data(contentsOf: download, options: .mappedIfSafe)
         guard Self.sha256(data) == asset.sha256 else {
-            throw SignInError.provider("\(name) download didn't match its pinned checksum")
+            throw InstallError("the download didn't match its pinned checksum")
         }
         let staging = runtimes.appending(path: ".staging-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -113,14 +122,14 @@ public struct RuntimeInstaller: Sendable {
             executable: tarball ? "/usr/bin/tar" : "/usr/bin/ditto",
             arguments: tarball ? ["-xzf", archivePath, "-C", stagingPath] : ["-x", "-k", archivePath, stagingPath],
             environment: [:])
-        guard await unpack.waitForExit() == 0 else { throw SignInError.provider("couldn't unpack \(name)") }
+        guard await unpack.waitForExit() == 0 else { throw InstallError("the download couldn't be unpacked") }
         let prepared: URL
         if tarball {
             // The pin names an executable relative to the package root. Keep its sibling binaries and resources.
             let entry = staging.appending(path: program)
             guard (try? entry.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
                 FileManager.default.isExecutableFile(atPath: entry.path(percentEncoded: false))
-            else { throw SignInError.provider("\(name) wasn't in its archive") }
+            else { throw InstallError("its program wasn't in the download") }
             prepared = staging
         } else {
             prepared = try Self.zipRoot(in: staging, program: program, name: name)
@@ -128,7 +137,7 @@ public struct RuntimeInstaller: Sendable {
         // The markers go in before the folder is published: the archive's hash and the whole installed tree's, checked
         // on every later use.
         guard let contents = Self.treeHash(prepared) else {
-            throw SignInError.provider("couldn't read \(name) after unpacking it")
+            throw InstallError("it couldn't be read after unpacking")
         }
         try asset.sha256.write(to: prepared.appending(path: ".sha256"), atomically: true, encoding: .utf8)
         try contents.write(to: prepared.appending(path: ".content-sha256"), atomically: true, encoding: .utf8)
@@ -165,7 +174,7 @@ public struct RuntimeInstaller: Sendable {
                 })
                 .min(by: { $0.pathComponents.count < $1.pathComponents.count })
         else {
-            throw SignInError.provider("\(name) wasn't in its archive")
+            throw InstallError("its program wasn't in the download")
         }
         return found.deletingLastPathComponent()
     }
@@ -284,7 +293,7 @@ final class Download: NSObject, URLSessionDownloadDelegate, @unchecked Sendable 
             continuation?.resume(returning: file)
         } else {
             let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
-            continuation?.resume(throwing: SignInError.provider("the download failed (HTTP \(status))"))
+            continuation?.resume(throwing: InstallError("the server answered HTTP \(status)"))
         }
     }
 }

@@ -442,6 +442,18 @@ import Testing
         #expect(state(library) == "failed")
     }
 
+    /// A failed download says why, in words: here the package didn't match its pin. Not Foundation's generic "The
+    /// operation couldn't be completed. (AgnetaKit.SignInError error 3.)".
+    @Test func aFailedDownloadSaysWhy() async throws {
+        let (library, root) = try library(pinned: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        library.download("opencode", reason: "task")
+        try await waitUntil { library.downloads["opencode"]?.problem != nil }
+        let problem = try #require(library.downloads["opencode"]?.problem)
+        #expect(problem.contains("checksum"), "\(problem)")
+        #expect(!problem.contains("SignInError"), "\(problem)")
+    }
+
     /// Reset stops downloads: one that would finish after it (the server answers late) neither installs anything nor
     /// shows up again, and a sign-in waiting on the same install is told it was cancelled.
     @Test func resetStopsDownloadsForGood() async throws {

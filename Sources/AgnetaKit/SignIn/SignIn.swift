@@ -33,7 +33,7 @@ public enum SignInStep: Sendable, Equatable {
 /// Where a sign-in gets a code the user pastes into Agneta (nil when they cancel).
 public typealias SignInCodeSource = @Sendable () async -> String?
 
-public enum SignInError: Error, Equatable, CustomStringConvertible {
+public enum SignInError: LocalizedError, Equatable, CustomStringConvertible {
     case cancelled
     case timedOut
     case denied(String)
@@ -47,6 +47,8 @@ public enum SignInError: Error, Equatable, CustomStringConvertible {
         case .provider(let why): "The provider refused sign-in: \(why)"
         }
     }
+
+    public var errorDescription: String? { description }
 }
 
 public typealias SignInProgress = @Sendable (SignInStep) -> Void

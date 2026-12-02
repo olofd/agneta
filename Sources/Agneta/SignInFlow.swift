@@ -135,10 +135,8 @@ final class SignInFlow {
                 _ = try await library.install("codex-cli")
             } catch is CancellationError {
                 throw CancellationError()
-            } catch SignInError.provider(let reason) {
-                problem = "Couldn't install Codex. \(reason)"
             } catch {
-                problem = "Couldn't install Codex. \(error.localizedDescription)"
+                problem = "Codex couldn't be installed: \(error.localizedDescription)."
             }
             if self.attempt == attempt { state?.installingCodex = false }
         }
