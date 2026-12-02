@@ -599,6 +599,8 @@ final class AppModel {
                 alert.messageText = "Agneta couldn't remove \(removed.first?.value.app ?? "the app")'s access"
                 alert.informativeText =
                     "It can't connect until Agneta quits, but its access would come back after that. Try Remove Access again.\n\n\(error.localizedDescription)"
+                // It comes after the click, once saving failed: in front, not behind whatever the user went on to.
+                NSApp.activate()
                 alert.runModal()
             }
         }
