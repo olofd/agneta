@@ -166,14 +166,16 @@ struct TaskDetailsView: View {
 
     static func lifecycle(_ record: JSONValue) -> String? {
         switch record["event"]?.stringValue {
+        // What's unknown is left out, never shown as "?".
         case "stop":
-            "Stopped by \(record["by"]?.stringValue ?? "?")\(record["reason"]?.stringValue.map { " (\($0))" } ?? "")"
-        case "limit": "Stopped at its \(record["limit"]?.stringValue ?? "?") limit"
+            (record["by"]?.stringValue.map { "Stopped by \($0)" } ?? "Stopped")
+                + (record["reason"]?.stringValue.map { " (\($0))" } ?? "")
+        case "limit": record["limit"]?.stringValue.map { "Stopped at its \($0) limit" } ?? "Stopped at a limit"
         case "queued": "Waited for room"
         case "resumed": "Resumed"
         case "forked": "Started as a copy of an earlier task"
-        case "steer": "Steered (\(record["delivery"]?.stringValue ?? "?"))"
-        case "engine-exit": "The engine exited"
+        case "steer": record["delivery"]?.stringValue.map { "Steered (\($0))" } ?? "Steered"
+        case "engine-exit": "The AI tool running the task stopped unexpectedly"
         case "dropped", "trace-truncated": "Some detail was left out to keep the trace small"
         default: nil
         }

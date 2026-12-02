@@ -131,7 +131,7 @@ struct AppLimitsEditor: View {
             if let problem {
                 Text("\(problem); not changed.").font(.system(size: 11.5)).foregroundStyle(Palette.attention)
             }
-            Text("When a limit is reached, the app's tasks stop and it's told why. Resuming a task isn't a new one.")
+            Text("When the app reaches a limit, its tasks stop and the app is told why. Picking up an earlier task doesn't count as a new one.")
                 .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -172,8 +172,8 @@ struct AppLimitsEditor: View {
         if !plans.isEmpty {
             notes.append(
                 keys.isEmpty
-                    ? "This app uses only plans, which aren't charged per call: a spending limit wouldn't count its tasks."
-                    : "Counts tasks on API keys only. A plan isn't charged per call, so its tasks aren't counted or stopped."
+                    ? "This app uses only your plans, which don't charge per use, so there's no spending to limit."
+                    : "Counts use of your API keys only. Plans don't charge per use, so tasks on a plan aren't counted or stopped."
             )
         }
         guard limits.spend != nil else { return notes }

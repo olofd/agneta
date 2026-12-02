@@ -23,7 +23,7 @@ import Testing
         #expect(
             AppLimitsEditor.spendNotes(limits: limited, providers: [.claude, .anthropicKey, .openAIKey], engines: all)
                 == [
-                    "Counts tasks on API keys only. A plan isn't charged per call, so its tasks aren't counted or stopped.",
+                    "Counts use of your API keys only. Plans don't charge per use, so tasks on a plan aren't counted or stopped.",
                     "Claude Code's cost is known when a turn ends, so a turn on it can go over the limit.",
                     "Codex reports no cost, so this app's tasks on an OpenAI API key can't use Codex while spending is limited."
                 ])
@@ -34,7 +34,7 @@ import Testing
         #expect(
             AppLimitsEditor.spendNotes(limits: .none, providers: [.chatGPT], engines: all)
                 == [
-                    "This app uses only plans, which aren't charged per call: a spending limit wouldn't count its tasks."
+                    "This app uses only your plans, which don't charge per use, so there's no spending to limit."
                 ])
     }
 
