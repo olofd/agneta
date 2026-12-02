@@ -38,20 +38,33 @@ extension Router {
     }
 
     /// The grant as it is now (`current`), with what the user allowed of what was asked. The window showed the grant as
-    /// it was when asked (`shown`); what changed since (Settings took a provider or engine away, chose Contained, or
-    /// another request added a folder) stays changed: the answer adds what was asked, and takes away only what the
-    /// user unticked.
+    /// it was when asked (`shown`); what Settings changed since stays changed, whichever way (a provider or engine taken
+    /// away or added, the mode lowered or raised), as does a folder another request added: the answer adds what was
+    /// asked, and takes away only what the user unticked of what the window showed.
     static func granting(
         _ answer: PairingAnswer, more: MoreAccess, to current: Grant, shown: Grant, workspace: String?
     ) -> Grant {
         var changed = current
         let takenMeanwhile = Set(shown.accounts).subtracting(current.accounts)
-        changed.accounts = answer.accounts.filter { !takenMeanwhile.contains($0) }
-        // Engines the window offered: the current allowance and what was asked; the user's answer within that.
-        let offered = more.engines.isEmpty ? current.engines : current.engines.union(.only(Set(more.engines)))
-        changed.engines = answer.engines.intersection(offered)
+        let addedMeanwhile = current.accounts.filter { !shown.accounts.contains($0) }
+        let answered = answer.accounts.filter { !takenMeanwhile.contains($0) }
+        changed.accounts = answered + addedMeanwhile.filter { !answered.contains($0) }
+        // Engines the window offered: the allowance it showed and what was asked; the user's answer within that. When
+        // Settings changed the allowance meanwhile, that's kept, with the engines the user allowed of those asked.
+        let asked = EngineAllowance.only(Set(more.engines))
+        if current.engines == shown.engines {
+            changed.engines = answer.engines.intersection(shown.engines.union(asked))
+        } else {
+            changed.engines = current.engines.union(answer.engines.intersection(asked))
+        }
         changed.tools = more.tools.rank > current.tools.rank ? more.tools : current.tools
-        changed.sandbox = more.developer ? answer.sandbox : min(answer.sandbox, current.sandbox)
+        // Developer access asked for: the user's answer. Otherwise the window showed the mode, and only a change made
+        // there (lowering it) is applied; left as shown, Settings' mode stands.
+        if more.developer {
+            changed.sandbox = answer.sandbox
+        } else if answer.sandbox != shown.sandbox {
+            changed.sandbox = min(answer.sandbox, current.sandbox)
+        }
         let added = more.folders.map { $0.path(percentEncoded: false) }
         let held = current.folders.filter { $0 != workspace }
         changed.folders = held + added.filter { !held.contains($0) } + (workspace.map { [$0] } ?? [])

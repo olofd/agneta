@@ -153,6 +153,32 @@ import Testing
         #expect(folders.contains(more.realFileURL.path(percentEncoded: false)))
     }
 
+    /// Settings widening the grant while the window is open stays too: a provider added, every engine allowed,
+    /// developer access chosen. The window still shows the grant as it was; an answer that leaves all of it as shown
+    /// takes none of that back.
+    @Test func aSettingsWideningWhileTheWindowIsOpenStays() {
+        var shown = Router.Grant(app: "Example App", accounts: ["a1"])
+        shown.engines = .only(["goose"]); shown.sandbox = .contained; shown.tools = .workspace
+        var current = shown
+        current.accounts = ["a1", "a2"]; current.engines = .all; current.sandbox = .developer
+        let more = Router.MoreAccess(
+            tools: .workspace, folders: [URL(filePath: "/tmp/more")], kinds: [], engines: [], developer: false)
+        let answer = Router.PairingAnswer(
+            accounts: shown.accounts, engines: shown.engines, remember: true, sandbox: shown.sandbox)
+        let changed = Router.granting(answer, more: more, to: current, shown: shown, workspace: nil)
+        #expect(changed.accounts == ["a1", "a2"], "a provider added in Settings was dropped")
+        #expect(changed.engines == .all, "engines allowed in Settings were cut back")
+        #expect(changed.sandbox == .developer, "developer access chosen in Settings was taken back")
+        #expect(changed.folders.contains("/tmp/more"))
+        // What the user changes in the window still applies: unticking a provider it showed, lowering the mode, and
+        // the engines asked for that they allow.
+        let narrowed = Router.granting(
+            Router.PairingAnswer(accounts: [], engines: .only(["codex"]), remember: true, sandbox: .contained),
+            more: Router.MoreAccess(tools: .workspace, folders: [], kinds: [], engines: ["codex"], developer: false),
+            to: current, shown: Router.Grant(app: "Example App", accounts: ["a1"], sandbox: .developer), workspace: nil)
+        #expect(narrowed.accounts == ["a2"]); #expect(narrowed.sandbox == .contained)
+    }
+
     /// One request waits for the user at a time, also when two arrive at once (an app Agneta can't verify is sent a
     /// code first, which is a wait): the second is refused, not shown as a second window.
     @Test func twoRequestsAtOnceAskTheUserOnce() async throws {
