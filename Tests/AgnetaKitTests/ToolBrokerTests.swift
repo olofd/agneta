@@ -538,11 +538,26 @@ extension ToolBrokerTests {
     #expect(closedByBroker(silent, within: deadline + 5), "a silent client held its connection past the deadline")
     #expect(closedByBroker(drip, within: 5), "a client sending a byte at a time held its connection past the deadline")
 
-    // Connections that haven't sent a request are capped: one past the cap is closed at once.
+    // Connections that haven't sent a request are capped per process: one past the cap is closed at once, while
+    // another process still gets in (one process can't keep every other app's commands out).
     var waiting: [Int32] = []
     defer { waiting.forEach { close($0) } }
     for _ in 0..<ToolBroker.unreadLimit { waiting.append(try connect()) }
     let extra = try connect()
     defer { close(extra) }
     #expect(closedByBroker(extra, within: 3), "connections waiting to send their request weren't capped")
+    let other = Process()
+    other.executableURL = URL(filePath: "/usr/bin/python3")
+    other.arguments = [
+        "-I", "-c",
+        "import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.settimeout(1)\n"
+            + "try:\n r=s.recv(1); print('closed' if r==b'' else 'open')\nexcept socket.timeout: print('open')",
+        broker.socketPath
+    ]
+    let pipe = Pipe()
+    other.standardOutput = pipe
+    try other.run()
+    other.waitUntilExit()
+    let answer = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    #expect(answer.hasPrefix("open"), "another process was kept out by this one's connections: \(answer)")
 }

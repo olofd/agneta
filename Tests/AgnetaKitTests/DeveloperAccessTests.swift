@@ -172,7 +172,9 @@ import Testing
     var developer = contained
     developer.developer = true
     developer.anyRemote = true
-    #expect(try run(developer).contains("resolved=yes"))
+    // The control: with lookups allowed the same two resolve, so "no" above is the sandbox, not an offline Mac.
+    let open = try run(developer)
+    #expect(open.contains("resolved=yes") && open.contains("directory=yes"), "\(open)")
 }
 
 /// Developer access runs `nohup` as a terminal does; a contained command can't read other processes. (`ps` is setuid,

@@ -53,8 +53,8 @@ public final class ToolBroker: @unchecked Sendable {
     private let watchEvery: Duration
     /// Set once Agneta stops: every command has been ended and none starts again.
     private var stopped = false
-    /// Connections accepted that haven't sent their request yet (`unreadLimit`).
-    private var unread = 0
+    /// Connections accepted that haven't sent their request yet, by the process that connected (`unreadLimit`).
+    private var unread: [pid_t: Int] = [:]
 
     /// - Parameter resolve: maps an engine's token and the command's working directory to the
     ///   session that may run it, or nil to refuse. Each engine process has its own token.
@@ -102,14 +102,19 @@ public final class ToolBroker: @unchecked Sendable {
                 let client = accept(fd, nil, nil)
                 if client < 0 { if errno == EINTR { continue } else { return } }
                 guard let self else { close(client); return }
-                // Connections still to send their request are capped: past that, one is closed at once.
+                // Connections still to send their request are capped per process that connected, and in all (by
+                // far more than one process may hold): past that, one is closed at once. One cap for all would let
+                // one engine's commands hold every slot and keep every other app's commands out.
+                let peer = Self.peerProcess(client)
                 let admitted = self.registryLock.withLock {
-                    guard self.unread < Self.unreadLimit else { return false }
-                    self.unread += 1
+                    guard self.unread[peer, default: 0] < Self.unreadLimit,
+                        self.unread.values.reduce(0, +) < Self.unreadTotalLimit
+                    else { return false }
+                    self.unread[peer, default: 0] += 1
                     return true
                 }
                 guard admitted else { close(client); continue }
-                Thread { self.serve(client) }.start()
+                Thread { self.serve(client, peer: peer) }.start()
             }
         }
         thread.name = "agneta.tool-broker"
@@ -175,10 +180,18 @@ public final class ToolBroker: @unchecked Sendable {
     }
 
     /// The longest request line, how long a client has to send all of it, and how many connections may be sending
-    /// theirs at once.
+    /// theirs at once: from one process, and in all.
     static let requestLimit = 1 << 20
     static let requestDeadline: Duration = .seconds(10)
-    static let unreadLimit = 64
+    static let unreadLimit = 8
+    static let unreadTotalLimit = 1024
+
+    /// The process at the other end of a connection to the socket; 0 when unknown (counted together).
+    private static func peerProcess(_ socket: Int32) -> pid_t {
+        var pid: pid_t = 0
+        var size = socklen_t(MemoryLayout<pid_t>.size)
+        return getsockopt(socket, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0 ? pid : 0
+    }
 
     /// No timeout for nil; otherwise at least a millisecond (zero would mean none).
     private static func setReceiveTimeout(_ socket: Int32, _ timeout: Duration?) {
@@ -194,7 +207,7 @@ public final class ToolBroker: @unchecked Sendable {
     /// How many commands a token's engine has running now.
     public func runningCommands(token: String) -> Int { registryLock.withLock { running[token]?.count ?? 0 } }
 
-    private func serve(_ client: Int32) {
+    private func serve(_ client: Int32, peer: pid_t) {
         var noSigPipe: Int32 = 1
         setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
         // Closes the client's socket when this returns, and not before.
@@ -208,7 +221,14 @@ public final class ToolBroker: @unchecked Sendable {
         // waits only what's left: a byte at a time would otherwise renew it). Anything that can connect could otherwise
         // hold a thread for ever, or send a line without end that Agneta keeps reading into memory.
         var counted = true
-        func requestRead() { if counted { counted = false; registryLock.withLock { unread -= 1 } } }
+        func requestRead() {
+            guard counted else { return }
+            counted = false
+            registryLock.withLock {
+                unread[peer, default: 1] -= 1
+                if unread[peer, default: 0] <= 0 { unread[peer] = nil }
+            }
+        }
         defer { requestRead() }
         let deadline = ContinuousClock.now + Self.requestDeadline
         var splitter = LineSplitter(limit: Self.requestLimit)
