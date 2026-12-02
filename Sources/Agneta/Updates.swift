@@ -89,14 +89,19 @@ final class Updates: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStandardUs
 
     // MARK: Installing only when no task is running
 
-    private var busy: Bool { !(model?.tasks.isEmpty ?? true) }
+    /// A task is running: an update waits for it. Open tasks that wait for their app are no reason to wait (that
+    /// could be for ever): they stop with Agneta, and their apps resume them afterwards (session/load).
+    static func isBusy(_ tasks: [AppModel.Task]) -> Bool { tasks.contains(where: \.running) }
+
+    private var busy: Bool { Self.isBusy(model?.tasks ?? []) }
 
     /// Holds `handler` until no task runs, then runs it.
     private func whenIdle(_ version: String, reason: String, _ handler: @escaping () -> Void) {
         waiting?.cancel()
         install = handler
         waitingToInstall = version
-        model?.log.log("update-waiting", ["version": .string(version), "tasks": .int(Int64(model?.tasks.count ?? 0))])
+        let running = model?.tasks.filter(\.running).count ?? 0
+        model?.log.log("update-waiting", ["version": .string(version), "tasks": .int(Int64(running))])
         waiting = _Concurrency.Task { [weak self] in
             while let self, self.busy, !_Concurrency.Task.isCancelled {
                 try? await _Concurrency.Task.sleep(for: .seconds(2))

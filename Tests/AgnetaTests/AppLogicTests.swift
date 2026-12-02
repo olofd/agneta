@@ -556,3 +556,15 @@ final class SlowServer: @unchecked Sendable {
         close(fd)
     }
 }
+
+/// An update waits for running tasks only: an app that keeps a task open all day, idle between its turns, must not
+/// hold an update back for ever (the task stops with Agneta, and its app resumes it).
+@MainActor @Test func anUpdateWaitsOnlyForRunningTasks() {
+    func task(running: Bool) -> AppModel.Task {
+        AppModel.Task(
+            id: UUID().uuidString, app: "App", account: "a", title: "Task", started: Date(), running: running)
+    }
+    #expect(!Updates.isBusy([]))
+    #expect(!Updates.isBusy([task(running: false), task(running: false)]))
+    #expect(Updates.isBusy([task(running: false), task(running: true)]))
+}

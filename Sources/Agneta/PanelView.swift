@@ -107,7 +107,7 @@ struct PanelView: View {
     private var updateMessage: (title: String, detail: String, action: String, run: () -> Void)? {
         let updates = model.updates
         if let version = updates.waitingToInstall {
-            let count = model.tasks.count
+            let count = model.tasks.filter(\.running).count
             return (
                 "Agneta \(version) is ready",
                 count == 1
