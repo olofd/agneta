@@ -53,6 +53,8 @@ public final class ToolBroker: @unchecked Sendable {
     private let watchEvery: Duration
     /// Set once Agneta stops: every command has been ended and none starts again.
     private var stopped = false
+    /// Connections accepted that haven't sent their request yet (`unreadLimit`).
+    private var unread = 0
 
     /// - Parameter resolve: maps an engine's token and the command's working directory to the
     ///   session that may run it, or nil to refuse. Each engine process has its own token.
@@ -90,7 +92,7 @@ public final class ToolBroker: @unchecked Sendable {
         let bound = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listener, $0, size) }
         }
-        guard bound == 0, chmod(socketPath, 0o600) == 0, listen(listener, 16) == 0 else {
+        guard bound == 0, chmod(socketPath, 0o600) == 0, listen(listener, SOMAXCONN) == 0 else {
             close(listener)
             throw ChildProcessError.spawnFailed(path: socketPath, errno: errno)
         }
@@ -100,6 +102,13 @@ public final class ToolBroker: @unchecked Sendable {
                 let client = accept(fd, nil, nil)
                 if client < 0 { if errno == EINTR { continue } else { return } }
                 guard let self else { close(client); return }
+                // Connections still to send their request are capped: past that, one is closed at once.
+                let admitted = self.registryLock.withLock {
+                    guard self.unread < Self.unreadLimit else { return false }
+                    self.unread += 1
+                    return true
+                }
+                guard admitted else { close(client); continue }
                 Thread { self.serve(client) }.start()
             }
         }
@@ -165,13 +174,20 @@ public final class ToolBroker: @unchecked Sendable {
         }.start()
     }
 
-    /// The longest request line, and how long a client has to send it.
+    /// The longest request line, how long a client has to send all of it, and how many connections may be sending
+    /// theirs at once.
     static let requestLimit = 1 << 20
     static let requestDeadline: Duration = .seconds(10)
+    static let unreadLimit = 64
 
+    /// No timeout for nil; otherwise at least a millisecond (zero would mean none).
     private static func setReceiveTimeout(_ socket: Int32, _ timeout: Duration?) {
-        let seconds = timeout?.components.seconds ?? 0
-        var value = timeval(tv_sec: Int(seconds), tv_usec: 0)
+        var value = timeval(tv_sec: 0, tv_usec: 0)
+        if let timeout {
+            let (seconds, attoseconds) = timeout.components
+            value = timeval(tv_sec: Int(seconds), tv_usec: Int32(attoseconds / 1_000_000_000_000))
+            if value.tv_sec <= 0 && value.tv_usec < 1000 { value = timeval(tv_sec: 0, tv_usec: 1000) }
+        }
         setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &value, socklen_t(MemoryLayout<timeval>.size))
     }
 
@@ -188,13 +204,20 @@ public final class ToolBroker: @unchecked Sendable {
             let data = Data((line + "\n").utf8)
             return data.withUnsafeBytes { write(client, $0.baseAddress, $0.count) } == data.count
         }
-        // The request: one line, within `requestLimit` and `requestDeadline`. Anything that can connect could otherwise
+        // The request: one line, within `requestLimit`, all of it within `requestDeadline` of connecting (each read
+        // waits only what's left: a byte at a time would otherwise renew it). Anything that can connect could otherwise
         // hold a thread for ever, or send a line without end that Agneta keeps reading into memory.
-        Self.setReceiveTimeout(client, Self.requestDeadline)
+        var counted = true
+        func requestRead() { if counted { counted = false; registryLock.withLock { unread -= 1 } } }
+        defer { requestRead() }
+        let deadline = ContinuousClock.now + Self.requestDeadline
         var splitter = LineSplitter(limit: Self.requestLimit)
         var requestLine: Data?
         var chunk = [UInt8](repeating: 0, count: 64 << 10)
         while requestLine == nil {
+            let left = deadline - ContinuousClock.now
+            if left <= .zero { return } // too slow
+            Self.setReceiveTimeout(client, left)
             let count = read(client, &chunk, chunk.count)
             if count <= 0 { return } // closed, failed or too slow
             do { requestLine = try splitter.push(Data(chunk[0..<count])).first } catch {
@@ -205,6 +228,7 @@ public final class ToolBroker: @unchecked Sendable {
         }
         // From here a read waits for the client to go (the watcher below), however long the command runs.
         Self.setReceiveTimeout(client, nil)
+        requestRead()
         guard let line = requestLine, let request = try? JSONDecoder().decode(ToolRequest.self, from: line),
             !request.token.isEmpty
         else {

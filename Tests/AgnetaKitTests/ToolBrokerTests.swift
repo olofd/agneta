@@ -493,7 +493,7 @@ extension ToolBrokerTests {
                 Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
-        try #require(connected == 0)
+        try #require(connected == 0, "connect: errno \(errno)")
         var noSigPipe: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
         return fd
@@ -521,8 +521,28 @@ extension ToolBrokerTests {
     }
     #expect(closedByBroker(flood, within: 5), "a request line without end kept being read")
 
+    // A client that sends a byte every 2 s: each read would wait less than the deadline, but the whole request has to
+    // arrive within it.
+    let drip = try connect()
+    defer { close(drip) }
+    Thread {
+        let byte: [UInt8] = [UInt8(ascii: "x")]
+        for _ in 0..<15 {
+            if byte.withUnsafeBytes({ write(drip, $0.baseAddress, 1) }) != 1 { return }
+            Thread.sleep(forTimeInterval: 2)
+        }
+    }.start()
     let silent = try connect()
     defer { close(silent) }
     let deadline = Int(ToolBroker.requestDeadline.components.seconds)
     #expect(closedByBroker(silent, within: deadline + 5), "a silent client held its connection past the deadline")
+    #expect(closedByBroker(drip, within: 5), "a client sending a byte at a time held its connection past the deadline")
+
+    // Connections that haven't sent a request are capped: one past the cap is closed at once.
+    var waiting: [Int32] = []
+    defer { waiting.forEach { close($0) } }
+    for _ in 0..<ToolBroker.unreadLimit { waiting.append(try connect()) }
+    let extra = try connect()
+    defer { close(extra) }
+    #expect(closedByBroker(extra, within: 3), "connections waiting to send their request weren't capped")
 }
