@@ -14,6 +14,8 @@ final class WindowPresenter {
     /// are placed for it.
     static let dialogCorner: CGFloat = 26
     private var windows: [String: NSWindow] = [:]
+    /// Each open window's close observer, removed when it closes.
+    private var closeObservers: [ObjectIdentifier: NSObjectProtocol] = [:]
 
     /// A borderless-looking glass dialog, or a standard window for Settings.
     /// `onClose` runs when the window closes for any reason (its close button, Command-W, or code).
@@ -61,10 +63,18 @@ final class WindowPresenter {
         }
         window.center()
         windows[key] = window
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) {
-            [weak self] _ in
+        // Removed when its window closes: an observer outlives its window otherwise, and one left behind could match a
+        // later window at the same address. A late close only forgets its own window, not a newer one under its key.
+        let id = ObjectIdentifier(window)
+        closeObservers[id] = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: window, queue: .main
+        ) { [weak self, weak window] _ in
             MainActor.assumeIsolated {
-                _ = self?.windows.removeValue(forKey: key)
+                guard let self else { return }
+                if let observer = self.closeObservers.removeValue(forKey: id) {
+                    NotificationCenter.default.removeObserver(observer)
+                }
+                if let window, self.windows[key] === window { self.windows.removeValue(forKey: key) }
                 onClose?()
             }
         }
