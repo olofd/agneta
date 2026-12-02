@@ -177,8 +177,8 @@ test('requestAccess asks for more, shows the code, and keeps the access it gets'
   const { agneta } = await setUp(t, {
     handlers: {
       'agneta/requestAccess': (message, peer) => {
-        if (message.params.scope.providers?.includes('chatgpt')) return { error: { code: -32002, message: 'Example wasn\'t given more access' } };
         peer.notify('agneta/pairingCode', { code: '654321', name: 'Example' });
+        if (message.params.scope.providers?.includes('chatgpt')) return { error: { code: -32002, message: 'Example wasn\'t given more access' } };
         return { result: { changed: true, access: more, unmet: [] } };
       }
     }
@@ -195,6 +195,7 @@ test('requestAccess asks for more, shows the code, and keeps the access it gets'
   assert.deepEqual(agneta.calls('agneta/requestAccess')[0].params, { scope: { tools: 'workspace', folders: ['/Users/me/Music/Klang'], sandbox: 'developer' } });
   await assert.rejects(client.requestAccess({ providers: ['chatgpt'] }), NotAllowedError);
   assert.deepEqual(client.access.scope, more.scope, 'a no changes nothing');
+  assert.equal(client.pairingCode, null, 'cleared after a no too');
 });
 
 test('when Agneta isn\'t running and there\'s no environment: NotRunningError, and nothing is opened', async () => {
@@ -345,7 +346,7 @@ test('waitForProvider: a timeout ends the wait', async (t) => {
   const { agneta } = await setUp(t, { handlers: { 'agneta/catalog': () => ({ result: catalogReport(false) }) } });
   const client = new AgnetaClient({ name: 'Example', port: agneta.port });
   t.after(() => client.close());
-  await assert.rejects(client.waitForProvider('claude', { timeout: 30 }), (error) => error.kind === 'aborted');
+  await assert.rejects(client.waitForProvider('claude', { timeout: 30 }), (error) => error.kind === 'timeout');
 });
 
 test('close aborts an in-flight socket open and prevents a late upgrade from attaching', async () => {

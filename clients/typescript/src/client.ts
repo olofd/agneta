@@ -583,7 +583,8 @@ export class AgnetaClient extends Emitter<ClientEvents> {
   /** Resolves with the catalog once a provider (of `kind`, when given) is connected: now, or at an `agneta/catalogChanged`. */
   async waitForProvider(kind?: ProviderKind, options: { signal?: AbortSignal; timeout?: number } = {}): Promise<Catalog> {
     const has = (catalog: Catalog) => kind ? catalog.providers.some((provider) => provider.kind === kind && provider.connected) : catalog.connected;
-    const signals = [options.signal, options.timeout ? AbortSignal.timeout(options.timeout) : undefined].filter((signal): signal is AbortSignal => !!signal);
+    const timer = options.timeout ? AbortSignal.timeout(options.timeout) : undefined;
+    const signals = [options.signal, timer].filter((signal): signal is AbortSignal => !!signal);
     const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
     // Ends both waits below when this returns, so no listener is left behind.
     const done = new AbortController();
@@ -598,6 +599,10 @@ export class AgnetaClient extends Emitter<ClientEvents> {
       if (has(now)) return now;
       return await Promise.race([changed.then(([catalog]) => catalog), closed.then(([error]) => { throw error; })])
         .catch((error) => { throw signal?.aborted ? new AbortedError('waitForProvider', { cause: signal.reason }) : error; });
+    } catch (error) {
+      // Its own timeout is a timeout, as in the Swift client, not the app's abort; while the catalog was read too.
+      if (timer?.aborted && !options.signal?.aborted) throw new TimeoutError('waitForProvider', options.timeout ?? 0);
+      throw error;
     } finally {
       done.abort();
     }
@@ -667,10 +672,15 @@ export class AgnetaClient extends Emitter<ClientEvents> {
    * rejects with `NotAllowedError`. An app Agneta can't verify gets a `pairingCode` to show while it waits.
    */
   async requestAccess(scope: PairingScope, options?: RequestOptions): Promise<RequestAccessResult> {
-    const result = await this.#require().request('agneta/requestAccess', { scope }, { timeout: this.timeouts.pair, ...options });
+    let result: RequestAccessResult;
+    // The code shown for this request ends with it, a no and a timeout included (as in the Swift client).
+    try {
+      result = await this.#require().request('agneta/requestAccess', { scope }, { timeout: this.timeouts.pair, ...options });
+    } finally {
+      this.#pairingCode = null;
+    }
     if (!result?.access || !Array.isArray(result.access.providers)) throw new ProtocolError('Agneta returned an incomplete access response.', result);
     this.#access = result.access;
-    this.#pairingCode = null;
     return result;
   }
 
