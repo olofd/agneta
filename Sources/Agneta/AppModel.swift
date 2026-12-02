@@ -193,12 +193,16 @@ final class AppModel {
         for grant in grants.values { refreshStatus(grant.id) }
         for account in accounts { await configure(account) }
 
+        // A Reset while this launch waited (on a download, say) shut this runtime down and starts its own: serving
+        // apps with this one's router would take the port from it, with a router that answers nothing.
+        guard self.runtime === runtime else { return }
         if let portProblem {
             serverProblem = portProblem
             log.error("server-unavailable", ["reason": .string(portProblem)])
         } else {
             await listen(runtime.router)
         }
+        guard self.runtime === runtime else { return }
         if let token = keychain.get(Self.diagnosticsAccount) { await startDiagnostics(token) }
     }
 
