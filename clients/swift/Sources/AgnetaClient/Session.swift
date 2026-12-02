@@ -2,7 +2,9 @@ import Foundation
 
 public enum SessionEnd: Sendable, Equatable {
     case closed
-    case stopped(by: String, detail: String?)
+    /// Stopped in Agneta: by whom (`user`, `engine`, `limit`, `reach`), why when it says, and the limit when one did
+    /// (`agneta/sessionStopped`'s `limit`: which, its value, who set it).
+    case stopped(by: String, detail: String?, limit: JSONValue? = nil)
     case disconnected(AgnetaError)
 }
 public enum SessionEvent: Sendable, Equatable {
@@ -19,7 +21,7 @@ public enum TurnEvent: Sendable, Equatable {
     case update(SessionUpdate)
     case queued(position: Int, waitingFor: String?)
     case rateLimited(JSONValue)
-    case stopped(by: String, detail: String?)
+    case stopped(by: String, detail: String?, limit: JSONValue? = nil)
 }
 public struct TurnResult: Sendable, Equatable {
     public let stopReason: String
@@ -160,7 +162,7 @@ public struct TurnResult: Sendable, Equatable {
         switch event {
         case .update(let update): bytes = update.raw.payloadSize
         case .rateLimited(let value): bytes = value.payloadSize
-        case .stopped(let by, let detail): bytes = by.utf8.count + (detail?.utf8.count ?? 0) + 64
+        case .stopped(let by, let detail, _): bytes = by.utf8.count + (detail?.utf8.count ?? 0) + 64
         case .queued: bytes = 64
         }
         guard history.count < maximumEvents, bytes <= maximumBytes - bufferedBytes else {
@@ -186,7 +188,7 @@ public struct TurnResult: Sendable, Equatable {
                 }
             }
         }
-        if case .stopped(let by, _) = event { stoppedBy = by }
+        if case .stopped(let by, _, _) = event { stoppedBy = by }
         bufferedBytes += bytes
         history.append(event)
         for continuation in subscribers.values { continuation.yield(event) }
@@ -394,7 +396,9 @@ public struct TurnResult: Sendable, Equatable {
         case "agneta/rateLimited": turn?.push(.rateLimited(params)); events.emit(.rateLimited(params))
         case "agneta/sessionStopped":
             let by = params["stoppedBy"]?.string ?? "engine", detail = params["reason"]?.string
-            turn?.push(.stopped(by: by, detail: detail)); end(.stopped(by: by, detail: detail))
+            let limit = params["limit"].flatMap { $0 == .null ? nil : $0 }
+            turn?.push(.stopped(by: by, detail: detail, limit: limit))
+            end(.stopped(by: by, detail: detail, limit: limit))
         case "agneta/trace":
             if let records = params["records"], let decoded = try? records.decode([TraceRecord].self), !decoded.isEmpty
             {

@@ -157,6 +157,18 @@ import Testing
         #expect(result.stoppedBy == "reach"); #expect(result.cancelled)
         #expect(session.ended == .stopped(by: "reach", detail: "tool port vanished"))
     }
+    /// A session a limit stopped while idle says which limit, its value and who set it.
+    @Test func aSessionALimitStoppedSaysWhichLimit() async throws {
+        let host = StandIn(), client = try host.client()
+        defer { client.close() }
+        _ = try await client.connect()
+        let session = try await client.newSession(.init())
+        let limit: JSONValue = ["limit": "appSpend", "value": 5, "setBy": "user", "period": "day"]
+        host.transport.notify(
+            "agneta/sessionStopped", ["sessionId": .string(session.id), "stoppedBy": "limit", "limit": limit])
+        try await eventually { session.ended != nil }
+        #expect(session.ended == .stopped(by: "limit", detail: nil, limit: limit))
+    }
     /// Cancel on a session that has ended is no error, as in the TypeScript client: a Stop button may race the end.
     @Test func cancellingAnEndedSessionIsNoError() async throws {
         let host = StandIn(), client = try host.client()

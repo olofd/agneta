@@ -226,6 +226,21 @@ test('a contained session whose socket or port the app stopped serving: why reac
   assert.equal(result.stoppedBy, 'reach');
 });
 
+test('a session a limit stopped while idle says which limit, its value and who set it', async (t) => {
+  const limit = { limit: 'appSpend', value: 5, setBy: 'user', period: 'day' };
+  const { client } = await setUp(t, {
+    handlers: {
+      'session/new': (message, peer) => {
+        setTimeout(() => peer.notify('agneta/sessionStopped', { sessionId: 's1', stoppedBy: 'limit', limit }), 10);
+        return { result: { sessionId: 's1' } };
+      }
+    }
+  });
+  const session = await client.newSession();
+  const [end] = await session.next('ended');
+  assert.deepEqual(end, { reason: 'stopped', stoppedBy: 'limit', limit });
+});
+
 test('a limit Agneta enforced: the result says so, and the session ended', async (t) => {
   const { client } = await setUp(t, {
     handlers: {
