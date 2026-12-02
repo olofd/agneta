@@ -70,7 +70,8 @@ public struct SandboxProfile: Sendable {
     ) -> String? {
         if let chosen = environment["DEVELOPER_DIR"], exists(chosen) { return chosen }
         if let chosen = link(), exists(chosen) { return chosen }
-        return ["/Applications/Xcode.app/Contents/Developer", "/Library/Developer/CommandLineTools"].first(where: exists)
+        return ["/Applications/Xcode.app/Contents/Developer", "/Library/Developer/CommandLineTools"].first(
+            where: exists)
     }
 
     static let developer = developerDirectory()

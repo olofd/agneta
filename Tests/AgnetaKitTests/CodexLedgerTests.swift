@@ -65,7 +65,8 @@ import Testing
         defer { try? FileManager.default.removeItem(at: home) }
         let folder = home.appending(path: "sessions/2026/11/17", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let call = #"{"type":"token_usage_record","payload":{"response_id":"r","usage":{"input_tokens":1,"output_tokens":1}}}"#
+        let call =
+            #"{"type":"token_usage_record","payload":{"response_id":"r","usage":{"input_tokens":1,"output_tokens":1}}}"#
 
         let elsewhere = home.appending(path: "other-task.jsonl")
         try (call + "\n").write(to: elsewhere, atomically: true, encoding: .utf8)
@@ -75,7 +76,9 @@ import Testing
 
         #expect(mkfifo(folder.appending(path: "rollout-1-fifo.jsonl").path(percentEncoded: false), 0o600) == 0)
         let done = DispatchSemaphore(value: 0)
-        Thread { _ = CodexRolloutLedger(codexHome: home, session: "fifo").read(); done.signal() }.start()
+        Thread {
+            _ = CodexRolloutLedger(codexHome: home, session: "fifo").read(); done.signal()
+        }.start()
         #expect(done.wait(timeout: .now() + 2) == .success, "a FIFO in place of the rollout blocked the read")
 
         let long = folder.appending(path: "rollout-1-long.jsonl")

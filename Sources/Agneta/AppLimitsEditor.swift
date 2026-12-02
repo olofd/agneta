@@ -131,8 +131,10 @@ struct AppLimitsEditor: View {
             if let problem {
                 Text("\(problem); not changed.").font(.system(size: 11.5)).foregroundStyle(Palette.attention)
             }
-            Text("When the app reaches a limit, its tasks stop and the app is told why. Picking up an earlier task doesn't count as a new one.")
-                .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(
+                "When the app reaches a limit, its tasks stop and the app is told why. Picking up an earlier task doesn't count as a new one."
+            )
+            .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

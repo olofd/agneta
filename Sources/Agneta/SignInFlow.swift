@@ -97,7 +97,8 @@ final class SignInFlow {
             // The user's own Claude Code signs in; the adapter its engines run it through is fetched now too.
             guard let cli = library.program("claude") else {
                 throw SetupError(
-                    description: "Claude Code isn't on this Mac. Install the Claude app (or Claude Code), then try again.")
+                    description:
+                        "Claude Code isn't on this Mac. Install the Claude app (or Claude Code), then try again.")
             }
             _ = try await library.install("claude-code", progress: progress)
             try await ClaudeCodeSignIn(
@@ -113,7 +114,8 @@ final class SignInFlow {
     private func codexForSignIn(attempt: UUID) async throws -> InstalledCLI {
         guard library.supportsCodex else {
             throw SetupError(
-                description: "This copy of Agneta can't sign in to ChatGPT. Download Agneta from its website, then try again.")
+                description:
+                    "This copy of Agneta can't sign in to ChatGPT. Download Agneta from its website, then try again.")
         }
         var problem: String?
         while library.program("codex") == nil {

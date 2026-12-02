@@ -287,8 +287,7 @@ public actor EngineSupervisor: EngineSource {
             // is on that engine home, whether still stopping or held by another lease (a fork's helper), so one home
             // never has two processes and no session runs in an engine started with another's sandbox and setup.
             let deadline = ContinuousClock.now + .seconds(20)
-            while stopping[key] != nil || starting[key] != nil || running[key].map({ !$0.process.hasExited }) == true
-            {
+            while stopping[key] != nil || starting[key] != nil || running[key].map({ !$0.process.hasExited }) == true {
                 guard ContinuousClock.now < deadline else {
                     throw RPCError(
                         code: RPCError.internalError, message: "This task's engine is still busy; try again shortly")

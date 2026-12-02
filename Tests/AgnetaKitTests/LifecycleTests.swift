@@ -159,11 +159,11 @@ struct SharedProbeAdapter: EngineAdapter {
     var probe: ProbeAdapter {
         ProbeAdapter(
             script: prelude + "\nsleep \(startsIn)\n" + """
-            IFS= read -r line
-            id=$(printf '%s' "$line" | sed -E 's/.*"id":([0-9]+).*/\\1/')
-            printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{},"agentInfo":{"name":"probe"}}}\\n' "$id"
+                IFS= read -r line
+                id=$(printf '%s' "$line" | sed -E 's/.*"id":([0-9]+).*/\\1/')
+                printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{},"agentInfo":{"name":"probe"}}}\\n' "$id"
 
-            """ + then)
+                """ + then)
     }
     var id: String { "probe" }
     var displayName: String { "Probe" }

@@ -1370,7 +1370,9 @@ struct SettingsView: View {
     @ViewBuilder private var appsPane: some View {
         Section {
             if model.grants.isEmpty {
-                Text("No apps yet. When an app wants to use your AI, Agneta asks you first, and apps you allow appear here.").foregroundStyle(
+                Text(
+                    "No apps yet. When an app wants to use your AI, Agneta asks you first, and apps you allow appear here."
+                ).foregroundStyle(
                     .secondary)
             }
             ForEach(model.grants.values.sorted { $0.created < $1.created }, id: \.id) { grant in
@@ -1415,7 +1417,9 @@ struct SettingsView: View {
                         Text(
                             "\(task.app) · \(model.label(ofAccount: task.account)) · \(task.sandbox.title) · \(task.started.elapsed)"
                                 + (task.cost.map {
-                                    " · " + CostText.describe($0, plan: model.account(task.account)?.kind.subscription != nil)
+                                    " · "
+                                        + CostText.describe(
+                                            $0, plan: model.account(task.account)?.kind.subscription != nil)
                                 } ?? "")
                         )
                         .font(.system(size: 12)).foregroundStyle(.secondary)

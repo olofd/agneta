@@ -36,7 +36,9 @@ import Testing
 
     @Test func movesIntoApplicationsOrTheUsersOwn() {
         let home = URL(filePath: "/Users/someone", directoryHint: .isDirectory)
-        #expect(MoveToApplications.destinationFolder(applicationsWritable: true, home: home).path(percentEncoded: false) == "/Applications/")
+        #expect(
+            MoveToApplications.destinationFolder(applicationsWritable: true, home: home).path(percentEncoded: false)
+                == "/Applications/")
         #expect(
             MoveToApplications.destinationFolder(applicationsWritable: false, home: home).path(percentEncoded: false)
                 == "/Users/someone/Applications/")

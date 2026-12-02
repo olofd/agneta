@@ -348,7 +348,8 @@ import Testing
 
         let fake = bin.appending(path: "codex")
         try "#!/bin/sh\ntest \"$1\" = login\n".write(to: fake, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path(percentEncoded: false))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755], ofItemAtPath: fake.path(percentEncoded: false))
         let package = root.appending(path: "codex.tar.gz")
         let tar = Process()
         tar.executableURL = URL(filePath: "/usr/bin/tar")
@@ -608,7 +609,9 @@ final class SlowServer: @unchecked Sendable {
     var calls: [String] = []
     let item = LoginItem(
         status: { status },
-        register: { calls.append("register"); throw Refused() },
+        register: {
+            calls.append("register"); throw Refused()
+        },
         unregister: { calls.append("unregister") })
     #expect(item.state == .off)
     item.set(true)

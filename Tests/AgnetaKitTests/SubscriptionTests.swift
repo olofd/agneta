@@ -153,13 +153,17 @@ import Testing
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         let executable = bin.appending(path: "codex")
         try "#!/bin/sh\nexit 0\n".write(to: executable, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path(percentEncoded: false))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755], ofItemAtPath: executable.path(percentEncoded: false))
         try "manifest".write(to: payload.appending(path: "codex-package.json"), atomically: true, encoding: .utf8)
 
         let archive = root.appending(path: "codex.tar.gz")
         let tar = Process()
         tar.executableURL = URL(filePath: "/usr/bin/tar")
-        tar.arguments = ["-czf", archive.path(percentEncoded: false), "-C", payload.path(percentEncoded: false), "bin", "codex-package.json"]
+        tar.arguments = [
+            "-czf", archive.path(percentEncoded: false), "-C", payload.path(percentEncoded: false), "bin",
+            "codex-package.json"
+        ]
         try tar.run()
         tar.waitUntilExit()
         try #require(tar.terminationStatus == 0)

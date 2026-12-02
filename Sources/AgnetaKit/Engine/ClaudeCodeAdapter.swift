@@ -129,7 +129,8 @@ public struct ClaudeCodeAdapter: EngineAdapter {
                     code: RPCError.invalidParams,
                     message:
                         "Claude Code keeps this folder's tasks with those of \(owner) (it names both \(folder)), so a "
-                        + "task can't work here on this Claude plan. Use a folder whose name differs in letters or digits.")
+                        + "task can't work here on this Claude plan. Use a folder whose name differs in letters or digits."
+                )
             }
             return
         }
