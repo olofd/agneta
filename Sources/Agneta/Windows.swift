@@ -1116,8 +1116,10 @@ struct SettingsView: View {
         } header: {
             Text("Updates")
         } footer: {
-            if model.updates.enabled {
-                Text("Updates come from Agneta's GitHub releases and install only when no task is running.")
+            FormNote {
+                if model.updates.enabled {
+                    Text("Updates come from Agneta's GitHub releases and install only when no task is running.")
+                }
             }
         }
         Section {
@@ -1125,7 +1127,9 @@ struct SettingsView: View {
                 Text(verbatim: "ws://127.0.0.1:\(model.port)/acp").textSelection(.enabled).foregroundStyle(.secondary)
             }
         } footer: {
-            Text("Only apps on this Mac can connect, and each one asks you first.")
+            FormNote {
+                Text("Only apps on this Mac can connect, and each one asks you first.")
+            }
         }
     }
 
@@ -1171,13 +1175,15 @@ struct SettingsView: View {
         } header: {
             Text("Connected")
         } footer: {
-            HStack {
-                Spacer()
-                Menu("Add Provider") {
-                    Button("ChatGPT…") { model.startSignIn(.chatGPT) }
-                    Button("Claude…") { model.startSignIn(.claude) }
+            FormNote {
+                HStack {
+                    Spacer()
+                    Menu("Add Provider") {
+                        Button("ChatGPT…") { model.startSignIn(.chatGPT) }
+                        Button("Claude…") { model.startSignIn(.claude) }
+                    }
+                    .fixedSize()
                 }
-                .fixedSize()
             }
         }
         Section {
@@ -1207,9 +1213,11 @@ struct SettingsView: View {
         } header: {
             Text("Add an API key")
         } footer: {
-            Text(
-                "Pay as you go on your provider account. Keys stay in your Keychain and reach Agneta's engine only while a task runs."
-            )
+            FormNote {
+                Text(
+                    "Pay as you go on your provider account. Keys stay in your Keychain and reach Agneta's engine only while a task runs."
+                )
+            }
         }
     }
 
@@ -1267,9 +1275,11 @@ struct SettingsView: View {
         } header: {
             Text("Default engine for each provider")
         } footer: {
-            Text(
-                "Apps choose the engine for each task; these are used when they don't. A ChatGPT plan works only with Codex; a Claude plan with Claude Code, or Goose running that Claude Code. Through Goose, Claude Code uses all its own tools and your claude.ai connectors, as in Terminal: what an app's tasks may do isn't limited there, apart from the folders they can reach."
-            )
+            FormNote {
+                Text(
+                    "Apps choose the engine for each task; these are used when they don't. A ChatGPT plan works only with Codex; a Claude plan with Claude Code, or Goose running that Claude Code. Through Goose, Claude Code uses all its own tools and your claude.ai connectors, as in Terminal: what an app's tasks may do isn't limited there, apart from the folders they can reach."
+                )
+            }
         }
         Section {
             // Each engine as its source describes it (EngineSource.all), with the install it runs through, if any.
@@ -1280,9 +1290,11 @@ struct SettingsView: View {
         } header: {
             Text("Engines")
         } footer: {
-            Text(
-                "Goose is built in. OpenCode and Codex's runtime download the first time they're needed, pinned and checked. Claude Code and Codex are your own installs; when you have more than one, choose which."
-            )
+            FormNote {
+                Text(
+                    "Goose is built in. OpenCode and Codex's runtime download the first time they're needed, pinned and checked. Claude Code and Codex are your own installs; when you have more than one, choose which."
+                )
+            }
         }
     }
 
@@ -1347,9 +1359,11 @@ struct SettingsView: View {
         } header: {
             Text("Apps that can use Agneta")
         } footer: {
-            Text(
-                "An app may use the providers ticked for it, and chooses an engine for each task from those under Engines. Its limits are yours to set: it's told when one is reached."
-            )
+            FormNote {
+                Text(
+                    "An app may use the providers ticked for it, and chooses an engine for each task from those under Engines. Its limits are yours to set: it's told when one is reached."
+                )
+            }
         }
     }
 
@@ -1394,12 +1408,14 @@ struct SettingsView: View {
         } header: {
             Text("Earlier")
         } footer: {
-            if model.recovered.engines + model.recovered.tasks > 0 {
-                Text(
-                    model.recovered.tasks == 1
-                        ? "1 task was running when Agneta last quit unexpectedly; it was stopped."
-                        : "\(model.recovered.tasks) tasks were running when Agneta last quit unexpectedly; they were stopped."
-                )
+            FormNote {
+                if model.recovered.engines + model.recovered.tasks > 0 {
+                    Text(
+                        model.recovered.tasks == 1
+                            ? "1 task was running when Agneta last quit unexpectedly; it was stopped."
+                            : "\(model.recovered.tasks) tasks were running when Agneta last quit unexpectedly; they were stopped."
+                    )
+                }
             }
         }
     }
@@ -1421,9 +1437,11 @@ struct SettingsView: View {
         } header: {
             Text("What Agneta keeps")
         } footer: {
-            Text(
-                "Agneta sends nothing to its makers. What apps ask goes only to the provider each task runs on, under that provider's terms."
-            )
+            FormNote {
+                Text(
+                    "Agneta sends nothing to its makers. What apps ask goes only to the provider each task runs on, under that provider's terms."
+                )
+            }
         }
         Section {
             Picker(
@@ -1497,9 +1515,11 @@ struct SettingsView: View {
         } header: {
             Text("Diagnostics")
         } footer: {
-            Text(
-                "Tools you give this token, such as Claude Code, can read every task's trace on this Mac: prompts, tool calls and results included. Turn it off or make a new token to stop them."
-            )
+            FormNote {
+                Text(
+                    "Tools you give this token, such as Claude Code, can read every task's trace on this Mac: prompts, tool calls and results included. Turn it off or make a new token to stop them."
+                )
+            }
         }
         Section {
             LabeledContent("Running at once", value: "8 tasks, 3 per provider")
@@ -1507,7 +1527,9 @@ struct SettingsView: View {
         } header: {
             Text("Limits")
         } footer: {
-            Text("More tasks wait their turn; one busy provider never holds up another.")
+            FormNote {
+                Text("More tasks wait their turn; one busy provider never holds up another.")
+            }
         }
     }
 
@@ -1595,9 +1617,11 @@ struct SettingsView: View {
         } header: {
             Text("Open-source licenses")
         } footer: {
-            Text(
-                "Claude Code and Codex are your own installs, under their makers' terms; Agneta runs them unchanged and never bundles them. The claude-agent-acp adapter is downloaded from its GitHub release on first use. Provider names and logos belong to their owners."
-            )
+            FormNote {
+                Text(
+                    "Claude Code and Codex are your own installs, under their makers' terms; Agneta runs them unchanged and never bundles them. The claude-agent-acp adapter is downloaded from its GitHub release on first use. Provider names and logos belong to their owners."
+                )
+            }
         }
     }
 }

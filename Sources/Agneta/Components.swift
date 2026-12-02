@@ -384,3 +384,14 @@ struct DownloadStatus: View {
         }
     }
 }
+
+/// A Settings section's footer: read from the left like the rows above it. A grouped Form lays footers out from the
+/// trailing edge, which turned every paragraph of more than a line ragged on its left.
+struct FormNote<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) { content }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
