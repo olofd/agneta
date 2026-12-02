@@ -160,8 +160,10 @@ final class WindowPresenter {
     func lowerApproval() { windows["approval"]?.level = .normal }
     /// `defaults` opens Settings on a provider's model and effort sheet.
     /// `quiet`: asked for by a URL (see `bringForward`).
+    /// `key`: the kind of API key to have chosen for adding (an app asked for that one).
     func showSettings(
-        _ model: AppModel, section: SettingsView.Pane = .providers, defaults: AccountRecord? = nil, quiet: Bool = false
+        _ model: AppModel, section: SettingsView.Pane = .providers, defaults: AccountRecord? = nil,
+        key: AccountKind? = nil, quiet: Bool = false
     ) {
         model.library.refreshInstalls()
         close("settings")
@@ -169,7 +171,7 @@ final class WindowPresenter {
             "settings", title: "Agneta Settings", size: NSSize(width: 780, height: 540), glass: false, resizable: true,
             quiet: quiet
         ) {
-            SettingsView(model: model, section: section, opening: defaults)
+            SettingsView(model: model, section: section, opening: defaults, openingKey: key)
         }
     }
 
@@ -786,7 +788,7 @@ struct NoProviderYet: View {
             if wants(.anthropicKey) || wants(.openAIKey) {
                 Button(
                     kinds?.allSatisfy { $0.subscription == nil } == true ? "Add an API key" : "Use an API key instead"
-                ) { connect(.openAIKey) }
+                ) { connect(askedKey ?? .anthropicKey) }
                 .buttonStyle(.link).foregroundStyle(Palette.accent).font(.system(size: 12))
             }
         }
@@ -794,6 +796,15 @@ struct NoProviderYet: View {
     }
 
     private func wants(_ kind: AccountKind) -> Bool { kinds?.contains(kind) ?? true }
+
+    /// The one kind of API key the app asked for, if it asked for one: Settings opens with it chosen.
+    private var askedKey: AccountKind? {
+        switch (wants(.anthropicKey), wants(.openAIKey)) {
+        case (true, false): .anthropicKey
+        case (false, true): .openAIKey
+        default: nil
+        }
+    }
 
     private var intro: String {
         if let kinds, kinds.count == 1 {
@@ -808,7 +819,7 @@ struct NoProviderYet: View {
         if kind.subscription != nil {
             model.startSignIn(kind)
         } else {
-            WindowPresenter.shared.showSettings(model, section: .providers)
+            WindowPresenter.shared.showSettings(model, section: .providers, key: kind)
         }
     }
 }
@@ -1042,6 +1053,8 @@ struct SettingsView: View {
     @State var section: Pane
     /// A provider whose model and effort sheet opens with the window.
     var opening: AccountRecord? = nil
+    /// The kind of API key to have chosen for adding, when Settings opens for one.
+    var openingKey: AccountKind? = nil
     @State private var keyKind: AccountKind = .anthropicKey
     @State private var key = ""
     @State private var keyError: String?
@@ -1074,7 +1087,10 @@ struct SettingsView: View {
             .sheet(item: $defaultsFor) { DefaultsSheet(model: model, account: $0) }
         }
         .frame(minWidth: 720, minHeight: 480)
-        .onAppear { if let opening { defaultsFor = opening } }
+        .onAppear {
+            if let opening { defaultsFor = opening }
+            if let openingKey { keyKind = openingKey }
+        }
     }
 
     @ViewBuilder private var general: some View {
