@@ -96,6 +96,15 @@ struct EngineDownload: Equatable {
     var received: Int64 = 0
     var total: Int64?
     var problem: String?
+    /// Why it failed, without the title (for a card that names the download already), as a sentence.
+    var reason: String? {
+        guard let problem else { return nil }
+        let prefix = "\(title) couldn't be downloaded: "
+        let reason = problem.hasPrefix(prefix) ? String(problem.dropFirst(prefix.count)) : problem
+        guard let first = reason.first else { return nil }
+        let sentence = first.uppercased() + reason.dropFirst()
+        return sentence.hasSuffix(".") ? sentence : sentence + "."
+    }
     var fraction: Double? { total.map { $0 > 0 ? min(Double(received) / Double($0), 1) : 0 } }
     var amount: String {
         let done = ByteCountFormatter.string(fromByteCount: received, countStyle: .file)

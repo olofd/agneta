@@ -156,8 +156,10 @@ struct PanelView: View {
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 if failed {
-                    Text("Check your connection, then try again.").font(.system(size: 12)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    // What went wrong, as Settings says it: a damaged download or a full disk isn't a connection to
+                    // check.
+                    Text(download.reason ?? "Check your connection, then try again.").font(.system(size: 12))
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button("Try Again") { model.library.download(download.engine, reason: "retry") }.glassButton(
                         prominent: true
                     ).tint(Palette.fill).controlSize(.small)

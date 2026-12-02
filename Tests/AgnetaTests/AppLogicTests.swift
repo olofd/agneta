@@ -485,6 +485,8 @@ import Testing
         let problem = try #require(library.downloads["opencode"]?.problem)
         #expect(problem.contains("checksum"), "\(problem)")
         #expect(!problem.contains("SignInError"), "\(problem)")
+        // The panel's card names the download in its title, and says why below it.
+        #expect(library.downloads["opencode"]?.reason == "The download didn't match its pinned checksum.")
     }
 
     /// Reset stops downloads: one that would finish after it (the server answers late) neither installs anything nor
