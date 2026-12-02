@@ -705,7 +705,8 @@ export class AgnetaClient extends Emitter<ClientEvents> {
     const declaration = this.#declaration(options);
     const agneta = { ...(options.account ? { account: options.account } : {}), ...(options.engine ? { engine: options.engine } : {}) };
     const meta = this.#meta(options, Object.keys(agneta).length ? agneta : undefined, declaration);
-    const params = { cwd, mcpServers: options.mcpServers ?? [], ...(meta ? { _meta: meta } : {}), ...options.params };
+    // `params` adds what this API doesn't name; what it does name (`meta` for `_meta`) is the client's, as in Swift.
+    const params = { ...options.params, cwd, mcpServers: options.mcpServers ?? [], ...(meta ? { _meta: meta } : {}) };
     return this.#open('session/new', params, options, (result) => result.sessionId, declaration?.schemas);
   }
 
@@ -718,7 +719,7 @@ export class AgnetaClient extends Emitter<ClientEvents> {
     if (!cwd) throw new TypeError('loadSession needs a cwd.');
     const declaration = this.#declaration(options);
     const meta = this.#meta(options, undefined, declaration);
-    const params = { sessionId, cwd, mcpServers: options.mcpServers ?? [], ...(meta ? { _meta: meta } : {}), ...options.params };
+    const params = { ...options.params, sessionId, cwd, mcpServers: options.mcpServers ?? [], ...(meta ? { _meta: meta } : {}) };
     // Agneta keeps the original's declaration: so does a handle still known here.
     const declared = declaration?.schemas ?? this.#sessions.get(sessionId)?.declaredSchemas;
     return this.#open('session/load', params, options, () => sessionId, declared);
@@ -729,7 +730,7 @@ export class AgnetaClient extends Emitter<ClientEvents> {
     const sessionId = typeof source === 'string' ? source : source.id;
     const declaration = this.#declaration(options);
     const meta = this.#meta(options, undefined, declaration);
-    const params = { sessionId, mcpServers: options.mcpServers ?? [], ...(options.cwd ? { cwd: options.cwd } : {}), ...(meta ? { _meta: meta } : {}), ...options.params };
+    const params = { ...options.params, sessionId, mcpServers: options.mcpServers ?? [], ...(options.cwd ? { cwd: options.cwd } : {}), ...(meta ? { _meta: meta } : {}) };
     // Agneta keeps the original's declaration: so does the fork of a handle known here.
     const declared = declaration?.schemas ?? (typeof source === 'string' ? this.#sessions.get(source) : source)?.declaredSchemas;
     return this.#open('agneta/fork', params, options, (result) => result.sessionId, declared);

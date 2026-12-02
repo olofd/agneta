@@ -4,6 +4,7 @@ Notable changes to `@agneta-ai/client`, newest first. Versions follow [semantic 
 
 ## Unreleased
 
+- Fixed: `params` passed to `newSession`, `loadSession` or `fork` replaced the client's own `cwd`, `sessionId` and `_meta`: a `_meta` there silently dropped the policy, task and results declaration (while the client still treated the results as declared). `params` now only adds, as in the Swift client.
 - Fixed: `connect()` while a reconnect was retrying in the background got that reconnect's outcome: a removed access failed with `NeedsPairingError` instead of opening Agneta's approval window, a stopped Agneta failed without asking `guide`, and the retries went on. The app's own connect now takes over: the reconnect stops, and it connects its own way.
 - `requestAccess(scope)` (`agneta/requestAccess`): a paired app asks for more (a provider, an engine, workspace tools, folders, developer access); the user approves in Agneta, and the grant changes in place, with the same token. Resolves with `{ changed, access, unmet }`; a no rejects with `NotAllowedError`. Needs an Agneta that lists `agneta/requestAccess` in its extensions.
 

@@ -51,6 +51,13 @@ test('newSession sends cwd, servers and every _meta part, and reads the reply', 
   // Nothing given: the app's workspace, no servers, no _meta.
   await client.newSession();
   assert.deepEqual(agneta.calls('session/new')[1].params, { cwd: workspace, mcpServers: [] });
+
+  // `params` adds; what the client sets stays the client's: a `_meta` there doesn't drop the policy (as in Swift).
+  await client.newSession({ policy: { tools: 'workspace' }, params: { _meta: { other: 1 }, cwd: '/elsewhere', extra: 2 } });
+  const third = agneta.calls('session/new')[2].params;
+  assert.equal(third.cwd, workspace);
+  assert.equal(third.extra, 2);
+  assert.deepEqual(third._meta['agneta/policy'], { tools: 'workspace' });
 });
 
 test('model and effort are found by category, with grouped choices flattened, and set between turns', async (t) => {
