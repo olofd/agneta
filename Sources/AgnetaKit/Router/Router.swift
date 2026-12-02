@@ -267,6 +267,9 @@ public actor Router {
     let traces: Traces?
     /// How the processes serving a contained session's sockets and ports are found (ToolReach): the system's, or a test's.
     let reach: ToolReach.Lookup
+    /// Who is on the other end of an app's connection (PeerIdentity): the system's, or a test's. It scans every
+    /// process's sockets and reads a signature, which takes a while, so it runs off the router (`identify`).
+    let identity: @Sendable (_ port: Int, _ serverPort: Int) -> PeerIdentity?
 
     /// How many turns may run at once. Further prompts wait in order.
     public struct Concurrency: Sendable {
@@ -359,9 +362,12 @@ public actor Router {
         context: PolicyContext, engines: EngineSource, traces: Traces? = nil, concurrency: Concurrency = .init(),
         commit: Commit? = nil,
         now: @escaping @Sendable () -> Date = { Date() }, calendar: Calendar = .autoupdatingCurrent,
-        reach: ToolReach.Lookup = .system, approve: @escaping Approve
+        reach: ToolReach.Lookup = .system,
+        identity: @escaping @Sendable (_ port: Int, _ serverPort: Int) -> PeerIdentity? = PeerIdentity.forLoopbackPort,
+        approve: @escaping Approve
     ) {
         self.reach = reach
+        self.identity = identity
         self.now = now
         self.calendar = calendar
         self.commit = commit

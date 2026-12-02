@@ -116,6 +116,13 @@ extension Router {
         await hangUp(app, reason: "didn't pair in time")
     }
 
+    /// Who is on the other end of an app's connection, read on another thread: the router serves every app meanwhile.
+    nonisolated func identify(_ port: Int?, serverPort: Int?) async -> PeerIdentity? {
+        guard let port, let serverPort else { return nil }
+        let identity = identity
+        return await Task.detached { identity(port, serverPort) }.value
+    }
+
     /// The user is busy with a pairing or more-access request (connecting a provider from the approval window), which
     /// now waits up to `seconds` more: its app hears `agneta/pairingWait`, so it keeps waiting too.
     public func pairingWaits(_ request: UUID, seconds: Int) async {
@@ -258,8 +265,10 @@ extension Router {
             let requestID = UUID()
             pairing[appID] = requestID
             defer { if pairing[appID] == requestID { pairing[appID] = nil } }
-            let peer = port.flatMap { client in
-                serverPort.flatMap { PeerIdentity.forLoopbackPort(client, serverPort: $0) }
+            let peer = await identify(port, serverPort: serverPort)
+            // Gone meanwhile (or Agneta reset): there's no one to ask for.
+            guard pairing[appID] == requestID else {
+                return .failure(RPCError(code: RPCError.internalError, message: "The app disconnected"))
             }
             // Verified means a checkable signature: Apple-issued certificate and team, not just valid.
             let verified = peer?.trusted == true && peer?.identifier != nil
@@ -359,7 +368,7 @@ extension Router {
             ])
         }
         if method == "initialize" {
-            guard let token = params?["_meta"]?["agneta"]?["token"]?.stringValue, let grant = tokens[Self.hash(token)]
+            guard let token = params?["_meta"]?["agneta"]?["token"]?.stringValue, var grant = tokens[Self.hash(token)]
             else {
                 return .failure(Self.notPaired)
             }
@@ -367,9 +376,12 @@ extension Router {
             if !grant.remembered, onceTokens[appID] != Self.hash(token) { return .failure(Self.notPaired) }
             // A verified grant is still that app: the token alone, copied into another program, isn't enough.
             if grant.verified {
-                let peer = port.flatMap { client in
-                    serverPort.flatMap { PeerIdentity.forLoopbackPort(client, serverPort: $0) }
+                let peer = await identify(port, serverPort: serverPort)
+                // The grant as it is now: it may have been changed or removed while the identity was read.
+                guard apps[appID] != nil, let now = tokens[Self.hash(token)], now.id == grant.id else {
+                    return .failure(Self.notPaired)
                 }
+                grant = now
                 guard GrantScope.identityMatches(grant, peer) else {
                     return .failure(
                         RPCError(

@@ -471,7 +471,8 @@ actor FakeEngines: EngineSource {
             port: UInt16, concurrency: Router.Concurrency = .init(), appWorkspaces: Bool = false,
             commit: Router.Commit? = nil,
             clock: TestClock? = nil, calendar: Calendar = .autoupdatingCurrent, reach: ToolReach.Lookup = .system,
-            approve: Router.Approve? = nil
+            approve: Router.Approve? = nil,
+            identity: @escaping @Sendable (Int, Int) -> PeerIdentity? = PeerIdentity.forLoopbackPort
         ) async throws -> Stack {
             let root = FileManager.default.temporaryDirectory.appending(
                 path: "agneta-contract-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
@@ -485,7 +486,7 @@ actor FakeEngines: EngineSource {
                     agnetaRoots: [root.appending(path: "agneta")],
                     appWorkspaces: appWorkspaces ? root.appending(path: "apps", directoryHint: .isDirectory) : nil),
                 engines: engines, traces: traces, concurrency: concurrency, commit: commit,
-                now: { clock?.now ?? Date() }, calendar: calendar, reach: reach
+                now: { clock?.now ?? Date() }, calendar: calendar, reach: reach, identity: identity
             ) { request in
                 PairingCodes.shared.add(request.code)
                 return await approve?(request) ?? Router.PairingAnswer(accounts: ["brokered", "native"], remember: true)
@@ -1813,6 +1814,27 @@ actor FakeEngines: EngineSource {
         _ = await bystander.value
         let heard = app.notifications("agneta/pairingWait") + other.notifications("agneta/pairingWait")
         #expect(heard == [["seconds": 300]], "\(heard)")
+    }
+
+    /// Reading who is on the other end of a connection (every process's sockets, then a signature) takes a while, and
+    /// runs off the router: another app is answered meanwhile.
+    @Test func readingAnAppsIdentityHoldsUpNoOneElse() async throws {
+        let stack = try await Stack.start(
+            port: 47912, approve: { _ in Router.PairingAnswer(accounts: ["brokered"], remember: false) },
+            identity: { port, serverPort in
+                Thread.sleep(forTimeInterval: 1)
+                return PeerIdentity.forLoopbackPort(port, serverPort: serverPort)
+            })
+        defer { stack.stop() }
+        let slow = AppClient(port: stack.port), other = AppClient(port: stack.port)
+        defer { slow.close(); other.close() }
+        async let paired = slow.request("agneta/pair", ["name": "Slow"])
+        try await Task.sleep(for: .milliseconds(200))
+        let started = ContinuousClock.now
+        _ = try await other.request("agneta/catalog", [:])
+        let took = ContinuousClock.now - started
+        #expect(took < .milliseconds(500), "another app waited \(took) for an identity check")
+        #expect(try await paired["token"]?.stringValue != nil)
     }
 
     /// One pairing request waits for the user per connection: a second sent at once is refused, so a connection can't

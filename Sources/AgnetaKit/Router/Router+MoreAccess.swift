@@ -112,7 +112,9 @@ extension Router {
                 return .failure(RPCError(code: RPCError.internalError, message: "The app disconnected"))
             }
         }
-        let peer = port.flatMap { client in serverPort.flatMap { PeerIdentity.forLoopbackPort(client, serverPort: $0) }
+        let peer = grant.verified ? await identify(port, serverPort: serverPort) : nil
+        guard pairing[appID] == requestID else {
+            return .failure(RPCError(code: RPCError.internalError, message: "The app disconnected"))
         }
         var request = PairingRequest(
             id: requestID, app: grant.app, peer: grant.verified ? peer : nil, code: code, tools: more.tools,
