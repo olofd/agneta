@@ -45,7 +45,8 @@ import Testing
             workspaces, workspaces.appending(path: "another-app"), workspaces.appending(path: ".build-caches/g1"),
             temp, temp.appending(path: "agneta-e1234abcd"), temp.deletingLastPathComponent(),
             // Not made yet, so not resolved to the case it would have: the disk ignores case, and so does the check.
-            temp.appending(path: "AGNETA-E1234ABCD/sub"), URL(filePath: workspaces.path(percentEncoded: false).uppercased())
+            temp.appending(path: "AGNETA-E1234ABCD/sub"),
+            URL(filePath: workspaces.path(percentEncoded: false).uppercased())
         ] {
             #expect(throws: PolicyRejection.self, "\(folder.path(percentEncoded: false))") {
                 _ = try GrantScope.requested(
