@@ -199,8 +199,9 @@ struct PanelView: View {
         VStack(spacing: 2) {
             SectionTitle(text: "Now").padding(.top, 8)
             ForEach(model.tasks) { task in
+                // The task clicked, not the whole list to find it in again.
                 TaskRow(task: task, account: model.account(task.account), stop: { requestStop(task) }) {
-                    open { WindowPresenter.shared.showSettings(model, section: .activity) }
+                    open { WindowPresenter.shared.showDetails(model, task: task.id, title: task.title) }
                 }
             }
         }
