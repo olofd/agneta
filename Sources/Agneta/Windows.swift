@@ -1234,6 +1234,20 @@ struct SettingsView: View {
         if alert.runModal() == .alertFirstButtonReturn { model.rename(account, to: field.stringValue) }
     }
 
+    /// Asks before removing an app's access: its tasks stop, and it has to ask again. Cancel is the Return default.
+    private func confirmRemoveAccess(_ grant: Router.Grant) {
+        let running = model.tasks.filter { $0.app == grant.app && $0.running }.count
+        let alert = NSAlert()
+        alert.messageText = "Remove \(grant.app)'s access?"
+        alert.informativeText =
+            (running == 0 ? "" : running == 1 ? "Its running task stops. " : "Its \(running) running tasks stop. ")
+            + "It has to ask again before it can use Agneta."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Remove Access")
+        alert.buttons.last?.hasDestructiveAction = true
+        if alert.runModal() == .alertSecondButtonReturn { model.removeAccess(grant.id) }
+    }
+
     private func confirmSignOut(_ account: AccountRecord) {
         let alert = NSAlert()
         alert.messageText = "Sign out of \(account.label)?"
@@ -1358,7 +1372,7 @@ struct SettingsView: View {
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Remove Access") { model.removeAccess(grant.id) }
+                    Button("Remove Access") { confirmRemoveAccess(grant) }
                 }
                 .padding(.vertical, 3)
                 AppAccess(model: model, grant: grant).padding(.leading, 44)
