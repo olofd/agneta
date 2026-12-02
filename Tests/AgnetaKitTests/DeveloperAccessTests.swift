@@ -151,6 +151,7 @@ import Testing
         try:
             s.connect(("127.0.0.1", \(listener.port))); print("loopback=yes")
         except Exception as e: print("loopback=no", e)'
+        /usr/bin/dscacheutil -q host -a name github.com | grep -q address && echo directory=yes || echo directory=no
         """
     func run(_ profile: SandboxProfile) throws -> String {
         let process = Process()
@@ -166,6 +167,8 @@ import Testing
     let contained = SandboxProfile(kind: .tool, writable: [root], denied: [], loopbackPorts: [listener.port])
     let out = try run(contained)
     #expect(out.contains("resolved=no") && out.contains("loopback=yes"), "\(out)")
+    // Nor through the directory service it may reach (for user and group names), which also answers host lookups.
+    #expect(out.contains("directory=no"), "\(out)")
     var developer = contained
     developer.developer = true
     developer.anyRemote = true
