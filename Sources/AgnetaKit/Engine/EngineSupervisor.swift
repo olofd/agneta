@@ -308,10 +308,16 @@ public actor EngineSupervisor: EngineSource {
             running.removeValue(forKey: key)
             await retire(key, existing, "its connection closed")
         }
-        // A shared engine being stopped still holds the account's state (Goose's database): the next starts after it.
+        // A shared engine being stopped still holds the account's state (Goose's database): the next starts after it,
+        // and not at all while it's still there (as a task's own engine above).
         if !dedicated {
             let deadline = ContinuousClock.now + .seconds(20)
-            while stopping[key] != nil, ContinuousClock.now < deadline {
+            while stopping[key] != nil {
+                guard ContinuousClock.now < deadline else {
+                    throw RPCError(
+                        code: RPCError.internalError,
+                        message: "This provider's engine is still stopping; try again shortly")
+                }
                 try? await Task.sleep(for: .milliseconds(25))
             }
         }
