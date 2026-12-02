@@ -307,7 +307,8 @@ extension Router {
     /// Takes back a session whose opening failed, unless it ended meanwhile: then `end()` already let it go.
     func abandon(_ id: String, generation: UUID) async {
         guard current(id, generation), let session = sessions.removeValue(forKey: id) else { return }
-        releaseMasks(id)
+        // Its masks go when its trace has closed (below): its last records are still to be written.
+        let masked = maskedFor.removeValue(forKey: id) ?? []
         // A prompt the app sent while it opened (a load registers the session first, under an id the app knows) goes
         // with it: its turn's slot is let go, and its call, if it reached the engine, ends now.
         if session.results != nil { dropResults(id) }
@@ -319,7 +320,7 @@ extension Router {
         }
         byEngine.removeValue(forKey: key(session.lease.key, session.engineSession))
         traces?.session(id)?.writer.record("end", [:])
-        traces?.close(task: id)
+        traces?.close(task: id, releasing: masked)
         await Self.closeOnEngine(session)
         await engines.release(session.lease)
     }

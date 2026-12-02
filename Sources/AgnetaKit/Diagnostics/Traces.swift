@@ -61,17 +61,20 @@ public final class Traces: @unchecked Sendable {
         lock.withLock { (byLease[lease] ?? []).compactMap { sessions[$0] } }
     }
 
-    /// Ends a task's trace: flushes, closes, and forgets its bindings.
-    /// Closes a task's trace. Returns its poll still in flight, if any: whoever reads the ledger once more after
-    /// this (the router, for a session's last cost) waits for it first, since the ledger hands each row out once.
+    /// Closes a task's trace: flushes, closes, and forgets its bindings, then lets go of the values it masked
+    /// (`releasing`): records are masked as they're written, so a value let go before its records went out would be
+    /// written as is. Returns its poll still in flight, if any: whoever reads the ledger once more after this (the
+    /// router, for a session's last cost) waits for it first, since the ledger hands each row out once.
     @discardableResult
-    public func close(task: String) -> Task<Void, Never>? {
+    public func close(task: String, releasing masked: [String] = []) -> Task<Void, Never>? {
         let session: TraceSession? = lock.withLock {
             byEngineSession = byEngineSession.filter { $0.value != task }
             for key in byLease.keys { byLease[key]?.remove(task) }
             return sessions.removeValue(forKey: task)
         }
-        return session?.close()
+        let poll = session?.close()
+        mask.release(masked)
+        return poll
     }
 
     /// A page of a task's records after `after` (a sequence number), filtered by type: at most `limit` records

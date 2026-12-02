@@ -131,8 +131,9 @@ extension Router {
         guard generation == nil || sessions[id]?.generation == generation,
             let session = sessions.removeValue(forKey: id)
         else { return }
+        // Its masks go when its trace has closed (below): its last records are still to be written.
+        let masked = maskedFor.removeValue(forKey: id) ?? []
         if session.results != nil { dropResults(id) }
-        releaseMasks(id)
         // Only a session whose start was announced has an end to announce (a load or fork cut short has none).
         let announced = infos.removeValue(forKey: id) != nil
         _ = cancelWaiting(id)
@@ -145,7 +146,7 @@ extension Router {
         var lastPoll: Task<Void, Never>?
         if let traces {
             traces.session(id)?.writer.record("end", [:])
-            lastPoll = traces.close(task: id)
+            lastPoll = traces.close(task: id, releasing: masked)
         }
         if announced { onEvent(.sessionEnded(id, ending)) }
         // Its running prompt ends now, whatever the engine does: a shared engine stays up, and one stuck in a tool may

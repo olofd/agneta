@@ -126,6 +126,28 @@ import Testing
         #expect(!resumed.complete && resumed.next == 6)
         traces.close(task: "t")
     }
+
+    /// A session's masks are let go only once its trace is written: records are masked as they're written, on the
+    /// writer's queue, so the router letting go of them before the close wrote queued records (a resumed session's
+    /// request headers when its load failed at once) as they were.
+    @Test func aClosingTraceWritesItsLastRecordsMasked() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(
+            path: "agneta-masked-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let traces = Traces(folder: folder)
+        let secret = "header-value-\(UUID().uuidString)"
+        let before = traces.mask.registered
+        traces.mask.register(secret)
+        let session = traces.open(task: "t", lease: "l", engineSession: "e")
+        for n in 0..<200 { session.writer.record("event", ["header": .string(secret), "n": .int(Int64(n))]) }
+        session.writer.record("end", [:])
+        traces.close(task: "t", releasing: [secret])
+        #expect(traces.mask.registered == before, "the mask was kept after its session ended")
+        let page = try #require(traces.read(task: "t", after: 0, types: Traces.defaultTypes, limit: 1000))
+        #expect(page.records.count == 201)
+        let written = try String(decoding: JSONEncoder().encode(JSONValue.array(page.records)), as: UTF8.self)
+        #expect(!written.contains(secret), "a record was written with the value its session masked")
+    }
 }
 
 @Suite struct ConcurrencyRegressionTests {
