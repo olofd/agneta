@@ -1,6 +1,7 @@
 import AgnetaKit
 import CryptoKit
 import Foundation
+import ServiceManagement
 import Testing
 
 @testable import Agneta
@@ -594,4 +595,24 @@ final class SlowServer: @unchecked Sendable {
         try await model.addAPIKey(.openAIKey, key: "sk-test-key-0123456789")
     }
     #expect(model.accounts.isEmpty)
+}
+
+/// "Open Agneta at login" shows what macOS has. A change that fails says why and shows the state as it is, without
+/// undoing itself (setting the switch back used to run the opposite change, which could fail too, and flip it back
+/// and forth); turned off in System Settings, it says so and offers the way there.
+@MainActor @Test func theLoginItemShowsWhatMacOSHas() {
+    struct Refused: Error {}
+    var status = SMAppService.Status.notRegistered
+    var calls: [String] = []
+    let item = LoginItem(
+        status: { status },
+        register: { calls.append("register"); throw Refused() },
+        unregister: { calls.append("unregister") })
+    #expect(item.state == .off)
+    item.set(true)
+    #expect(calls == ["register"])
+    #expect(item.state == .off && item.problem != nil)
+    status = .requiresApproval
+    item.refresh()
+    #expect(item.state == .needsApproval)
 }

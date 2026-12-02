@@ -4,7 +4,6 @@
 // anywhere (a pairing request arrives while no Agneta window exists).
 import AgnetaKit
 import AppKit
-import ServiceManagement
 import SwiftUI
 
 @MainActor
@@ -1046,7 +1045,7 @@ struct SettingsView: View {
     @State private var keyKind: AccountKind = .anthropicKey
     @State private var key = ""
     @State private var keyError: String?
-    @State private var openAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginItem = LoginItem()
     /// The provider whose default model and effort are being chosen.
     @State private var defaultsFor: AccountRecord?
 
@@ -1080,12 +1079,21 @@ struct SettingsView: View {
 
     @ViewBuilder private var general: some View {
         Section {
-            Toggle("Open Agneta at login", isOn: $openAtLogin).tint(Palette.fill)
-                .onChange(of: openAtLogin) { _, on in
-                    do {
-                        if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                    } catch { openAtLogin = !on }
+            Toggle(
+                "Open Agneta at login",
+                isOn: Binding(get: { loginItem.state != .off }, set: { loginItem.set($0) })
+            ).tint(Palette.fill)
+            if loginItem.state == .needsApproval {
+                HStack {
+                    Text("Allow Agneta in System Settings to open it at login.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Open Login Items") { loginItem.openSystemSettings() }
                 }
+            }
+            if let problem = loginItem.problem {
+                Text(problem).font(.system(size: 12)).foregroundStyle(Palette.attention)
+            }
         }
         Section {
             if model.updates.enabled {
