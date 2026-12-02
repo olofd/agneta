@@ -21,6 +21,9 @@ public struct InstallError: LocalizedError, CustomStringConvertible, Equatable {
 }
 
 public struct RuntimeInstaller: Sendable {
+    /// The longest an archive may take to unpack (Codex's, the largest, takes seconds).
+    static let unpackDeadline: Duration = .seconds(300)
+
     /// `size`: the archive's size in bytes, when the lock records it (to say how big a download is before it starts).
     public struct Asset: Sendable {
         public var url: URL; public var sha256: String; public var version: String; public var size: Int?
@@ -122,7 +125,20 @@ public struct RuntimeInstaller: Sendable {
             executable: tarball ? "/usr/bin/tar" : "/usr/bin/ditto",
             arguments: tarball ? ["-xzf", archivePath, "-C", stagingPath] : ["-x", "-k", archivePath, stagingPath],
             environment: [:])
-        guard await unpack.waitForExit() == 0 else { throw InstallError("the download couldn't be unpacked") }
+        // Its output isn't needed but must be read, on threads of its own: a pipe nobody reads blocks tar after 64 KB
+        // of warnings. And it gets a deadline: one stuck unpack would hold every later install of this version.
+        for output in [unpack.stdout, unpack.stderr] {
+            Thread { while !output.availableData.isEmpty {} }.start()
+        }
+        let watchdog = Task { () -> Bool in
+            do { try await Task.sleep(for: Self.unpackDeadline) } catch { return false }
+            await unpack.stop(grace: .seconds(1))
+            return true
+        }
+        let status = await unpack.waitForExit()
+        watchdog.cancel()
+        if await watchdog.value { throw InstallError("unpacking the download took too long") }
+        guard status == 0 else { throw InstallError("the download couldn't be unpacked") }
         let prepared: URL
         if tarball {
             // The pin names an executable relative to the package root. Keep its sibling binaries and resources.

@@ -80,6 +80,52 @@ import Testing
                 atPath: folder.deletingLastPathComponent().path(percentEncoded: false)) == ["1"])
     }
 
+    /// An archive whose unpacking writes much to its output (tar warns once for each entry it refuses, then fails)
+    /// comes to an end: the output is read, never left to fill its pipe and block tar, which then held every later
+    /// install of the same version for ever.
+    @Test func anArchiveThatTarWarnsAboutStillUnpacks() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(
+            path: "agneta-noisy-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+        ).realFileURL
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let archive = root.appending(path: "noisy.tar.gz")
+        let make = Process()
+        make.executableURL = URL(filePath: "/usr/bin/python3")
+        make.arguments = [
+            "-I", "-c",
+            """
+            import io, sys, tarfile
+            with tarfile.open(sys.argv[1], "w:gz") as t:
+                for i in range(3000):
+                    info = tarfile.TarInfo("../outside-%04d-%s" % (i, "x" * 40)); info.size = 0
+                    t.addfile(info, io.BytesIO(b""))
+                data = b"#!/bin/sh\\n"; info = tarfile.TarInfo("bin/tool"); info.size = len(data); info.mode = 0o755
+                t.addfile(info, io.BytesIO(data))
+            """,
+            archive.path(percentEncoded: false)
+        ]
+        try make.run()
+        make.waitUntilExit()
+        try #require(make.terminationStatus == 0)
+        let sha = RuntimeInstaller.sha256(try Data(contentsOf: archive))
+        let asset: JSONValue = ["url": .string(archive.absoluteString), "sha256": .string(sha)]
+        let lock = root.appending(path: "tool.lock")
+        try JSONCoding.encode(
+            ["engine": "tool", "version": "1", "assets": .object([RuntimeInstaller.architecture: asset])] as JSONValue
+        ).write(to: lock)
+        let installer = RuntimeInstaller(
+            lockFile: lock, runtimes: root.appending(path: "Runtimes", directoryHint: .isDirectory))
+        let finished = LoginBox(false)
+        let install = Task {
+            defer { finished.mutate { $0 = true } }
+            return try? await installer.install("tool", executable: "bin/tool")
+        }
+        for _ in 0..<200 where !finished.value { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(finished.value, "unpacking hung on its own output")
+        if !finished.value { install.cancel() }
+    }
+
     /// OpenCode's pin is its whole engine lock (`opencode.lock`), with the archive's size.
     @Test func installsFromAnEngineLock() async throws {
         let (_, root, zip) = try fixture()
