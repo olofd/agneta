@@ -53,8 +53,7 @@ struct TaskDetailsView: View {
                     if let cost = summary.cost {
                         LabeledContent(
                             "Cost",
-                            value: String(format: "about $%.2f", cost)
-                                + (summary.billing == "subscription" ? " at API prices" : ""))
+                            value: CostText.describe(cost, plan: summary.billing == "subscription"))
                     }
                 }
                 Section("Turns") {

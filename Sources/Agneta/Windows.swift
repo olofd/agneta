@@ -1414,7 +1414,9 @@ struct SettingsView: View {
                         Text(task.title).font(.system(size: 13, weight: .semibold))
                         Text(
                             "\(task.app) · \(model.label(ofAccount: task.account)) · \(task.sandbox.title) · \(task.started.elapsed)"
-                                + (task.cost.map { String(format: " · about $%.2f at API prices", $0) } ?? "")
+                                + (task.cost.map {
+                                    " · " + CostText.describe($0, plan: model.account(task.account)?.kind.subscription != nil)
+                                } ?? "")
                         )
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                     }
@@ -1438,7 +1440,10 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
             }
             ForEach(model.history) { record in
-                HistoryRow(record: record, account: model.label(ofAccount: record.account)) {
+                HistoryRow(
+                    record: record, account: model.label(ofAccount: record.account),
+                    plan: model.account(record.account)?.kind.subscription != nil
+                ) {
                     WindowPresenter.shared.showDetails(model, task: record.id, title: record.title)
                 }
             }
@@ -1667,6 +1672,8 @@ struct SettingsView: View {
 struct HistoryRow: View {
     var record: TaskRecord
     var account: String
+    /// Its provider is a plan: its cost is at API prices, not charged.
+    var plan = false
     var details: () -> Void = {}
 
     var body: some View {
@@ -1695,7 +1702,7 @@ struct HistoryRow: View {
                     .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 1)))
         }
         if let outcome { parts.append(outcome) }
-        if let cost = record.cost { parts.append(String(format: "about $%.2f", cost)) }
+        if let cost = record.cost { parts.append(CostText.describe(cost, plan: plan)) }
         return parts.joined(separator: " · ")
     }
 

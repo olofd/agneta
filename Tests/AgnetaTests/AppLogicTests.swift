@@ -618,3 +618,10 @@ final class SlowServer: @unchecked Sendable {
     item.refresh()
     #expect(item.state == .needsApproval)
 }
+
+/// A cost reads the same everywhere: on a plan it's what the work would cost on an API key, and says so (a bare
+/// "about $0.42" in history read as money charged); on an API key it's what was spent.
+@Test func aCostSaysWhatItIs() {
+    #expect(CostText.describe(0.42, plan: false) == "about $0.42")
+    #expect(CostText.describe(0.42, plan: true) == "about $0.42 at API prices (your plan covers it)")
+}

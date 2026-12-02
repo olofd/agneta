@@ -395,3 +395,12 @@ struct FormNote<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+/// A task's cost, said the same way everywhere. On a plan nothing is charged per task: the figure is what the work
+/// would cost on an API key, and says so; on an API key it's what was spent.
+enum CostText {
+    static func describe(_ cost: Double, plan: Bool) -> String {
+        let amount = String(format: "about $%.2f", cost)
+        return plan ? "\(amount) at API prices (your plan covers it)" : amount
+    }
+}
