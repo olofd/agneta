@@ -568,3 +568,20 @@ final class SlowServer: @unchecked Sendable {
     #expect(!Updates.isBusy([task(running: false), task(running: false)]))
     #expect(Updates.isBusy([task(running: false), task(running: true)]))
 }
+
+/// While Agneta's data can't be opened, nothing it sets up can be saved: adding a provider is refused, with the
+/// reason, before anything reaches the Keychain (a key, or a plan's login, would be left behind with no provider to
+/// remove it by), and Welcome isn't offered.
+@MainActor @Test func noProviderIsAddedWhileTheDataIsntOpen() async throws {
+    let home = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-model-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: home) }
+    setenv("AGNETA_HOME", home.path(percentEncoded: false), 1)
+    defer { unsetenv("AGNETA_HOME") }
+    let model = AppModel() // never started: no data open
+    #expect(!model.canAddProviders)
+    await #expect(throws: AppModel.ProviderError.self) {
+        try await model.addAPIKey(.openAIKey, key: "sk-test-key-0123456789")
+    }
+    #expect(model.accounts.isEmpty)
+}

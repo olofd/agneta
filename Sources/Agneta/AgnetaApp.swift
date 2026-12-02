@@ -33,7 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.updates.start(model)
             if let destination = presentation.start() {
                 present(destination)
-            } else if model.accounts.isEmpty {
+            } else if model.accounts.isEmpty, model.canAddProviders {
+                // Not while its data can't be opened: the panel says so, and nothing set up now could be saved.
                 WindowPresenter.shared.showWelcome(model)
             }
         }

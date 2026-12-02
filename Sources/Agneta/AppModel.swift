@@ -603,6 +603,15 @@ final class AppModel {
 
     /// Signs in a new account, or `again` signs an existing one in again (same account, folder and settings).
     func startSignIn(_ kind: AccountKind, again existing: AccountRecord? = nil) {
+        guard canAddProviders else {
+            let alert = NSAlert()
+            alert.messageText = "Agneta can't add a provider now"
+            alert.informativeText =
+                (storeProblem ?? "Agneta's data isn't open.") + " Reset Agneta in Settings → Privacy, then try again."
+            NSApp.activate()
+            alert.runModal()
+            return
+        }
         var record = existing ?? AccountRecord(kind: kind, label: kind.provider)
         if existing == nil, accounts.contains(where: { $0.kind == kind }) {
             record.label = "\(kind.provider) \(accounts.filter { $0.kind.provider == kind.provider }.count + 1)"
@@ -646,12 +655,30 @@ final class AppModel {
 
     /// Adds an API-key account. It names no engine: it runs on its provider's (Settings → Engines).
     func addAPIKey(_ kind: AccountKind, key: String) async throws {
+        guard let database else { throw ProviderError(storeProblem ?? "Agneta's data isn't open.") }
         let record = AccountRecord(kind: kind, label: kind == .anthropicKey ? "Claude API" : "OpenAI API")
-        try keychain.set(key, for: record.id)
+        do { try keychain.set(key, for: record.id) } catch {
+            throw ProviderError("The key couldn't be kept in your Keychain (\(error.localizedDescription)).")
+        }
+        // Saved before it's shown: a provider that isn't saved would be gone at the next launch, its key left behind.
+        do { try database.save(record) } catch {
+            keychain.delete(record.id)
+            throw ProviderError("Agneta couldn't save the provider (\(error.localizedDescription)).")
+        }
         added(record)
-        try database?.save(record)
         await configure(record)
     }
+
+    /// Why a provider couldn't be added, as the person adding it reads it.
+    struct ProviderError: LocalizedError {
+        let reason: String
+        init(_ reason: String) { self.reason = reason }
+        var errorDescription: String? { reason }
+    }
+
+    /// Whether a provider can be added now: not while Agneta's data can't be opened, since nothing could be saved (a
+    /// plan signed in then would leave its login behind, with no provider to sign out of).
+    var canAddProviders: Bool { database != nil }
 
     /// A new provider. An app asking for access while there was none to offer gets it ticked.
     private func added(_ record: AccountRecord) {

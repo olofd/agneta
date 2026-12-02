@@ -1172,10 +1172,14 @@ struct SettingsView: View {
                 SecureField("API key", text: $key)
                 Button("Add") {
                     let kind = keyKind, value = key
-                    key = ""
                     Task {
-                        do { try await model.addAPIKey(kind, key: value); keyError = nil } catch {
-                            keyError = "Couldn't store the key in the Keychain."
+                        // The field keeps the key until it's added: a failure doesn't make the user paste it again.
+                        do {
+                            try await model.addAPIKey(kind, key: value)
+                            key = ""
+                            keyError = nil
+                        } catch {
+                            keyError = error.localizedDescription
                         }
                     }
                 }
