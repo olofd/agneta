@@ -253,6 +253,53 @@ import Testing
         for _ in 0..<100 where !condition() { try await Task.sleep(for: .milliseconds(50)) }
     }
 
+    /// Codex that Agneta installed at a ChatGPT sign-in follows its pin: after an update pins a newer one, the plan
+    /// gets it without anyone signing in again (it would otherwise have no Codex at all, and every task fail).
+    @Test func codexAgnetaInstalledIsUpdatedWithItsPin() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "agneta-codex-pin-\(UUID())").realFileURL
+        defer { try? FileManager.default.removeItem(at: root) }
+        let resources = root.appending(path: "Resources"), runtimes = root.appending(path: "Runtimes")
+        let payload = root.appending(path: "payload/bin")
+        let earlier = runtimes.appending(path: "codex-cli/0.172.0/bin")
+        for folder in [resources, payload, earlier] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        for program in [payload.appending(path: "codex"), earlier.appending(path: "codex")] {
+            try "#!/bin/sh\n".write(to: program, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: program.path(percentEncoded: false))
+        }
+        let package = root.appending(path: "codex.tar.gz")
+        let tar = Process()
+        tar.executableURL = URL(filePath: "/usr/bin/tar")
+        tar.arguments = [
+            "-czf", package.path(percentEncoded: false), "-C",
+            payload.deletingLastPathComponent().path(percentEncoded: false), "bin"
+        ]
+        try tar.run()
+        tar.waitUntilExit()
+        let data = try Data(contentsOf: package)
+        let server = try SlowServer(delay: 0)
+        defer { server.stop() }
+        server.body = data
+        let asset: JSONValue = [
+            "url": .string("http://127.0.0.1:\(server.port)/codex.tar.gz"),
+            "sha256": .string(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()),
+            "size": .int(Int64(data.count))
+        ]
+        try JSONCoding.encode(
+            ["engine": "codex-cli", "version": "0.173.0", "assets": .object([RuntimeInstaller.architecture: asset])]
+                as JSONValue
+        ).write(to: resources.appending(path: "codex-cli.lock"))
+        let library = EngineLibrary(
+            runtimes: runtimes, log: OperationalLog(folder: root),
+            bundled: Bundled(programs: root.appending(path: "MacOS"), resources: resources))
+        library.kindsInUse = { [.chatGPT] }
+        library.refresh()
+        try await waitUntil { library.program("codex") != nil }
+        #expect(library.program("codex")?.path.path(percentEncoded: false).contains("codex-cli/0.173.0") == true)
+    }
+
     @Test func chatGPTSignInWaitsForInstallConsentThenUsesTheInstalledCLI() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "agneta-codex-\(UUID())").realFileURL
         defer { try? FileManager.default.removeItem(at: root) }

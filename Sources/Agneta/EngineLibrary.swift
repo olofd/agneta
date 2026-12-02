@@ -259,6 +259,22 @@ final class EngineLibrary {
                 download(engine, reason: "default")
             }
         }
+        // Codex Agneta installed (the user said yes at a ChatGPT sign-in) follows its pin: a release pinning another
+        // fetches it, rather than leaving the plan without Codex until someone signs in again. Once: a failure stays
+        // shown, for Try Again.
+        if kindsInUse().contains(.chatGPT), program("codex") == nil, downloads["codex-cli"] == nil,
+            !putAway.contains("codex-cli"), installedEarlierCodex
+        {
+            download("codex-cli", reason: "pin changed")
+        }
+    }
+
+    /// A Codex Agneta installed for an earlier pin, and not the current one.
+    private var installedEarlierCodex: Bool {
+        guard let pin = codexCLIDownload?.asset, verified("codex-cli") == nil else { return false }
+        let folder = runtimes.appending(path: "codex-cli", directoryHint: .isDirectory)
+        let versions = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        return versions.contains { !$0.hasPrefix(".") && $0 != pin.version }
     }
 
     private func makeCatalog() -> EngineCatalog {
@@ -453,9 +469,13 @@ final class EngineLibrary {
 
     /// Downloads, checks and installs what an engine needs in the background; the catalog follows each step, so apps
     /// and windows see it downloading, then ready (or failed). Downloads asked for meanwhile share this one.
+    /// What `id` downloads: an engine's runtime, or the Codex Agneta installs at a ChatGPT sign-in ("codex-cli").
+    private func pinnedDownload(_ id: String) -> Download? {
+        id == "codex-cli" ? codexCLIDownload : sources.first(where: { $0.id == id })?.download(self)
+    }
+
     func download(_ engine: String, reason: String) {
-        guard let download = sources.first(where: { $0.id == engine })?.download(self), let asset = download.asset
-        else { return }
+        guard let download = pinnedDownload(engine), let asset = download.asset else { return }
         if reason != "default" { putAway.remove(engine) }
         // One already going is joined (RuntimeInstaller shares it); one that failed starts again.
         guard downloads[engine].map({ $0.problem != nil }) ?? true else { return }
@@ -494,10 +514,7 @@ final class EngineLibrary {
     /// before it can finish. Shares a download already going. While bytes arrive it's a download like any other
     /// (`downloads`), so the sign-in window, the panel and Settings all show how far along it is.
     func install(_ engine: String, progress: SignInProgress? = nil) async throws -> URL {
-        let source =
-            engine == "codex-cli"
-            ? codexCLIDownload : sources.first(where: { $0.id == engine })?.download(self)
-        guard let download = source else {
+        guard let download = pinnedDownload(engine) else {
             throw SignInError.provider("\(name(engine)) isn't pinned in this build")
         }
         let tracked =
