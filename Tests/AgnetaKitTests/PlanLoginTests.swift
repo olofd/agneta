@@ -116,6 +116,36 @@ import Testing
         #expect(await supervisor.renewLogin("plan", force: false) == .signedOut("Please run /login"))
     }
 
+    /// The login is renewed before the engine starts, which takes seconds: an account signed out meanwhile gets no
+    /// engine (one would start with its sign-in, writing into a folder being deleted).
+    @Test func anAccountRemovedWhileItsLoginRenewsGetsNoEngine() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fake = try fakeClaude(#"sleep 1; echo '{"is_error":false}'"#)
+        let supervisor = EngineSupervisor(
+            .init(shellTool: URL(filePath: "/usr/bin/true"), root: root.appending(path: "agneta")),
+            accounts: ["plan": ProviderSetup(kind: .claudeCode, subscription: fake.account)])
+        let workspace = root.appending(path: "work", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        let policy = try SessionPolicy.parse(
+            ["tools": "app-only"], cwd: workspace.path(percentEncoded: false),
+            context: PolicyContext(userHome: FileManager.default.homeDirectoryForCurrentUser, agnetaRoots: []))
+        let opening = Task {
+            try await supervisor.open(
+                account: "plan", engine: SharedProbeAdapter(), policy: policy, mcpPorts: [], key: nil, session: nil)
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        await supervisor.remove(account: "plan")
+        do {
+            _ = try await opening.value
+            Issue.record("an engine was handed out for a removed account")
+        } catch let error as RPCError {
+            // Refused before any engine started, not one started and then thrown away.
+            #expect(error.code == RPCError.invalidParams, "\(error.message)")
+        }
+        #expect(await supervisor.processCount == 0)
+        await supervisor.stopAll()
+    }
+
     /// The router: Claude Code's words for a login that ran out name the account; a renewal that failed only to save
     /// (inside the sandbox) is renewed outside instead.
     @Test func theRouterTellsTheTwoApart() {

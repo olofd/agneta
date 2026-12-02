@@ -256,13 +256,18 @@ public actor EngineSupervisor: EngineSource {
         account: String, engine adapter: any EngineAdapter, policy: SessionPolicy, mcpPorts: [Int], key resume: String?,
         session: EngineSessionSpec?
     ) async throws -> EngineLease {
-        guard let provider = accounts[account] else {
+        guard accounts[account] != nil else {
             throw RPCError(code: RPCError.invalidParams, message: "Unknown account \(account)")
         }
         // A Claude plan's login made current before an engine needs it, outside the sandbox: an engine can't save a
         // renewed one. One that can't be renewed is the user's to sign in again (-32000: the router names the account).
         if case .signedOut(let why) = await renewLogin(account, force: false) {
             throw RPCError(code: -32000, message: "Sign in to this Claude account again in Agneta: \(why)")
+        }
+        // The account as it is after that wait (seconds, at most 45): removed meanwhile, it gets no engine; changed, the
+        // engine starts with its new setup.
+        guard let provider = accounts[account] else {
+            throw RPCError(code: RPCError.invalidParams, message: "Unknown account \(account)")
         }
         keepLogin(account)
         // A session gets its own engine when the engine is configured per process, when it may use built-in
