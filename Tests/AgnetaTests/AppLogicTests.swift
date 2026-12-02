@@ -667,3 +667,23 @@ final class SlowServer: @unchecked Sendable {
     #expect(CostText.describe(0.42, plan: false) == "about $0.42")
     #expect(CostText.describe(0.42, plan: true) == "about $0.42 at API prices (your plan covers it)")
 }
+
+/// Opening Settings while it's open moves that window to the pane asked for: a new window lost what was typed in the
+/// old one (an API key half entered) and where the user had put it.
+@MainActor @Test func openingSettingsAgainKeepsItsWindow() async throws {
+    let home = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-settings-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: home) }
+    setenv("AGNETA_HOME", home.path(percentEncoded: false), 1)
+    defer { unsetenv("AGNETA_HOME") }
+    let model = AppModel() // never started: no data open
+    let presenter = WindowPresenter.shared
+    presenter.showSettings(model, section: .providers, quiet: true)
+    let first = try #require(presenter.window("settings"))
+    defer { first.close() }
+    let asked = presenter.settingsNavigation.asked
+    presenter.showSettings(model, section: .apps, key: .openAIKey, quiet: true)
+    #expect(presenter.window("settings") === first, "Settings was made again")
+    #expect(presenter.settingsNavigation.asked == asked + 1)
+    #expect(presenter.settingsNavigation.section == .apps && presenter.settingsNavigation.key == .openAIKey)
+}

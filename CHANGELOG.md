@@ -13,6 +13,7 @@ Notable changes to Agneta, newest first. Versions follow [semantic versioning](h
 - An app's request in the approval window no longer runs out while you connect a provider from it: it waits for the sign-in, and gives you five minutes from then to answer.
 - **Less left behind.** An engine's earlier versions are deleted once an update has installed the new one, and so is a download Agneta quit in the middle of (each version of Codex's runtime is hundreds of MB). An app's build caches are deleted with its access.
 - **When another program takes Agneta's port,** the panel names it and offers Try Again once you've quit it, instead of "may be in use" and a button to Settings. Agneta's alerts come in front of other apps' windows, not behind them.
+- Opening Settings while it's open goes to the pane asked for in the same window, keeping what you'd typed (an API key half entered) and where you'd put it.
 - ⌘Q asks about running tasks, and ⌘, opens Agneta's Settings. Clicking a running task in the panel opens it. VoiceOver hears a provider's badges and the menu bar item's.
 
 **For apps**

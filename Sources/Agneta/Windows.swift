@@ -13,6 +13,8 @@ final class WindowPresenter {
     /// are placed for it.
     static let dialogCorner: CGFloat = 26
     private var windows: [String: NSWindow] = [:]
+    /// Where Settings is asked to go, read by the window that's open (or opens).
+    let settingsNavigation = SettingsNavigation()
     /// Each open window's close observer, removed when it closes.
     private var closeObservers: [ObjectIdentifier: NSObjectProtocol] = [:]
 
@@ -166,12 +168,13 @@ final class WindowPresenter {
         key: AccountKind? = nil, quiet: Bool = false
     ) {
         model.library.refreshInstalls()
-        close("settings")
+        // Settings already open moves to what's asked, keeping what's typed in it and where it is.
+        settingsNavigation.ask(section, defaults: defaults, key: key)
         show(
             "settings", title: "Agneta Settings", size: NSSize(width: 780, height: 540), glass: false, resizable: true,
             quiet: quiet
         ) {
-            SettingsView(model: model, section: section, opening: defaults, openingKey: key)
+            SettingsView(model: model, navigation: settingsNavigation)
         }
     }
 
@@ -1052,11 +1055,10 @@ struct SettingsView: View {
     }
 
     var model: AppModel
-    @State var section: Pane
-    /// A provider whose model and effort sheet opens with the window.
-    var opening: AccountRecord? = nil
-    /// The kind of API key to have chosen for adding, when Settings opens for one.
-    var openingKey: AccountKind? = nil
+    /// What Settings was last asked to show (WindowPresenter.showSettings): applied when the window opens, and again
+    /// each time it's asked while open.
+    var navigation: SettingsNavigation
+    @State private var section: Pane = .providers
     @State private var keyKind: AccountKind = .anthropicKey
     @State private var key = ""
     @State private var keyError: String?
@@ -1089,10 +1091,15 @@ struct SettingsView: View {
             .sheet(item: $defaultsFor) { DefaultsSheet(model: model, account: $0) }
         }
         .frame(minWidth: 720, minHeight: 480)
-        .onAppear {
-            if let opening { defaultsFor = opening }
-            if let openingKey { keyKind = openingKey }
-        }
+        .onAppear(perform: go)
+        .onChange(of: navigation.asked) { go() }
+    }
+
+    /// To the pane asked for, with a provider's model and effort sheet or an API key kind when one was named.
+    private func go() {
+        section = navigation.section
+        if let opening = navigation.defaults { defaultsFor = opening }
+        if let key = navigation.key { keyKind = key }
     }
 
     @ViewBuilder private var general: some View {
@@ -1830,5 +1837,23 @@ struct DefaultsSheet: View {
             problem = await model.loadOptions(account)
             loading = false
         }
+    }
+}
+
+/// Where Settings is asked to go. One for the app's life (WindowPresenter): opening Settings while it's open moves the
+/// window that's there to the pane asked for, rather than making a new window, which lost what was typed in it (an
+/// API key) and where it was.
+@MainActor @Observable final class SettingsNavigation {
+    /// Counts the asks, so the open window hears each one, the same pane asked again included.
+    private(set) var asked = 0
+    private(set) var section: SettingsView.Pane = .providers
+    private(set) var defaults: AccountRecord?
+    private(set) var key: AccountKind?
+
+    func ask(_ section: SettingsView.Pane, defaults: AccountRecord? = nil, key: AccountKind? = nil) {
+        self.section = section
+        self.defaults = defaults
+        self.key = key
+        asked += 1
     }
 }
