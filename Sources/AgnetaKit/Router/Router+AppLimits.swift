@@ -356,17 +356,7 @@ extension Router {
         if let problem = limits.problem(global: concurrency.global) {
             throw RPCError(code: RPCError.invalidParams, message: problem)
         }
-        for (hash, grant) in tokens where grant.id == id || grant.countsAs == id {
-            var changed = grant
-            changed.limits = limits
-            if changed.remembered, let commit { try await commit(hash, changed, nil) }
-            // Removed while it was saved: stays removed. Anything else changed meanwhile stays as it is now.
-            guard var current = tokens[hash], current.id == grant.id else { continue }
-            current.limits = limits
-            tokens[hash] = current
-            if current.remembered { onEvent(.grantChanged(tokenHash: hash, grant: current)) }
-            await apply(current)
-        }
+        try await change(grant: id, andItsAllowOnce: true) { $0.limits = limits }
         admitWaiting()
     }
 }

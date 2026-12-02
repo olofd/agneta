@@ -418,25 +418,33 @@ public actor Router {
     public func setAccess(grant id: String, accounts allowed: [String], engines: EngineAllowance, sandbox: Sandbox)
         async throws
     {
-        func narrowed(_ grant: Grant) -> Grant {
-            var changed = grant
+        try await change(grant: id, andItsAllowOnce: true) { grant in
             if grant.id == id {
-                (changed.accounts, changed.engines, changed.sandbox) = (allowed, engines, sandbox)
+                (grant.accounts, grant.engines, grant.sandbox) = (allowed, engines, sandbox)
             } else {
-                changed.accounts = grant.accounts.filter(allowed.contains)
-                changed.engines = grant.engines.intersection(engines)
-                changed.sandbox = min(grant.sandbox, sandbox)
+                grant.accounts = grant.accounts.filter(allowed.contains)
+                grant.engines = grant.engines.intersection(engines)
+                grant.sandbox = min(grant.sandbox, sandbox)
             }
-            return changed
         }
-        for (hash, grant) in tokens where grant.id == id || grant.countsAs == id {
-            let changed = narrowed(grant)
-            if changed.remembered, let commit { try await commit(hash, changed, nil) }
-            // Access removed while the change was saved stays removed (AgnetaRuntime.setAccess deletes the saved row again).
-            // Whatever else changed meanwhile (its limits) stays as it is now.
-            guard var current = tokens[hash], current.id == grant.id else { continue }
-            (current.accounts, current.engines, current.sandbox) = (changed.accounts, changed.engines, changed.sandbox)
+    }
+
+    /// The one way a grant changes (Settings → Apps' access and limits, and more access the user allowed), for every
+    /// connection holding it and, with `andItsAllowOnce`, the Allow Once grants counting against it. `edit` makes the
+    /// change: on each grant as it is, to save it (if remembered), and again on the grant as it is once saved, which is
+    /// what's put in place. So a change made meanwhile to something else (a limit while access was saved) stays, and a
+    /// grant removed meanwhile stays removed (AgnetaRuntime deletes the saved row again). Then its connections and
+    /// sessions get it (`apply`), and the host hears it.
+    func change(grant id: String, andItsAllowOnce: Bool, _ edit: (inout Grant) -> Void) async throws {
+        for (hash, held) in tokens where held.id == id || (andItsAllowOnce && held.countsAs == id) {
+            var saved = held
+            edit(&saved)
+            if saved.remembered, let commit { try await commit(hash, saved, nil) }
+            guard var current = tokens[hash], current.id == held.id else { continue }
+            edit(&current)
             tokens[hash] = current
+            // Changed meanwhile as well: what's held now, both changes, is what's saved.
+            if current != saved, current.remembered, let commit { try await commit(hash, current, nil) }
             onEvent(.grantChanged(tokenHash: hash, grant: current))
             await apply(current)
         }

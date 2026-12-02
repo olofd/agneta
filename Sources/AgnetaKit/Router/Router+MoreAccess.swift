@@ -141,24 +141,20 @@ extension Router {
             return .failure(RPCError(code: RPCError.internalError, message: "The app disconnected or lost access"))
         }
         let changed = Self.granting(answer, more: more, to: current, shown: grant, workspace: workspace)
-        for (hash, held) in tokens where held.id == grant.id {
-            var next = held
-            (next.accounts, next.engines, next.tools, next.sandbox, next.folders) = (
-                changed.accounts, changed.engines, changed.tools, changed.sandbox, changed.folders
-            )
-            if next.remembered, let commit {
-                do { try await commit(hash, next, nil) } catch {
-                    return .failure(
-                        RPCError(
-                            code: RPCError.internalError,
-                            message: "Agneta couldn't save \(grant.app)'s access: \(error.localizedDescription)"))
-                }
+        // The app's own grant only: its Allow Once grants aren't widened.
+        do {
+            try await change(grant: grant.id, andItsAllowOnce: false) {
+                ($0.accounts, $0.engines, $0.tools, $0.sandbox, $0.folders) = (
+                    changed.accounts, changed.engines, changed.tools, changed.sandbox, changed.folders
+                )
             }
-            guard tokens[hash]?.id == grant.id else { continue } // removed while it was saved: stays removed
-            tokens[hash] = next
-            onEvent(.grantChanged(tokenHash: hash, grant: next))
+        } catch {
+            return .failure(
+                RPCError(
+                    code: RPCError.internalError,
+                    message: "Agneta couldn't save \(grant.app)'s access: \(error.localizedDescription)"))
         }
-        await apply(changed)
-        return .success(["changed": true, "access": access(changed), "unmet": .array(unmet(asked, grant: changed))])
+        let now = tokens.values.first { $0.id == grant.id } ?? changed
+        return .success(["changed": true, "access": access(now), "unmet": .array(unmet(asked, grant: now))])
     }
 }
