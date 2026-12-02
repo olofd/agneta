@@ -141,6 +141,12 @@ extension Router {
             lastPoll = traces.close(task: id)
         }
         if announced { onEvent(.sessionEnded(id, ending)) }
+        // Its running prompt ends now, whatever the engine does: a shared engine stays up, and one stuck in a tool may
+        // never answer it. Before the reads below wait: a session loaded under this id meanwhile has calls of its own.
+        if let call = inFlight.removeValue(forKey: id) {
+            cutOff.insert(id)
+            call.cancel()
+        }
         // What the engine recorded after the last read still counts: a turn cut off here, or rows that landed after an
         // idle session's last turn ended (a step OpenCode finished late). The engine's records, read once more. (Claude
         // Code's cost for a turn it never finished never arrives.)
@@ -149,12 +155,6 @@ extension Router {
             await trace.pollLedger()
             addUsage(
                 meter: turn?.meter ?? session.meter, AppMeter.Usage(cost: max(0, trace.progress.taskCost - before)))
-        }
-        // Its running prompt ends now, whatever the engine does: a shared engine stays up, and one stuck in a tool may
-        // never answer it.
-        if let call = inFlight.removeValue(forKey: id) {
-            cutOff.insert(id)
-            call.cancel()
         }
         // Live records still owed to the app go out, but an app that stopped reading can't hold up the engine's release.
         if let forwarder = session.forwarder { await Self.bounded(seconds: 2) { await forwarder.finish() } }
