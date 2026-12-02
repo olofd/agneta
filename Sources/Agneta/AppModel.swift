@@ -184,10 +184,11 @@ final class AppModel {
         let saved = try? database.accounts()
         accounts = saved ?? []
         // Only with the saved providers actually read: a failed read must never look like "no providers".
-        if let saved { sweepAbandonedHomes(keeping: saved) }
         grants = (try? database.grants()) ?? [:]
         historyDays = await runtime.historyDays
         await library.start(runtime)
+        // After the installs are known: a plan signed in there is signed out with its own program first.
+        if let saved { await sweepAbandonedHomes(keeping: saved) }
         await runtime.observe { [weak self] event in _Concurrency.Task { @MainActor in self?.handle(event) } }
         reloadHistory()
         for grant in grants.values { refreshStatus(grant.id) }
@@ -628,7 +629,13 @@ final class AppModel {
             let id = record.id
             discard = { [weak self] in
                 guard let self, !accounts.contains(where: { $0.id == id }) else { return }
-                try? FileManager.default.removeItem(at: home)
+                // A login it saved before it ended (Codex's, then a failed status check) goes with the provider's own
+                // logout, which needs the folder: then the folder.
+                _Concurrency.Task {
+                    let leftovers = await self.signOutOfPlans(homes: [home])
+                    self.leftoverSignIns += leftovers.filter { $0.reason == .logoutFailed }
+                    try? FileManager.default.removeItem(at: home)
+                }
             }
         }
         let attempt = signIn.start(
@@ -654,9 +661,13 @@ final class AppModel {
 
     /// Account folders no saved provider owns: left by a sign-in that never finished (the app quit, or crashed, midway).
     /// Removed at launch, before anything could start a new one.
-    private func sweepAbandonedHomes(keeping saved: [AccountRecord]) {
+    private func sweepAbandonedHomes(keeping saved: [AccountRecord]) async {
         let owned = Set(saved.map(\.id))
         let abandoned = accountHomes.filter { !owned.contains($0.lastPathComponent) }
+        guard !abandoned.isEmpty else { return }
+        // A sign-in may have saved its login (in the Keychain, keyed by the folder) before it was cut off: only the
+        // provider's own logout removes it, and only while the folder is there.
+        leftoverSignIns += await signOutOfPlans(homes: abandoned).filter { $0.reason == .logoutFailed }
         for folder in abandoned { try? FileManager.default.removeItem(at: folder) }
         if !abandoned.isEmpty { log.log("abandoned-homes-removed", ["count": .int(Int64(abandoned.count))]) }
     }
