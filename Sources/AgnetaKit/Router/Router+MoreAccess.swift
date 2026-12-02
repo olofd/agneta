@@ -22,12 +22,15 @@ extension Router {
         let granted = grant.folders.map { URL(filePath: $0, directoryHint: .isDirectory) }
         let folders = asked.folders.filter { folder in !granted.contains { folder.isInside($0) } }
         let kinds = Set(grant.accounts.compactMap { accounts[$0]?.kind })
+        let tools = asked.tools.rank > grant.tools.rank ? asked.tools : grant.tools
         let more = MoreAccess(
-            tools: asked.tools.rank > grant.tools.rank ? asked.tools : grant.tools,
+            tools: tools,
             folders: folders,
             kinds: (asked.providers ?? []).filter { !kinds.contains($0) },
             engines: (asked.engines ?? []).filter { !grant.engines.allows($0) },
-            developer: asked.sandbox == .developer && grant.ceiling != .developer)
+            // Developer access is for workspace tools (Grant.ceiling): without them it would be asked for, allowed and
+            // still not given; `unmet` says why instead.
+            developer: asked.sandbox == .developer && grant.ceiling != .developer && tools == .workspace)
         let nothing =
             more.tools == grant.tools && more.folders.isEmpty && more.kinds.isEmpty && more.engines.isEmpty
             && !more.developer

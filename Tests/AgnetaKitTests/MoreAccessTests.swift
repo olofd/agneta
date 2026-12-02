@@ -97,6 +97,27 @@ import Testing
         #expect(access["providers"]?.arrayValue?.count == 1)
     }
 
+    /// Developer access is for workspace tools. An app with fewer asking for it alone gets no window (a yes would
+    /// change nothing): the answer says it isn't given, and why.
+    @Test func developerAccessWithoutWorkspaceToolsIsntAskedFor() async throws {
+        let asked = Recorder()
+        let stack = try await Stack.start(
+            port: 47706,
+            approve: { request in
+                asked.add(request.current == nil ? "pair" : "more")
+                return Router.PairingAnswer(accounts: ["brokered"], remember: true, sandbox: .developer)
+            })
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Tools", scope: ["tools": "app-only"])
+        let answer = try await app.request("agneta/requestAccess", ["scope": ["sandbox": "developer"]])
+        #expect(answer["changed"]?.boolValue == false)
+        #expect(asked.all == ["pair"])
+        let unmet = answer["unmet"]?.arrayValue ?? []
+        #expect(unmet.contains { $0["sandbox"]?.stringValue == "developer" }, "\(unmet)")
+    }
+
     /// The window shows the grant as it was when the app asked. What the user changes in Settings while it's open (a
     /// provider taken away, Contained chosen) stays changed when they allow what was asked: Allow adds what was asked
     /// for, and doesn't put back what the window still showed.
