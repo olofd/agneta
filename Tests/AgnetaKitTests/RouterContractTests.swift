@@ -1638,6 +1638,23 @@ actor FakeEngines: EngineSource {
         #expect(ended.all.contains(stopped) && ended.all.contains(dropped), "a disconnect waited on a wedged engine")
     }
 
+    /// Removing an app's access stops all its sessions about as fast as one: each waits on its engine at once, not one
+    /// after another (four stuck engines took four waits, 20 s, while every race these stops guard against stayed
+    /// open).
+    @Test func manyStuckSessionsStopTogether() async throws {
+        let stack = try await Stack.start(port: 47908)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Many")
+        for _ in 0..<4 { _ = try await stack.session(app, account: "brokered", tools: "workspace") }
+        await stack.engines.wedge()
+        let grant = try #require(await stack.router.tokens.values.first { $0.app == "Many" }?.id)
+        let router = stack.router
+        #expect(await Self.within(9) { await router.revoke(grant: grant) }, "the stops waited one after another")
+        #expect(await stack.router.sessions.isEmpty)
+    }
+
     /// A load cut short (here by the app disconnecting while the engine replays) leaves no task behind: nothing
     /// announces it as started after it ended.
     @Test func aLoadCutShortLeavesNoTask() async throws {

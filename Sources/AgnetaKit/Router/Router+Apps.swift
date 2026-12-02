@@ -97,7 +97,7 @@ extension Router {
         let earlier = apps[appID]?.grant?.id
         apps[appID]?.grant = grant
         guard let earlier, earlier != grant.id else { return }
-        for (session, entry) in sessions where entry.app == appID && entry.grant != grant.id { await stop(session) }
+        await stop(sessions.filter { $0.value.app == appID && $0.value.grant != grant.id }.map(\.key))
     }
 
     func admits(_ app: UUID, size: Int) -> Bool { size <= concurrency.unpairedFrame || apps[app]?.grant != nil }
@@ -110,10 +110,16 @@ extension Router {
         apps.removeValue(forKey: app)
         if let request = pairing.removeValue(forKey: app) { onEvent(.pairingWithdrawn(request)) }
         if let hash = onceTokens.removeValue(forKey: app) { tokens.removeValue(forKey: hash) }
-        for (id, session) in sessions where session.app == app {
-            traces?.session(id)?.writer.record("lifecycle", ["event": "stop", "by": "app", "reason": "disconnected"])
-            await Self.closeOnEngine(session)
-            await end(id, .closed, generation: session.generation)
+        // Each closed on its engine at once (one that doesn't answer takes seconds), then ended.
+        await withTaskGroup(of: Void.self) { group in
+            for (id, session) in sessions where session.app == app {
+                traces?.session(id)?.writer.record(
+                    "lifecycle", ["event": "stop", "by": "app", "reason": "disconnected"])
+                group.addTask {
+                    await Self.closeOnEngine(session)
+                    await self.end(id, .closed, generation: session.generation)
+                }
+            }
         }
     }
 

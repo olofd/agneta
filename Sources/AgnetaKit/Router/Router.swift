@@ -675,7 +675,7 @@ public actor Router {
     static let accountPaused: Int64 = -32013
     public func remove(account id: String) async {
         accounts.removeValue(forKey: id)
-        for (session, entry) in sessions where entry.account == id { await stop(session) }
+        await stop(sessions.filter { $0.value.account == id }.map(\.key))
         accessChanged()
     }
 
@@ -702,7 +702,7 @@ public actor Router {
         let affected = apps.filter { $0.value.grant?.id == id }.map(\.key)
         for appID in affected { apps[appID]?.grant = nil }
         // Its sessions, on whichever connection: one that paired again since holds another grant now.
-        for (session, entry) in sessions where entry.grant == id { await stop(session) }
+        await stop(sessions.filter { $0.value.grant == id }.map(\.key))
         for appID in affected {
             if let app = apps[appID] { await hangUp(app, reason: "access removed") }
         }
@@ -716,7 +716,7 @@ public actor Router {
         shutDown = true
         tokens = [:]
         for appID in apps.keys { apps[appID]?.grant = nil }
-        for id in Array(sessions.keys) { await stop(id) }
+        await stop(Array(sessions.keys))
         for app in apps.values { await hangUp(app, reason: "Agneta was reset") }
         await resultServer?.stop()
     }
@@ -771,6 +771,14 @@ public actor Router {
 
     /// Stops a session from Agneta's UI. The app sees the turn end as cancelled by the user.
     public func stop(_ id: String) async { await stop(id, byLimit: nil) }
+
+    /// Stops several sessions at once: each waits on its own engine (up to seconds when it doesn't answer), so one after
+    /// another, ten stuck ones would take nearly a minute.
+    func stop(_ ids: [String]) async {
+        await withTaskGroup(of: Void.self) { group in
+            for id in ids { group.addTask { await self.stop(id) } }
+        }
+    }
 
     /// Stops a session: by the user, by a limit the user set for its app (`byLimit`), which the app hears as
     /// `stoppedBy: "limit"` with the limit, and its running prompt's answer names, or because a socket or port it
