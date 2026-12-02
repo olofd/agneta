@@ -57,7 +57,7 @@ import Testing
     }
 
     /// Every Codex engine on an account writes its CODEX_HOME, so a task can plant what Agneta reads there: a link to
-    /// another task's rollout (its usage, counted as this one's), a FIFO (which would block the read for ever), or a
+    /// another task's rollout (its usage, counted as this one's; a symbolic or hard link), a FIFO (which would block the read for ever), or a
     /// line without end (all of it held in memory). None of them is followed, waited on or kept.
     @Test func aRolloutIsReadAsUntrusted() throws {
         let home = FileManager.default.temporaryDirectory.appending(
@@ -73,6 +73,9 @@ import Testing
         try FileManager.default.createSymbolicLink(
             at: folder.appending(path: "rollout-1-linked.jsonl"), withDestinationURL: elsewhere)
         #expect(CodexRolloutLedger(codexHome: home, session: "linked").read().usage.isEmpty)
+        // A hard link is the other task's file itself, under this task's name.
+        try FileManager.default.linkItem(at: elsewhere, to: folder.appending(path: "rollout-1-hard.jsonl"))
+        #expect(CodexRolloutLedger(codexHome: home, session: "hard").read().usage.isEmpty, "a hard link was read")
 
         #expect(mkfifo(folder.appending(path: "rollout-1-fifo.jsonl").path(percentEncoded: false), 0o600) == 0)
         let done = DispatchSemaphore(value: 0)

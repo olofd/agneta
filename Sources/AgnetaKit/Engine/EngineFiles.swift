@@ -1,6 +1,7 @@
 // Reading files an engine can write (its transcripts and session logs, for usage): as untrusted. Every component is
 // opened without following links and only on the device of the folder the reading starts from (a mount could block a
-// read), only regular files are read (never a FIFO, which would block, nor a device), and reads are bounded.
+// read), only regular files with one name are read (never a FIFO, which would block, nor a device, nor a hard link to
+// another task's file), and reads are bounded.
 import Darwin
 import Foundation
 
@@ -29,11 +30,11 @@ enum EngineFiles {
         return fd
     }
 
-    /// The size of a regular file in a folder, without following a link; nil for anything else.
+    /// The size of a regular file in a folder, without following a link; nil for anything else, a hard link included.
     static func regularSize(_ name: String, in folder: Int32, device: dev_t) -> Int64? {
         var info = stat()
         guard fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG,
-            info.st_dev == device
+            info.st_dev == device, info.st_nlink == 1
         else { return nil }
         return Int64(info.st_size)
     }
@@ -68,7 +69,9 @@ enum EngineFiles {
         guard fd >= 0 else { return nil }
         defer { close(fd) }
         var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_dev == device else { return nil }
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_dev == device, info.st_nlink == 1 else {
+            return nil
+        }
         let count = Int(min(Int64(info.st_size) - offset, Int64(count)))
         guard count > 0 else { return Data() }
         var data = Data(count: count)
