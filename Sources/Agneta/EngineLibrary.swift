@@ -494,15 +494,13 @@ final class EngineLibrary {
         )
         refresh()
         let started = Date(), generation = generation
-        downloading[engine] = _Concurrency.Task {
+        downloading[engine] = _Concurrency.Task { [self] in
             defer { if self.generation == generation { downloading[engine] = nil } }
             do {
                 let program = try await download.installer.install(
                     download.name, executable: download.executable,
-                    received: { received, total in
-                        _Concurrency.Task { @MainActor [weak self] in
-                            self?.progressed(engine, received: received, total: total)
-                        }
+                    received: { [weak self] received, total in
+                        _Concurrency.Task { @MainActor in self?.progressed(engine, received: received, total: total) }
                     })
                 guard self.generation == generation else { return } // Reset meanwhile: it deleted what this installed
                 log.log(
@@ -535,8 +533,8 @@ final class EngineLibrary {
                 "engine-download", ["engine": .string(engine), "version": .string(asset.version), "reason": "sign-in"])
             refresh()
         }
-        let report: @Sendable (Int64, Int64?) -> Void = { received, total in
-            _Concurrency.Task { @MainActor [weak self] in self?.progressed(engine, received: received, total: total) }
+        let report: @Sendable (Int64, Int64?) -> Void = { [weak self] received, total in
+            _Concurrency.Task { @MainActor in self?.progressed(engine, received: received, total: total) }
         }
         let received = tracked ? report : nil
         let generation = generation

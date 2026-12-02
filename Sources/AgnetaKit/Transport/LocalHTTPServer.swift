@@ -149,7 +149,9 @@ public final class LocalHTTPServer: @unchecked Sendable {
 
     private func read(_ connection: NWConnection, buffer: Data, arrived: OnceFlag, queue: DispatchQueue) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 << 10) {
-            [weak self] data, _, complete, error in
+            // The connection strongly, until this read is answered (it's what's read); the timer below weakly, so it
+            // keeps nothing alive past its answer.
+            [weak self, connection] data, _, complete, error in
             guard let self else { return }
             var buffer = buffer
             if let data { buffer.append(data) }

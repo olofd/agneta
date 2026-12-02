@@ -134,7 +134,7 @@ import Testing
                     grant: current.id, accounts: ["brokered"], engines: .all, sandbox: .contained)
                 // As the window answers: everything it showed ticked, the mode it showed.
                 return Router.PairingAnswer(
-                    accounts: current.accounts, remember: true, sandbox: request.sandbox ?? current.sandbox)
+                    accounts: current.accounts, remember: true, sandbox: request.sandbox)
             })
         defer { stack.stop() }
         router.set(stack.router)

@@ -33,8 +33,10 @@ test('a known build is found by its name in the Applications folders given, read
   // Only the builds' own URLs are looked for by name.
   assert.equal(await findInFolders('mailto:someone@example.com', [folder]), null);
   assert.equal(await isReadOnly(folder), false);
-  // The sealed system volume is read-only, as a disk image is.
-  assert.equal(await isReadOnly('/System/Applications/Mail.app'), true);
+  // The sealed system volume is read-only, as a disk image is. Its root, not a folder in it: since macOS 27, a path SIP
+  // protects (`/System`, `/usr`) answers EPERM before the volume answers EROFS, as an app App Management protects in
+  // /Applications does (`/Applications/Safari.app`), and those aren't read-only volumes.
+  assert.equal(await isReadOnly('/'), true);
 });
 
 test('off macOS the environments know nothing and open nothing', async (t) => {

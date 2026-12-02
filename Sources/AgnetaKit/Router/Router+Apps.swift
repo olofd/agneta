@@ -201,7 +201,7 @@ extension Router {
     func appRequest(_ appID: UUID, port: Int?, serverPort: Int?, method: String, params: JSONValue?) async -> Result<
         JSONValue, RPCError
     > {
-        guard !shutDown, var app = apps[appID] else { return .failure(Self.notPaired) }
+        guard !shutDown, let app = apps[appID] else { return .failure(Self.notPaired) }
         // What Agneta offers, and help for the user to connect a provider: before pairing too, so an app can find out
         // whether there's anything to ask for, and ask Agneta to set it up when there isn't.
         if method == "agneta/catalog" { return .success(catalogReport()) }
