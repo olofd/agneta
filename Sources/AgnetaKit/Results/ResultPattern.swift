@@ -139,10 +139,20 @@ enum ECMAPattern {
                         }
                         out += "\\" + String(e) + String(chars[i...close])
                         i = close + 1
-                    default: out += "\\" + String(e) // t n f r c x k: the same in both
+                    case ("k", _):
+                        return refuse(
+                            "\\k<…> refers back to a group, which can't be matched as ECMA-262 does (a group that didn't "
+                                + "take part matches the empty string there, and fails elsewhere)")
+                    default: out += "\\" + String(e) // t n f r c x: the same in both
                     }
+                } else if e == "0", i >= chars.count || !chars[i].isNumber {
+                    out += #"\x{00}"# // ECMA's \0 is NUL
+                } else if e.isNumber {
+                    return refuse(
+                        "\\\(e) refers back to a group, which can't be matched as ECMA-262 does (a group that didn't "
+                            + "take part matches the empty string there, and fails elsewhere)")
                 } else {
-                    out += "\\" + String(e) // digits (back references) and escaped punctuation
+                    out += "\\" + String(e) // escaped punctuation
                 }
                 continue
             }
@@ -151,6 +161,7 @@ enum ECMAPattern {
                 case "]": inClass = false; out += "]"
                 case "[": out += "\\[" // literal in ECMA; ICU would start a nested set
                 case "&": out += "\\&" // ICU reads && as intersection
+                case ":": out += "\\:" // ICU reads [:alpha:] as a POSIX class; ECMA, as the characters
                 default: out.append(c)
                 }
                 i += 1

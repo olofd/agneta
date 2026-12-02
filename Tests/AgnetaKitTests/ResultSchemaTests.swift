@@ -524,6 +524,27 @@ import Testing
     }
 
     // Patterns mean what ECMA-262 means.
+    /// What ECMA-262 (JavaScriptCore) says about these, which ICU reads differently. A pattern Agneta can't match as
+    /// ECMA does is refused when the schema compiles, never judged by another dialect.
+    @Test func patternsICUReadsDifferentlyAreJudgedAsECMAOrRefused() throws {
+        func ecma(_ pattern: String, _ value: String, _ expected: Bool) {
+            let schema: JSONValue = ["type": "string", "pattern": .string(pattern)]
+            guard let verdict = try? valid(schema, .string(value)) else { return } // refused: fine
+            #expect(verdict == expected, "/\(pattern)/ on \"\(value)\"")
+        }
+        // In a class, [:alpha:] is the characters ':', 'a', 'l', 'p', 'h' (ICU: a POSIX class).
+        ecma("^[:alpha:]$", "Z", false)
+        ecma("^[:alpha:]$", "a", true)
+        ecma("^ab[:digit:]$", "ab7", false)
+        // A backreference to a group that didn't take part matches the empty string (ICU: fails).
+        ecma("^(?:(x)|y)\\1$", "y", true)
+        ecma("^\\1(x)$", "x", true)
+        ecma("^(?:(a)|b)(?!\\1)c$", "bc", false)
+        // \0 is NUL, as in ECMA.
+        ecma("^a\\0b$", "a\u{0}b", true)
+        ecma("^a\\0b$", "a0b", false)
+    }
+
     @Test func patternsFollowECMA262() throws {
         let combining = "^[a]\u{301}.[b]$"
         #expect(try !valid(["type": "string", "pattern": .string(combining)], "a\u{301}x[b]"))
