@@ -34,6 +34,8 @@ final class SignInFlow {
     private var installAnswer: CheckedContinuation<Void, Never>?
     /// Undoes what the attempt under way made (a new provider's folder) if it ends without signing in.
     private var discard: (@MainActor () -> Void)?
+    /// Starts the same sign-in afresh, for Try Again after a failure.
+    private var again: (@MainActor () -> Void)?
     private let library: EngineLibrary
     private let log: OperationalLog
 
@@ -47,12 +49,13 @@ final class SignInFlow {
     /// the window to name.
     func start(
         _ kind: AccountKind, home: URL, account: String, discard: (@MainActor () -> Void)? = nil,
-        signedIn: @escaping @MainActor () async -> Void
+        again: (@MainActor () -> Void)? = nil, signedIn: @escaping @MainActor () async -> Void
     ) -> UUID {
         abandon()
         let attempt = UUID()
         self.attempt = attempt
         self.discard = discard
+        self.again = again
         state = State(kind: kind, text: "Starting…")
         task = _Concurrency.Task { [weak self] in
             guard let self else { return }
@@ -90,8 +93,8 @@ final class SignInFlow {
         case .claude:
             // The user's own Claude Code signs in; the adapter its engines run it through is fetched now too.
             guard let cli = library.program("claude") else {
-                throw SignInError.provider(
-                    "Claude Code isn't installed. Install the Claude app or Claude Code, then try again")
+                throw SetupError(
+                    description: "Claude Code isn't on this Mac. Install the Claude app (or Claude Code), then try again.")
             }
             _ = try await library.install("claude-code", progress: progress)
             try await ClaudeCodeSignIn(
@@ -99,7 +102,7 @@ final class SignInFlow {
             )
             .run(progress: progress, code: { await self.waitForCode() })
         case .openAIKey, .anthropicKey:
-            throw SignInError.provider("An API key is added, not signed in to")
+            throw SetupError(description: "An API key is added in Settings, not signed in to.")
         }
     }
 
@@ -198,6 +201,14 @@ final class SignInFlow {
         codeAnswer?.resume(returning: code)
         codeAnswer = nil
     }
+
+    /// Try Again after a failure: the same sign-in, started afresh.
+    func tryAgain() {
+        guard let again else { return }
+        again()
+    }
+
+    var canTryAgain: Bool { again != nil && state?.failed != nil }
 
     /// Cancel or Done: stops it and closes its window.
     func cancel() {

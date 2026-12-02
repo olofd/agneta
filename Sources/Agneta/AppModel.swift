@@ -618,7 +618,10 @@ final class AppModel {
                 try? FileManager.default.removeItem(at: home)
             }
         }
-        let attempt = signIn.start(kind, home: home, account: record.id, discard: discard) { [weak self] in
+        let attempt = signIn.start(
+            kind, home: home, account: record.id, discard: discard,
+            again: { [weak self] in self?.startSignIn(kind, again: existing) }
+        ) { [weak self] in
             guard let self else { return }
             if let index = accounts.firstIndex(where: { $0.id == record.id }) {
                 accounts[index] = record

@@ -127,6 +127,28 @@ import Testing
         #expect(signIn.state == nil)
     }
 
+    /// Something missing on this Mac is said as that, not as the provider refusing; and a failed sign-in can be tried
+    /// again from its window, without going back to Settings.
+    @Test func aFailedSignInSaysWhatsMissingAndCanBeTriedAgain() async throws {
+        let signIn = flow()
+        var started = 0
+        func start() {
+            started += 1
+            _ = signIn.start(
+                .claude, home: FileManager.default.temporaryDirectory, account: "c", again: { start() }
+            ) { Issue.record("signed in") }
+        }
+        start()
+        for _ in 0..<40 where signIn.state?.failed == nil { try await Task.sleep(for: .milliseconds(25)) }
+        let failed = try #require(signIn.state?.failed)
+        #expect(!failed.contains("refused"), "\(failed)")
+        #expect(failed.contains("Claude Code isn't on this Mac"), "\(failed)")
+        #expect(signIn.canTryAgain)
+        signIn.tryAgain()
+        #expect(started == 2)
+        signIn.clear()
+    }
+
     /// What a new provider's sign-in made is undone when the attempt ends without signing in: once when it fails, once
     /// when it's cancelled or replaced, never twice.
     @Test func anAttemptThatEndsWithoutSigningInDiscardsItsFolder() async throws {

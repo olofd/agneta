@@ -389,6 +389,14 @@ struct SignInView: View {
                             Text(signIn.failed == nil ? "Install Codex" : "Try Again").frame(maxWidth: .infinity)
                         }
                         .glassButton(prominent: true).tint(Palette.fill).keyboardShortcut(.defaultAction)
+                    } else if signIn.failed != nil, model.signIn.canTryAgain {
+                        Button("Close", action: model.signIn.cancel)
+                            .frame(maxWidth: .infinity)
+                            .glassButton().keyboardShortcut(.cancelAction)
+                        Button(action: model.signIn.tryAgain) {
+                            Text("Try Again").frame(maxWidth: .infinity)
+                        }
+                        .glassButton(prominent: true).tint(Palette.fill).keyboardShortcut(.defaultAction)
                     } else if signIn.finished || signIn.failed != nil {
                         Button {
                             model.signIn.cancel()
