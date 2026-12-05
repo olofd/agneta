@@ -678,7 +678,8 @@ extension Router {
         let generation = register(
             id, app: appID, grant: grant, plan: plan, lease: lease, engineSession: engineSession)
         await deliverEarly(lease, engineSession)
-        // The load replays the copied conversation: to the app only, as a resumed task's does.
+        // The load replays the copied conversation. The fork's trace opens after it, so this only keeps the replay out
+        // of the run id and the tool calls in progress, as a resumed task's.
         sessions[id]?.replaying = true
         do {
             let result = try await lease.peer.request(

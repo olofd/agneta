@@ -220,8 +220,11 @@ public actor Router {
         var sandbox: Sandbox = .contained
         /// The engine's id for the running turn, for steering.
         var activeRun: String?
-        /// From registration until the engine answers `session/load`: what it sends meanwhile is the loaded
-        /// conversation's history, replayed (ACP sends it before the answer, and the peer hands it on in that order).
+        /// From registration until the engine answers `session/load` (or a turn begins, for a prompt sent while the
+        /// task resumes): what the engine sends meanwhile is the loaded conversation's history, replayed. ACP sends it
+        /// before the answer, and the peer finishes handing each notification on before the answer resumes the load,
+        /// so none of it is taken for the task's own work; an update sent just after the answer may still count as
+        /// replay, and history an engine sent after its answer would be traced.
         var replaying = false
         /// Live trace delivery, when the app asked for it.
         var forwarder: TraceForwarder?

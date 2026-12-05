@@ -1776,6 +1776,46 @@ actor FakeEngines: EngineSource {
         #expect(resumed.contains { $0["msg"]?["params"]?["update"]?["toolCallId"]?.stringValue == "old-1" })
     }
 
+    /// A prompt sent while the task resumes runs on the engine already: its turn is the task's own work, traced as it
+    /// happens, though the engine hasn't answered the load yet. The replay sent before it still isn't.
+    @Test func aPromptDuringAResumeIsTracedAndTheReplayIsnt() async throws {
+        let stack = try await Stack.start(port: 47620)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Eager")
+        let session = try await stack.session(app, account: "brokered")
+        _ = try await app.request("session/close", ["sessionId": .string(session)])
+        await stack.engines.replaying([
+            ["sessionUpdate": "tool_call", "toolCallId": "old-1", "title": "app: echo", "status": "pending"],
+            ["sessionUpdate": "tool_call_update", "toolCallId": "old-1", "status": "completed"],
+            ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "measured"]]
+        ])
+        await stack.engines.loading(takes: .seconds(1))
+        let cwd = JSONValue.string(stack.root.appending(path: "work").path(percentEncoded: false))
+        let load = Task {
+            try await app.request(
+                "session/load",
+                [
+                    "sessionId": .string(session), "cwd": cwd, "mcpServers": [],
+                    "_meta": ["agneta/trace": ["live": true]]
+                ])
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        let answer = try await app.prompt(session, "hello")
+        #expect(answer["stopReason"]?.stringValue == "end_turn")
+        _ = try await load.value
+        _ = try await app.request("session/close", ["sessionId": .string(session)])
+        try await Task.sleep(for: .milliseconds(400))
+
+        for records in [app.traceRecords(session), try stack.records(session)] {
+            let events = records.filter { $0["type"]?.stringValue == "event" }
+            #expect(events.contains { $0["kind"]?.stringValue == "text-delta" && $0["delta"]?.stringValue == "hi" })
+            #expect(!events.contains { $0["delta"]?.stringValue == "measured" })
+            #expect(!events.contains { $0["engineCall"]?.stringValue == "old-1" })
+        }
+    }
+
     /// A prompt that outlives its session (closed, then reopened under the same id) doesn't free the new
     /// session's turn slot when it finally returns.
     @Test func aStalePromptDoesntFreeTheReopenedSessionsTurn() async throws {
