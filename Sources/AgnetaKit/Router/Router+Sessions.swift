@@ -469,7 +469,8 @@ extension Router {
 
     /// `session/load`: resumes one of this app's earlier tasks after a close or a restart. The engine that saved it
     /// returns to the same engine home (where it keeps the conversation) and replays the history as
-    /// `session/update`s; the task's trace continues, its cost included. The app passes its tool servers again,
+    /// `session/update`s, which go to the app only (`Session.replaying`); the task's trace continues, its cost
+    /// included, with the new turns' events alone. The app passes its tool servers again,
     /// since their bearers are per session.
     func loadSession(_ appID: UUID, grant: Grant, params: JSONValue?) async -> Result<JSONValue, RPCError> {
         guard let id = params?["sessionId"]?.stringValue, !id.contains("/"), !id.contains(".."),
@@ -527,9 +528,10 @@ extension Router {
             await engines.release(lease)
             return .failure(refusal)
         }
-        // Registered before loading, so the replayed history reaches the app under Agneta's id.
+        // Registered before loading, so the replayed history reaches the app under Agneta's id (and only the app).
         let generation = register(
             id, app: appID, meter: grant.meter, plan: plan, lease: lease, engineSession: engineSession)
+        sessions[id]?.replaying = true
         let trace = startTrace(
             traces, task: id, accountID: plan.account, lease: lease, engineSession: engineSession, request: params,
             resumed: true)
@@ -542,6 +544,7 @@ extension Router {
                     engineSession, cwd: plan.policy.workspace,
                     servers: plan.engineServers, policy: plan.policy,
                     instructions: plan.instructions))
+            if current(id, generation) { sessions[id]?.replaying = false }
             try await prepare(lease, engineSession, instructions: plan.instructions)
             // Ended while the engine replayed it (the app went or lost access, or the user stopped it): end() has
             // already let it go, and nothing may announce it now.
@@ -692,6 +695,8 @@ extension Router {
         let generation = register(
             id, app: appID, meter: grant.meter, plan: plan, lease: lease, engineSession: engineSession)
         await deliverEarly(lease, engineSession)
+        // The load replays the copied conversation: to the app only, as a resumed task's does.
+        sessions[id]?.replaying = true
         do {
             let result = try await lease.peer.request(
                 "session/load",
@@ -699,6 +704,7 @@ extension Router {
                     engineSession, cwd: plan.policy.workspace,
                     servers: plan.engineServers, policy: plan.policy,
                     instructions: plan.instructions))
+            if current(id, generation) { sessions[id]?.replaying = false }
             try await prepare(lease, engineSession, instructions: plan.instructions)
             // Ended while the engine loaded it: end() has let it go, and it gets no trace or announcement.
             guard current(id, generation) else { return .failure(Self.endedWhileOpening) }

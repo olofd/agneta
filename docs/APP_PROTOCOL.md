@@ -489,7 +489,7 @@ The result:
 
 **Resuming.** `session/load {"sessionId", "cwd", "mcpServers", "_meta"?}` reopens one of the app's earlier tasks after a close or an Agneta restart, within the history retention.
 - Pass the tool servers again, since their bearers are per session. The policy, instructions and `agneta/appTools` default to the original ones; `_meta` may set new ones, and ask for live trace delivery.
-- The engine returns to the same engine home and replays the conversation as `session/update`s before the result. The next turn sees the whole history, and the trace continues with the next sequence numbers.
+- The engine returns to the same engine home and replays the conversation as `session/update`s before the result. The next turn sees the whole history, and the trace continues with the next sequence numbers. The replay is the history, not the resumed task's work: the trace and its live delivery don't record it as events (no `tool-call` or `tool-result` for an earlier turn's calls), and what the task streams after the result is only what the turns sent to it do.
 - The result's `_meta.agneta.resumed` is true.
 - It passes the same checks as `session/new`: the provider (granted, not paused), the engine (still allowed), the policy against the grant, the tool servers and the cost limit.
 - Loading a session that's already open, or another app's, fails with `-32602`. A task that ran without built-in tools must be resumed without them.

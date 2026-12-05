@@ -232,6 +232,9 @@ public actor Router {
         var sandbox: Sandbox = .contained
         /// The engine's id for the running turn, for steering.
         var activeRun: String?
+        /// From registration until the engine answers `session/load`: what it sends meanwhile is the loaded
+        /// conversation's history, replayed (ACP sends it before the answer, and the peer hands it on in that order).
+        var replaying = false
         /// Live trace delivery, when the app asked for it.
         var forwarder: TraceForwarder?
         /// The limit that stopped the current turn, if one did: the app's policy's, or one the user set for the app.
