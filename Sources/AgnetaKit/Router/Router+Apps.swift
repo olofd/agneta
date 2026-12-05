@@ -462,6 +462,9 @@ extension Router {
             }
             runningTurns[id]?.began = true
             sessions[id]?.limitHit = nil // a turn begins with no limit reached
+            // A prompt sent while the task resumes runs on the engine already: what it does from here is this turn's
+            // (traced, counted, steerable), even if the engine hasn't answered the load yet.
+            sessions[id]?.replaying = false
             onEvent(.turnStarted(id))
             trace?.turnStarted(prompt: params?["prompt"])
             if let resultTurn, current(id, generation) { openResult(id, resultTurn, generation: generation) }
