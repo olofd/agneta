@@ -65,6 +65,14 @@ extension Router {
                 }
             onEvent(.usage(id, used: update["used"]?.intValue.map(Int.init), cost: cost))
         }
+        // A load's replay of the conversation's history goes to the app (ACP's replay, before the load's result) and
+        // nowhere else: it isn't the resumed task's events, model calls, running turn or tool calls in progress. The
+        // trace and its live delivery hold only what the turns sent to the task do.
+        if session.replaying {
+            let tagged = method == "session/update" ? tagResultCall(id, params, session: session) : params
+            try? await app.peer.notify(method, tagged?.setting("sessionId", to: .string(id)))
+            return
+        }
         if let call = session.lease.engine.modelCall(fromNotification: method, params: params) {
             traces?.session(id)?.ingest(modelCall: call)
         }

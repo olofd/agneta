@@ -27,6 +27,7 @@ Notable changes to Agneta, newest first. Versions follow [semantic versioning](h
 
 **Fixes**
 
+- A resumed task (`session/load`) no longer repeats its earlier turns in its trace: the engine's replay of the conversation was recorded, and delivered live, as new `tool-call`, `tool-result` and text events under the resumed turn, so an app showing the trace showed every earlier tool call again with each turn sent after a load. The replay still reaches the app as `session/update`s before the load's result (a client's `session.history`).
 - Development builds ("Agneta Dev.app") lost Codex and ChatGPT sign-in since 0.9.0's Codex install (a space in the path). Codex Agneta installed follows its pin when a release changes it.
 - An engine still starting no longer outlives its account, Reset or Quit; a shared engine whose connection closed is replaced; one being replaced is gone before the next starts.
 - Trace records stay readable however deeply a value nests, a broken last line no longer hides a whole trace, and live readers get what's written.

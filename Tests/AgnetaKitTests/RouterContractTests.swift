@@ -132,6 +132,9 @@ actor FakeEngines: EngineSource {
     func crash() { ends.forEach { $0() } }
     /// How long `session/load` takes.
     var loadDelay: Duration = .zero
+    /// The updates `session/load` replays before it answers, as engines replay a loaded conversation's history.
+    private var history: [JSONValue] = []
+    func replaying(_ updates: [JSONValue]) { history = updates }
     /// How long an engine takes to start.
     var openDelay: Duration = .zero
     func starting(takes delay: Duration) { openDelay = delay }
@@ -379,6 +382,7 @@ actor FakeEngines: EngineSource {
         case "session/set_mode":
             return .success([:])
         case "session/load":
+            for replayed in history { await update(replayed) }
             try? await Task.sleep(for: loadDelay)
             return .success(["models": ["currentModelId": "fake-model"], "configOptions": []])
         case "_goose/unstable/session/export" where exports:
@@ -1710,6 +1714,66 @@ actor FakeEngines: EngineSource {
         try await Task.sleep(for: .milliseconds(300))
         let leftover = await stack.router.runningTurns.keys.sorted()
         #expect(leftover.isEmpty, "turns still holding a slot: \(leftover)")
+    }
+
+    /// A resumed task's stream holds only what its new turns do. The engine replays the loaded conversation's history
+    /// (here 3 tool calls with their results, and a message) before it answers `session/load`: the app still gets
+    /// that as `session/update`s before the result (ACP's replay), but neither the trace nor its live delivery
+    /// records it as the resumed turn's events, so a turn that runs no tool shows no tool call or result.
+    @Test func aResumedTaskStreamsOnlyItsNewTurns() async throws {
+        let stack = try await Stack.start(port: 47628)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Resumer")
+        let session = try await stack.session(app, account: "brokered")
+        _ = try await app.prompt(session, "hello")
+        _ = try await app.request("session/close", ["sessionId": .string(session)])
+        let calls = 3
+        var history: [JSONValue] = [
+            ["sessionUpdate": "user_message_chunk", "content": ["type": "text", "text": "measure it"]]
+        ]
+        for n in 1...calls {
+            history.append([
+                "sessionUpdate": "tool_call", "toolCallId": .string("old-\(n)"), "title": "app: echo",
+                "kind": "other", "status": "pending", "rawInput": ["n": .int(Int64(n))]
+            ])
+            history.append([
+                "sessionUpdate": "tool_call_update", "toolCallId": .string("old-\(n)"), "status": "completed",
+                "rawOutput": ["text": "done"],
+                "content": [["type": "content", "content": ["type": "text", "text": "done"]]]
+            ])
+        }
+        history.append(["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "measured"]])
+        await stack.engines.replaying(history)
+        let replayedBefore = app.updates(session).count
+
+        let cwd = JSONValue.string(stack.root.appending(path: "work").path(percentEncoded: false))
+        _ = try await app.request(
+            "session/load",
+            ["sessionId": .string(session), "cwd": cwd, "mcpServers": [], "_meta": ["agneta/trace": ["live": true]]])
+        // ACP's replay still reaches the app, before the load's result, for a client that shows the history.
+        #expect(app.updates(session).count - replayedBefore == history.count)
+        let answer = try await app.prompt(session, "hello")
+        #expect(answer["stopReason"]?.stringValue == "end_turn")
+        _ = try await app.request("session/close", ["sessionId": .string(session)])
+        try await Task.sleep(for: .milliseconds(400))
+
+        func toolEvents(_ records: [JSONValue]) -> [JSONValue] {
+            records.filter {
+                $0["type"]?.stringValue == "event"
+                    && ["tool-call", "tool-input", "tool-result"].contains($0["kind"]?.stringValue ?? "")
+            }
+        }
+        let live = app.traceRecords(session)
+        #expect(live.contains { $0["kind"]?.stringValue == "text-delta" && $0["delta"]?.stringValue == "hi" })
+        #expect(toolEvents(live).isEmpty, "the live trace replayed \(toolEvents(live).count) tool events")
+        #expect(!live.contains { $0["delta"]?.stringValue == "measured" }, "the live trace replayed a message")
+        let resumed = try stack.records(session).drop { $0["event"]?.stringValue != "resumed" }
+        #expect(!resumed.isEmpty)
+        #expect(toolEvents(Array(resumed)).isEmpty, "the trace recorded the replay as the resumed turn's events")
+        // The raw frames still show what the engine sent.
+        #expect(resumed.contains { $0["msg"]?["params"]?["update"]?["toolCallId"]?.stringValue == "old-1" })
     }
 
     /// A prompt that outlives its session (closed, then reopened under the same id) doesn't free the new
