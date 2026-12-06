@@ -179,31 +179,34 @@ import Testing
         #expect(narrowed.accounts == ["a2"]); #expect(narrowed.sandbox == .contained)
     }
 
-    /// A limit the user sets in Settings while more access is being saved stays: the more-access answer used to put
-    /// back the copy it took before saving, and the limit was gone (both are changes to one grant, made one way).
-    @Test func aLimitSetWhileMoreAccessIsSavedStays() async throws {
+    /// Settings changes made during the more-access write stay in the grant, including fields the request also edits.
+    @Test func settingsChangesWhileMoreAccessIsSavedStay() async throws {
+        let router = LockedValue<Router?>(nil)
         let stack = try await Stack.start(
             port: 47914,
             commit: { _, grant, _ in
-                // The more-access answer's save (it adds a provider) is slow; Settings' is quick.
-                if grant.accounts.count == 2, grant.limits == .none { try await Task.sleep(for: .milliseconds(400)) }
+                // While the first write of the approval is suspended, Settings changes the existing grant.
+                if grant.accounts.count == 2, grant.limits == .none, grant.engines == .all {
+                    try await router.value?.setAccess(
+                        grant: grant.id, accounts: ["brokered"], engines: .only(["goose"]), sandbox: .contained)
+                    try await router.value?.setLimits(grant: grant.id, limits: AppLimits(atOnce: 1))
+                }
             },
             approve: { request in
                 Router.PairingAnswer(
                     accounts: request.current == nil ? ["brokered"] : ["brokered", "native"], remember: true)
             })
-        defer { stack.stop() }
+        router.set(stack.router)
+        defer { router.set(nil); stack.stop() }
         let app = AppClient(port: stack.port)
         defer { app.close() }
         try await app.pairAndInitialize("Busy")
         let grant = try #require(await stack.router.tokens.values.first { $0.app == "Busy" }?.id)
-        async let more = app.request("agneta/requestAccess", ["scope": ["providers": ["claude"]]])
-        try await Task.sleep(for: .milliseconds(150))
-        try await stack.router.setLimits(grant: grant, limits: AppLimits(atOnce: 1))
-        _ = try await more
+        _ = try await app.request("agneta/requestAccess", ["scope": ["providers": ["claude"]]])
         let now = try #require(await stack.router.tokens.values.first { $0.id == grant })
         #expect(now.accounts == ["brokered", "native"], "the more-access answer was lost")
         #expect(now.limits == AppLimits(atOnce: 1), "the limit set meanwhile was undone")
+        #expect(now.engines == .only(["goose"]), "the engines removed meanwhile came back")
     }
 
     /// One request waits for the user at a time, also when two arrive at once (an app Agneta can't verify is sent a

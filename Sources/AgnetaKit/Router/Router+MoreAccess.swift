@@ -137,16 +137,13 @@ extension Router {
         guard let answer = decision, !answer.accounts.isEmpty else {
             return .failure(RPCError(code: -32002, message: "\(grant.app) wasn't given more access"))
         }
-        guard !shutDown, apps[appID] != nil, let current = tokens.values.first(where: { $0.id == grant.id }) else {
+        guard !shutDown, pairing[appID] == requestID, apps[appID]?.grant?.id == grant.id else {
             return .failure(RPCError(code: RPCError.internalError, message: "The app disconnected or lost access"))
         }
-        let changed = Self.granting(answer, more: more, to: current, shown: grant, workspace: workspace)
         // The app's own grant only: its Allow Once grants aren't widened.
         do {
             try await change(grant: grant.id, andItsAllowOnce: false) {
-                ($0.accounts, $0.engines, $0.tools, $0.sandbox, $0.folders) = (
-                    changed.accounts, changed.engines, changed.tools, changed.sandbox, changed.folders
-                )
+                $0 = Self.granting(answer, more: more, to: $0, shown: grant, workspace: workspace)
             }
         } catch {
             return .failure(
@@ -154,7 +151,9 @@ extension Router {
                     code: RPCError.internalError,
                     message: "Agneta couldn't save \(grant.app)'s access: \(error.localizedDescription)"))
         }
-        let now = tokens.values.first { $0.id == grant.id } ?? changed
+        guard !shutDown, pairing[appID] == requestID, let now = apps[appID]?.grant, now.id == grant.id else {
+            return .failure(RPCError(code: RPCError.internalError, message: "The app disconnected or lost access"))
+        }
         return .success(["changed": true, "access": access(now), "unmet": .array(unmet(asked, grant: now))])
     }
 }
