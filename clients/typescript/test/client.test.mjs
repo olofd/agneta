@@ -505,6 +505,25 @@ test('reconnect delays must be positive: a delay of 0 would retry in a tight loo
   assert.ok(new AgnetaClient({ name: 'Example', reconnect: { delay: undefined, maxDelay: undefined } }));
 });
 
+test('close cancels a foreground connect waiting to take over from a quiet reconnect', { timeout: 5000 }, async (t) => {
+  const { agneta } = await setUp(t);
+  let entered, loads = 0;
+  const started = new Promise((resolve) => { entered = resolve; });
+  const tokens = memoryTokenStore('kept-token');
+  const load = tokens.load.bind(tokens);
+  tokens.load = async () => { if (++loads === 2) { entered(); await new Promise(() => {}); } return load(); };
+  const client = new AgnetaClient({ name: 'Example', port: agneta.port, reconnect: { delay: 1, maxDelay: 2 }, tokens });
+  t.after(() => client.close());
+  await client.connect();
+  agneta.drop();
+  await started;
+  const connecting = client.connect();
+  client.close();
+  await assert.rejects(connecting, (error) => error.name === 'AbortedError');
+  assert.equal(client.state, 'disconnected');
+  assert.equal(loads, 2);
+});
+
 test('close promptly rejects connect while a token load is still pending', async (t) => {
   const { agneta } = await setUp(t);
   let entered, release;

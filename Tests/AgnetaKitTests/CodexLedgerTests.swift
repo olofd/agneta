@@ -56,6 +56,22 @@ import Testing
         #expect(PlanUsage.describe(.null) == nil)
     }
 
+    @Test func ignoresInconsistentTokenCountsAndKeepsReading() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "agneta-codex-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = home.appending(path: "sessions/2026/11/17", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let lines = """
+            {"type":"token_usage_record","payload":{"response_id":"negative","usage":{"output_tokens":-1}}}
+            {"type":"token_usage_record","payload":{"response_id":"inconsistent","usage":{"input_tokens":1,"cached_input_tokens":2}}}
+            {"type":"token_usage_record","payload":{"response_id":"valid","usage":{"input_tokens":3,"cached_input_tokens":2}}}
+            """ + "\n"
+        try lines.write(to: folder.appending(path: "rollout-1-counts.jsonl"), atomically: true, encoding: .utf8)
+        let usage = CodexRolloutLedger(codexHome: home, session: "counts").read().usage
+        #expect(usage.map { $0["id"]?.stringValue } == ["valid"])
+        #expect(usage.first?["input_tokens"]?.intValue == 1)
+    }
+
     /// Every Codex engine on an account writes its CODEX_HOME, so a task can plant what Agneta reads there: a link to
     /// another task's rollout (its usage, counted as this one's; a symbolic or hard link), a FIFO (which would block the read for ever), or a
     /// line without end (all of it held in memory). None of them is followed, waited on or kept.

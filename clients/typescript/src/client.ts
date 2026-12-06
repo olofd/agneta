@@ -314,7 +314,11 @@ export class AgnetaClient extends Emitter<ClientEvents> {
       this.#cancelReconnect();
       // The app's signal ends this wait too: the quiet attempt may take as long as Agneta does to answer.
       const settled = this.#connecting.then(() => undefined, () => undefined);
-      return abortable(settled, options.signal).then(() => this.#startConnect(options, false));
+      return this.#cancellable(options.signal, async (signal) => {
+        await abortable(settled, signal);
+        stopIfAborted(signal);
+        return this.#startConnect({ ...options, signal }, false);
+      });
     }
     if (!quiet) { this.#reconnectGeneration++; this.#quiet = false; }
     const connecting = this.#cancellable(options.signal, (signal) => this.#connect({ ...options, signal })).finally(() => { if (this.#connecting === connecting) this.#connecting = null; });

@@ -228,7 +228,7 @@ extension Router {
     func appRequest(_ appID: UUID, port: Int?, serverPort: Int?, method: String, params: JSONValue?) async -> Result<
         JSONValue, RPCError
     > {
-        guard !shutDown, let app = apps[appID] else { return .failure(Self.notPaired) }
+        guard !shutDown, let app = apps[appID], !app.revoked else { return .failure(Self.notPaired) }
         // What Agneta offers, and help for the user to connect a provider: before pairing too, so an app can find out
         // whether there's anything to ask for, and ask Agneta to set it up when there isn't.
         if method == "agneta/catalog" { return .success(catalogReport()) }
@@ -296,7 +296,7 @@ extension Router {
                 return .failure(RPCError(code: -32002, message: "\(name) wasn't allowed to use Agneta"))
             }
             // The app may have gone while the user decided (or Agneta reset): no grant nobody received.
-            guard !shutDown, apps[appID] != nil else {
+            guard !shutDown, pairing[appID] == requestID else {
                 return .failure(RPCError(code: RPCError.internalError, message: "The app disconnected"))
             }
             let token = Self.newToken(), hash = Self.hash(token)
@@ -338,7 +338,7 @@ extension Router {
                             code: RPCError.internalError,
                             message: "Agneta couldn't save \(name)'s access: \(error.localizedDescription)"))
                 }
-                guard !shutDown, apps[appID] != nil else {
+                guard !shutDown, pairing[appID] == requestID else {
                     return .failure(RPCError(code: RPCError.internalError, message: "The app disconnected"))
                 }
             }
@@ -358,18 +358,28 @@ extension Router {
             await move(appID, to: grant) // the live entry, not a copy from before the approval
             // Its tasks stopped with the move: its build caches go too.
             if let endedOnce, endedOnce.id != grant.id { removeBuildCaches(of: endedOnce.id) }
-            onEvent(
-                .paired(tokenHash: hash, grant: grant, replaced: earlier.flatMap { $0.id == grant.id ? nil : $0.id }))
+            if let current = tokens[hash] {
+                onEvent(
+                    .paired(
+                        tokenHash: hash, grant: current, replaced: earlier.flatMap { $0.id == grant.id ? nil : $0.id }))
+            }
             // The app's other connections on the earlier grant: a renewed one's get what was just allowed (their
             // sessions outside it stop); a replaced one's are cut off like Remove Access.
             if let earlier {
-                if earlier.id == grant.id { await apply(grant) } else { await revoke(grant: earlier.id) }
+                if earlier.id != grant.id {
+                    await revoke(grant: earlier.id)
+                } else if let current = tokens[hash] {
+                    await apply(current)
+                }
+            }
+            guard let current = tokens[hash], apps[appID]?.grant?.id == current.id else {
+                return .failure(Self.notPaired)
             }
             // `remembered`: keep the token (in the Keychain) to connect with next time; an Allow Once token ends with this
             // connection.
             return .success([
-                "token": .string(token), "remembered": .bool(answer.remember), "access": access(grant),
-                "unmet": .array(unmet(scope, grant: grant))
+                "token": .string(token), "remembered": .bool(answer.remember), "access": access(current),
+                "unmet": .array(unmet(scope, grant: current))
             ])
         }
         if method == "initialize" {
@@ -383,7 +393,8 @@ extension Router {
             if grant.verified {
                 let peer = await identify(port, serverPort: serverPort)
                 // The grant as it is now: it may have been changed or removed while the identity was read.
-                guard apps[appID] != nil, let now = tokens[Self.hash(token)], now.id == grant.id else {
+                guard !shutDown, apps[appID]?.revoked == false, let now = tokens[Self.hash(token)], now.id == grant.id
+                else {
                     return .failure(Self.notPaired)
                 }
                 grant = now
@@ -410,7 +421,9 @@ extension Router {
         guard Self.sessionMethods.contains(method) else {
             return .failure(RPCError(code: RPCError.methodNotFound, message: "Agneta doesn't offer \(method)"))
         }
-        guard let id = params?["sessionId"]?.stringValue, let session = sessions[id], session.app == appID else {
+        guard let id = params?["sessionId"]?.stringValue, let session = sessions[id], session.app == appID,
+            session.stopping == nil, session.grant == grant.id
+        else {
             return .failure(RPCError(code: RPCError.invalidParams, message: "Unknown session"))
         }
         let generation = session.generation
@@ -466,10 +479,15 @@ extension Router {
             } catch {
                 return .failure(RPCError(code: RPCError.internalError, message: "\(error)"))
             }
-            // It may have waited while the session ended, or the app went or lost its access (stopping an app's
-            // sessions waits on each engine in turn, and a turn admitted meanwhile mustn't reach its engine): nothing
-            // runs. A session that ended let its turn go already.
-            guard current(id, generation), let now = apps[appID]?.grant, now.id == session.grant else {
+            // An admitted turn may have waited while access changed or the session began stopping. A session that
+            // ended let its turn go already.
+            guard current(id, generation), sessions[id]?.stopping == nil,
+                let now = apps[appID]?.grant, now.id == session.grant,
+                accounts[session.account] != nil,
+                Self.fits(
+                    account: session.account, engine: session.lease.engine.id, policy: session.policy,
+                    sandbox: session.sandbox, grant: now)
+            else {
                 if current(id, generation) {
                     runningTurns[id] = nil
                     admitWaiting()

@@ -522,11 +522,16 @@ import Testing
     try FileManager.default.createDirectory(at: git.appending(path: "hooks"), withIntermediateDirectories: true)
     let config = git.appending(path: "config")
     try "[core]\n\tbare = false\n".write(to: config, atomically: true, encoding: .utf8)
+    let linked = workspace.appending(path: "linked", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: linked, withIntermediateDirectories: false)
+    let pointer = linked.appending(path: ".git")
+    try "gitdir: ../.git/worktrees/linked\n".write(to: pointer, atomically: true, encoding: .utf8)
     func run(_ command: String) throws -> Int32 {
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
         process.arguments = [
-            "-p", SandboxProfile(kind: .tool, writable: [workspace], denied: []).render(), "/bin/sh", "-c", command
+            "-p", SandboxProfile(kind: .tool, writable: [workspace, linked], denied: []).render(), "/bin/sh", "-c",
+            command
         ]
         process.currentDirectoryURL = workspace
         // As the broker runs a command: its home and temp folder its own, the selected Xcode's tools first.
@@ -542,6 +547,9 @@ import Testing
         return process.terminationStatus
     }
     #expect(try run("touch notes.txt") == 0, "the workspace itself is writable")
+    #expect(try run("cat linked/.git >/dev/null && touch linked/notes.txt") == 0)
+    #expect(try run("printf '\\n' >> linked/.git") != 0, "the linked worktree's pointer is writable")
+    #expect(try run("mv linked/.git linked/gitfile") != 0, "the linked worktree's pointer can be moved")
     #expect(try run("printf '[core]\\n\\tfsmonitor = ./x\\n' >> .git/config") != 0, "appended to .git/config")
     #expect(try run("printf '#!/bin/sh\\n' > .git/hooks/pre-commit") != 0, "planted a git hook")
     // commondir would send git to a config and hooks of the session's own making, elsewhere in the workspace.

@@ -196,6 +196,7 @@ public actor Router {
     struct App {
         var peer: RPCPeer
         var grant: Grant?
+        var revoked = false
         /// The connection's ports (the app's, Agneta's), to find the processes holding it (ToolReach).
         var ports: (client: Int, server: Int)?
         /// Closes the connection itself, not only the peer: a closed peer on a live socket would leave
@@ -209,6 +210,7 @@ public actor Router {
         var lease: EngineLease
         var engineSession: String
         var policy: SessionPolicy
+        var stopping: Task<Void, Never>?
         /// The names of the app's own MCP servers: their tools are the app's to give, whatever the policy.
         var appServers: Set<String> = []
         /// The MCP server of each tool call in progress, by the engine's call id, from its updates: a permission
@@ -442,30 +444,53 @@ public actor Router {
     /// grant removed meanwhile stays removed (AgnetaRuntime deletes the saved row again). Then its connections and
     /// sessions get it (`apply`), and the host hears it.
     func change(grant id: String, andItsAllowOnce: Bool, _ edit: (inout Grant) -> Void) async throws {
-        for (hash, held) in tokens where held.id == id || (andItsAllowOnce && held.countsAs == id) {
+        var written: (hash: String, grant: Grant)?
+        if let commit, let (hash, held) = tokens.first(where: { $0.value.id == id && $0.value.remembered }) {
             var saved = held
             edit(&saved)
-            if saved.remembered, let commit { try await commit(hash, saved, nil) }
-            guard var current = tokens[hash], current.id == held.id else { continue }
+            try await commit(hash, saved, nil)
+            guard tokens[hash]?.id == id else { return }
+            written = (hash, saved)
+        }
+        var changed: [String: Grant] = [:]
+        for (hash, held) in tokens where held.id == id || (andItsAllowOnce && held.countsAs == id) {
+            var current = held
             edit(&current)
             tokens[hash] = current
-            // Changed meanwhile as well: what's held now, both changes, is what's saved.
-            if current != saved, current.remembered, let commit { try await commit(hash, current, nil) }
+            changed[current.id] = current
             onEvent(.grantChanged(tokenHash: hash, grant: current))
-            await apply(current)
         }
+        let stops = applyAccess(changed)
+        // A concurrent edit can change the remembered grant during the first write. Save the merged version without
+        // reapplying a snapshot after that write returns, when both live connections and tokens may have moved on.
+        if let written, let current = changed[id], current != written.grant, let commit {
+            do { try await commit(written.hash, current, nil) } catch {
+                for stop in stops { await stop.value }
+                throw error
+            }
+        }
+        for stop in stops { await stop.value }
     }
 
     /// A grant changed (Settings → Apps, or its app paired again): every connection holding it has it now, its
     /// sessions that no longer fit stop, and its apps hear what they may use.
     func apply(_ grant: Grant) async {
-        for (appID, app) in apps where app.grant?.id == grant.id { apps[appID]?.grant = grant }
-        for (session, entry) in sessions where entry.grant == grant.id {
+        let stops = applyAccess([grant.id: grant])
+        for stop in stops { await stop.value }
+    }
+
+    /// Updates all affected connections and prevents their out-of-scope sessions from taking new work before cleanup.
+    private func applyAccess(_ grants: [String: Grant]) -> [Task<Void, Never>] {
+        for (appID, app) in apps {
+            if let id = app.grant?.id, let grant = grants[id] { apps[appID]?.grant = grant }
+        }
+        let stops = sessions.compactMap { id, entry -> Task<Void, Never>? in
+            guard let grant = grants[entry.grant] else { return nil }
             if !Self.fits(
                 account: entry.account, engine: entry.lease.engine.id, policy: entry.policy, sandbox: entry.sandbox,
                 grant: grant)
             {
-                await stop(session)
+                return beginStop(id)
             } else if uncounted(grant, account: entry.account).contains(entry.lease.engine.id),
                 let spend = grant.limits.spend
             {
@@ -479,10 +504,12 @@ public actor Router {
                             "\(name) reports no cost, so it can't run under the spending limit you set for this app in Agneta"
                         )
                     ])
-                await stop(session, byLimit: hit)
+                return beginStop(id, byLimit: hit)
             }
+            return nil
         }
-        accessChanged(grant: grant.id)
+        for id in grants.keys { accessChanged(grant: id) }
+        return stops
     }
 
     /// Whether a session on this account and engine, with this policy, is within what `grant` allows.
@@ -712,23 +739,24 @@ public actor Router {
     /// Removes an app's access: the grant, and its Allow Once grants with it (Settings lists only the app, so removing
     /// it must leave nothing of the app running).
     public func revoke(grant id: String) async {
-        let once = Set(tokens.values.filter { $0.countsAs == id }.map(\.id))
-        // Allow Once first, so the grant's usage goes with the last of them.
-        for grant in once.sorted() + [id] { await revokeOne(grant) }
-    }
-
-    private func revokeOne(_ id: String) async {
-        tokens = tokens.filter { $0.value.id != id }
-        let affected = apps.filter { $0.value.grant?.id == id }.map(\.key)
-        for appID in affected { apps[appID]?.grant = nil }
+        let ids = Set(tokens.values.filter { $0.countsAs == id }.map(\.id)).union([id])
+        tokens = tokens.filter { !ids.contains($0.value.id) }
+        let affected = apps.filter { $0.value.grant.map { ids.contains($0.id) } == true }.map(\.key)
+        for appID in affected {
+            apps[appID]?.grant = nil
+            apps[appID]?.revoked = true
+            if let request = pairing.removeValue(forKey: appID) { onEvent(.pairingWithdrawn(request)) }
+        }
         // Its sessions, on whichever connection: one that paired again since holds another grant now.
-        await stop(sessions.filter { $0.value.grant == id }.map(\.key))
+        await stop(sessions.filter { ids.contains($0.value.grant) }.map(\.key))
         for appID in affected {
             if let app = apps[appID] { await hangUp(app, reason: "access removed") }
         }
         // Its usage goes with it, its stopped turns' included, unless an Allow Once grant still counts against it.
-        if !tokens.values.contains(where: { $0.meter == id }) { meters[id] = nil }
-        removeBuildCaches(of: id)
+        for removed in ids {
+            if !tokens.values.contains(where: { $0.meter == removed }) { meters[removed] = nil }
+            removeBuildCaches(of: removed)
+        }
     }
 
     /// Ends everything for Reset: no grant works, every session stops, every app connection closes,
@@ -796,16 +824,29 @@ public actor Router {
     /// Stops several sessions at once: each waits on its own engine (up to seconds when it doesn't answer), so one after
     /// another, ten stuck ones would take nearly a minute.
     func stop(_ ids: [String]) async {
-        await withTaskGroup(of: Void.self) { group in
-            for id in ids { group.addTask { await self.stop(id) } }
+        let stops = ids.compactMap { beginStop($0) }
+        for stop in stops { await stop.value }
+    }
+
+    private func beginStop(_ id: String, byLimit hit: LimitHit? = nil, reach: String? = nil) -> Task<Void, Never>? {
+        guard let session = sessions[id] else { return nil }
+        if let stop = session.stopping { return stop }
+        let stop = Task {
+            await finishStop(id, session: session, byLimit: hit, reach: reach)
         }
+        sessions[id]?.stopping = stop
+        return stop
     }
 
     /// Stops a session: by the user, by a limit the user set for its app (`byLimit`), which the app hears as
     /// `stoppedBy: "limit"` with the limit, and its running prompt's answer names, or because a socket or port it
     /// reaches is no longer served by its app (`reach`, the reason: `stoppedBy: "reach"`).
     func stop(_ id: String, byLimit hit: LimitHit?, reach: String? = nil) async {
-        guard let session = sessions[id] else { return }
+        await beginStop(id, byLimit: hit, reach: reach)?.value
+    }
+
+    private func finishStop(_ id: String, session: Session, byLimit hit: LimitHit?, reach: String?) async {
+        guard current(id, session.generation) else { return }
         let by: JSONValue = reach != nil ? "reach" : hit == nil ? "user" : "limit"
         var record: [String: JSONValue] = ["event": "stop", "by": by]
         if let reach { record["reason"] = .string(reach) }

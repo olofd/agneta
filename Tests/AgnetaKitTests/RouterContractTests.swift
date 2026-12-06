@@ -820,12 +820,32 @@ actor FakeEngines: EngineSource {
             let grant = try #require(await saved.last)
             try await once.pairAndInitialize("Twice")
             let session = try await stack.session(once, account: "brokered")
-            if narrowing {
-                try await stack.router.setAccess(
-                    grant: grant.id, accounts: ["native"], engines: .all, sandbox: grant.sandbox)
-            } else {
-                await stack.router.revoke(grant: grant.id)
+            let other = try await stack.session(remembered, account: "brokered")
+            await stack.engines.closing(.hang)
+            let changing = Task {
+                if narrowing {
+                    try await stack.router.setAccess(
+                        grant: grant.id, accounts: ["native"], engines: .all, sandbox: grant.sandbox)
+                } else {
+                    await stack.router.revoke(grant: grant.id)
+                }
             }
+            for _ in 0..<100 where await stack.engines.closeRequests == 0 {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(await stack.engines.closeRequests > 0)
+            // Both grants must be updated while the first engine's close still waits for an answer.
+            if narrowing {
+                for (client, id) in [(once, session), (remembered, other)] {
+                    let access = try await client.request("agneta/access", nil)
+                    #expect(access["providers"]?.arrayValue?.compactMap { $0["id"]?.stringValue } == ["native"])
+                    await #expect(throws: RPCError.self) { _ = try await client.prompt(id, "hello") }
+                }
+            } else {
+                #expect(!(await stack.router.hasGrant(grant.id)))
+                await #expect(throws: RPCError.self) { _ = try await remembered.request("agneta/access", nil) }
+            }
+            try await changing.value
             do {
                 _ = try await once.prompt(session, "hello")
                 let change = narrowing ? "narrowing" : "removing"

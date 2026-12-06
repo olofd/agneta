@@ -502,10 +502,17 @@ public final class TraceSession: @unchecked Sendable {
             "ms": ms(started, ContinuousClock.now), "msToFirstToken": ms(started, first),
             "modelCalls": .int(Int64(calls.count)), "usage": usage ?? .null
         ]
-        let sums = ["input", "output", "cacheRead", "cacheWrite"].map { key in
-            (key, calls.reduce(Int64(0)) { $0 + ($1[key]?.intValue ?? 0) })
+        let tokenFields = ["input", "output", "cacheRead", "cacheWrite"]
+        let sums = tokenFields.map { key -> (String, JSONValue) in
+            var total: Int64 = 0
+            for value in calls.compactMap({ $0[key]?.intValue }) {
+                let (sum, overflow) = total.addingReportingOverflow(value)
+                guard value >= 0, !overflow else { return (key, .null) }
+                total = sum
+            }
+            return (key, .int(total))
         }
-        fields["ledger"] = .object(Dictionary(uniqueKeysWithValues: sums.map { ($0.0, JSONValue.int($0.1)) }))
+        fields["ledger"] = .object(Dictionary(uniqueKeysWithValues: sums))
         let costs = calls.compactMap { call -> Double? in
             if case .double(let v)? = call["cost"] { return v }; return call["cost"]?.intValue.map(Double.init)
         }
@@ -521,8 +528,9 @@ public final class TraceSession: @unchecked Sendable {
             fields["callLedger"] = fields["ledger"]
             fields["ledger"] = .object(
                 Dictionary(
-                    uniqueKeysWithValues: ["input", "output", "cacheRead", "cacheWrite"].map { key in
-                        (key, JSONValue.int(Int64(totals.values.reduce(0) { $0 + ($1[key] ?? 0) }.rounded())))
+                    uniqueKeysWithValues: tokenFields.map { key in
+                        let total = totals.values.reduce(0) { $0 + ($1[key] ?? 0) }.rounded()
+                        return (key, Int64(exactly: total).flatMap { $0 >= 0 ? .int($0) : nil } ?? .null)
                     }))
             let cost = totals.values.reduce(0) { $0 + ($1["cost"] ?? 0) }
             if cost > 0 { fields["cost"] = .double(cost) }

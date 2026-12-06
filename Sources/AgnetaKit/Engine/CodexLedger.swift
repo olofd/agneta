@@ -104,8 +104,19 @@ final class CodexRolloutLedger: UsageLedger, @unchecked Sendable {
                         models[turn] = model
                     }
                 case "token_usage_record":
-                    guard let tokens = payload["usage"] else { continue }
+                    guard let tokens = payload["usage"]?.objectValue else { continue }
+                    let countFields = [
+                        "input_tokens", "cached_input_tokens", "output_tokens", "cache_write_input_tokens",
+                        "reasoning_output_tokens"
+                    ]
+                    guard
+                        countFields.allSatisfy({ field in
+                            guard let value = tokens[field], value != .null else { return true }
+                            return value.intValue.map { $0 >= 0 } ?? false
+                        })
+                    else { continue }
                     let input = tokens["input_tokens"]?.intValue, cached = tokens["cached_input_tokens"]?.intValue ?? 0
+                    guard input.map({ cached <= $0 }) ?? true else { continue }
                     usage.append([
                         "id": payload["response_id"] ?? .null,
                         "model": payload["turn_id"]?.stringValue.flatMap { models[$0] }.map(JSONValue.string) ?? .null,

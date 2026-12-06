@@ -127,7 +127,8 @@ extension Router {
     /// The answer to an engine's request, and for permission requests who decided it.
     func decide(lease: String, method: String, params: JSONValue?) async -> (Result<JSONValue, RPCError>, String) {
         guard let engineSession = params?["sessionId"]?.stringValue, let id = byEngine[key(lease, engineSession)],
-            let session = sessions[id], let app = apps[session.app]
+            let session = sessions[id], session.stopping == nil, let app = apps[session.app],
+            app.grant?.id == session.grant
         else {
             return (.failure(RPCError(code: RPCError.invalidParams, message: "Unknown session")), "unknown-session")
         }
@@ -176,6 +177,9 @@ extension Router {
         do {
             var answer = try await app.peer.request(method, params?.setting("sessionId", to: .string(id)))
             if method == "session/request_permission" {
+                guard current(id, session.generation), sessions[id]?.stopping == nil,
+                    apps[session.app]?.grant?.id == session.grant
+                else { return (.success(["outcome": ["outcome": "cancelled"]]), "cancelled") }
                 answer = Self.onlyOnce(answer, options: params?["options"]?.arrayValue ?? [])
             }
             return (.success(answer), "asked-app")

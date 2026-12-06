@@ -306,9 +306,9 @@ public struct SandboxProfile: Sendable {
         for root in writable.map(rulePath) {
             let git = root + "/.git"
             var isFolder: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: git, isDirectory: &isFolder), isFolder.boolValue else {
-                continue
-            }
+            guard FileManager.default.fileExists(atPath: git, isDirectory: &isFolder) else { continue }
+            // A linked worktree or submodule points Git at its metadata with a .git file. Keep that pointer read-only.
+            guard isFolder.boolValue else { paths.append(git); continue }
             func folders(_ name: String) -> [String] {
                 ((try? FileManager.default.contentsOfDirectory(atPath: git + "/" + name)) ?? []).sorted().map {
                     git + "/" + name + "/" + $0
