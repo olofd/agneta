@@ -20,7 +20,7 @@ let package = Package(
     ],
     dependencies: [
         // SQLite with migrations. Pinned exactly; updates are deliberate.
-        .package(url: "https://github.com/groue/GRDB.swift", exact: "7.12.1"),
+        .package(url: "https://github.com/groue/GRDB.swift", exact: "7.9.0"),
         // Updates for release builds (docs/RELEASING.md, part 3). Pinned exactly, like GRDB.
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
     ],
