@@ -358,6 +358,9 @@ final class TestLedger: UsageLedger, @unchecked Sendable {
         try await AppLimitsContractTests.running(stack, one)
         ledger.slow = true
         let second = Task { try await app.prompt(two, "hello") }
+        // Its turn has begun before the limit is reached (a fixed sleep alone let a loaded runner start it after, and
+        // the limit refused it: 0.10.0's CI); then into its last, slow read of the records.
+        try await AppLimitsContractTests.running(stack, two)
         try await Task.sleep(for: .milliseconds(200))
         stack.traces.session(one)?.ingest(modelCall: ["id": "c1", "cost": .double(1.5)])
         _ = try await second.value
