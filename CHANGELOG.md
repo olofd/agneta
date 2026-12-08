@@ -2,14 +2,14 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
-## Unreleased
+## 0.10.0 (2026-12-08)
 
 **For you**
 
 - **ChatGPT plans run Agneta's own Codex.** Agneta downloads the Codex it's pinned to and checked against (0.174.0) when a ChatGPT plan is in use, even if you have Codex installed yourself, so every task runs the same, tested version. To use your own instead, choose it in Settings → Engines. Codex 0.172 or later is needed.
 - **Codex installed in `~/.codex` works in every task.** An app that kept `~/.codex` out of its tasks also hid the Codex installed there from the engine, and every task failed with "Codex can't reach chatgpt.com". An engine's own program now stays readable whatever a task's access denies, and nothing else in that folder does.
 - **Up-to-date engines:** Goose 1.62.0, OpenCode 2.4.6, Claude Code's adapter 0.115.1, Codex's adapter 2.13.0 on Node.js 24.23.0.
-- `agneta-diag denials <task>` lists what a sandbox refused while a task ran, from macOS's own reports: an engine often reports only the consequence. [Diagnostics](https://github.com/olofd/agneta/blob/main/docs/DIAGNOSTICS.md#agneta-diag)
+- `agneta-diag denials <task>` lists what a sandbox refused while a task ran, from macOS's own reports: an engine often reports only the consequence. [Diagnostics](https://github.com/olofd/agneta/blob/v0.10.0/docs/DIAGNOSTICS.md#agneta-diag)
 - **Developer scripts in Agneta Dev.** List a checkout once in Agneta Dev's new **Settings → Developer**, and scripts you run from it get access without the approval window: no wider than the checkout and the folders you list with it, with developer access unless you turn it off, and only while the script runs (a day at most). Never a process inside a sandbox, so no task can grant itself access. Their tasks show in the menu as the script's, Settings lists each live grant with **Revoke** (a revoked script stays refused until it's started again), and the log notes every grant.
 - **Tasks can't reach Agneta itself or plant git hooks.** Agneta's own ports are closed to every engine and command on every address, developer access included, and what git would run in the repositories already in a task's folders (hooks, settings, the files that point git elsewhere) is read-only, so a task can't leave git something to run as you later. Commits, clones, `git init` and new worktrees work as before; changing an existing repository's settings (`git config`, `git remote add`) from a task doesn't.
 
@@ -20,7 +20,7 @@ Notable changes to Agneta, newest first. Versions follow [semantic versioning](h
 - **`stoppedBy: "grant"`** (with a `reason`) when a developer script grant's end stops its tasks.
 - **Steering a gateway can retry** (`agneta/steer` `messageId`). An app names each steering message; the reply and the trace carry the id, and the same id again in the session answers `delivery: "duplicate"` without delivering it twice (a retry while the first is in flight waits for its outcome; one that wasn't delivered may go again). `-32010` now says why no turn took it (`data.agneta.steer.reason`: `no-turn` or `turn-ended`). Additive.
 - **A per-turn output cap** (`agneta/policy` `limits.maxOutputTokens`): the model's output within one prompt, summed over its calls; past it the turn stops as ACP's `max_tokens`, with `agneta/limit` naming it. An older Agneta refuses the field as unknown.
-- **Developer script grants** (`agneta/scriptGrant`, Agneta Dev only, before `initialize`): accepted only for a listed checkout, from the process that holds the connection and runs from it, within the checkout's bounds; refused with `-32002` and one sentence otherwise ([APP_PROTOCOL.md](https://github.com/olofd/agneta/blob/main/docs/APP_PROTOCOL.md#developer-script-grants-agneta-dev)). The released Agneta answers it as unknown (`-32601`).
+- **Developer script grants** (`agneta/scriptGrant`, Agneta Dev only, before `initialize`): accepted only for a listed checkout, from the process that holds the connection and runs from it, within the checkout's bounds; refused with `-32002` and one sentence otherwise ([APP_PROTOCOL.md](https://github.com/olofd/agneta/blob/v0.10.0/docs/APP_PROTOCOL.md#developer-script-grants-agneta-dev)). The released Agneta answers it as unknown (`-32601`).
 - Clients: TypeScript `steer(input, { messageId })` and `PolicyLimits.maxOutputTokens`; Swift `PolicyLimits.maxOutputTokens`.
 
 ## 0.9.2 (2026-12-08)
