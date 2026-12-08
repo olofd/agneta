@@ -2,6 +2,12 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
+## Unreleased
+
+**Fixes**
+
+- The Homebrew cask states its macOS requirement in the form Homebrew 7 expects (`depends_on macos: :sonoma`), so `brew install olofd/tap/agneta` no longer prints a deprecation warning.
+
 ## 0.9.1 (2026-12-06)
 
 **For you**

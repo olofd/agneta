@@ -19,7 +19,7 @@ cask "agneta" do
 
   # Agneta updates itself (Sparkle); brew leaves that to it.
   auto_updates true
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "Agneta.app"
 

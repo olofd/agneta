@@ -2,7 +2,9 @@
 
 Notable changes to `@agneta-ai/client`, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, a minor version may change the API, and each change says how. Agneta's own changes are in [its changelog](https://github.com/olofd/agneta/blob/main/CHANGELOG.md).
 
-## Unreleased
+## 0.2.0 (2026-12-08)
+
+Waiting through a sign-in from the approval window (`agneta/pairingWait`) needs Agneta 0.9.1 or later; with an older Agneta, `pair` and `requestAccess` give up at `timeouts.pair` as before.
 
 - Changed: `pair` and `requestAccess` wait as long as Agneta says the user is still busy with them (`agneta/pairingWait`, sent while the user connects a provider from the approval window), plus ten seconds, instead of giving up at `timeouts.pair`.
 - Added: a session stopped by a limit says which: `ended`'s `{ reason: 'stopped', stoppedBy: 'limit' }` and the turn's `stopped` event carry `limit` (`agneta/sessionStopped`'s: which limit, its value, who set it).
