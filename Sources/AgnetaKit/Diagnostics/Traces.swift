@@ -345,6 +345,7 @@ public final class TraceSession: @unchecked Sendable {
         switch kind {
         case "agent_message_chunk", "agent_thought_chunk":
             noteFirstToken(now)
+            noteStreamed(update["content"]?["text"]?.stringValue)
             var fields: [String: JSONValue] = [
                 "kind": kind == "agent_message_chunk" ? "text-delta" : "thinking-delta",
                 "delta": update["content"]?["text"] ?? .null
@@ -436,18 +437,28 @@ public final class TraceSession: @unchecked Sendable {
     }
 
     /// The running turn's output tokens so far: each call's largest count seen (a streamed call's opening count, then
-    /// its final one from the engine's records, which a recorded partial row would otherwise hide), or what the engine's
-    /// own totals grew by (Claude Code's at a result), whichever is more.
+    /// its final one from the engine's records, which a recorded partial row would otherwise hide), what the engine's
+    /// own totals grew by (Claude Code's at a result), or the text streamed so far at four bytes a token, whichever is
+    /// more. An engine records a call's count only when the call ends, so without the streamed text a single long reply
+    /// would run past an output cap to its end. Four bytes a token undercounts code and text outside the Latin
+    /// alphabet, so the estimate never reaches a cap before the real count would.
     public var turnOutputTokens: Int {
         lock.withLock {
             let calls = turnOutputs.values.reduce(0, +) + turnOutputUnnamed
             let totals = turnTotals?.values.reduce(0.0) { $0 + ($1["output"] ?? 0) } ?? 0
-            return max(calls, Int(totals))
+            return max(calls, Int(totals), turnStreamedBytes / 4)
         }
     }
     /// Each call's output this turn, by its id, at its largest; calls without an id, summed.
     private var turnOutputs: [String: Int] = [:]
     private var turnOutputUnnamed = 0
+    /// The UTF-8 bytes of the reply and thinking text streamed this turn.
+    private var turnStreamedBytes = 0
+
+    private func noteStreamed(_ text: String?) {
+        guard let text, !text.isEmpty else { return }
+        lock.withLock { if turnStarted != nil { turnStreamedBytes += text.utf8.count } }
+    }
 
     private func noteOutput(_ usage: [String: JSONValue]) {
         guard let output = usage["output_tokens"]?.intValue.map(Int.init) else { return }
@@ -471,6 +482,7 @@ public final class TraceSession: @unchecked Sendable {
             turnModelCalls = []
             turnOutputs = [:]
             turnOutputUnnamed = 0
+            turnStreamedBytes = 0
             turnTotals = nil
             return turns
         }

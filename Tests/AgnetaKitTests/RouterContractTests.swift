@@ -47,7 +47,8 @@ func endablePeerPair(gate: Gate? = nil) -> (RPCPeer, RPCPeer, @Sendable () -> Vo
 }
 
 /// An engine that follows its prompts: "permission <kind>" asks Agneta about a tool of that
-/// kind, "slow" runs until steered (or 3 s), anything else replies with text.
+/// kind, "slow" runs until steered (or 3 s), "stream" streams one long reply (3 s, or until cancelled), anything else
+/// replies with text.
 /// An engine with only plain ACP: no steering, fork or instructions between turns.
 /// A plain engine, standing in for one of Agneta's (Goose by default) so a provider supports it.
 struct PlainAdapter: EngineAdapter {
@@ -339,6 +340,14 @@ actor FakeEngines: EngineSource {
             } else if text == "slow" {
                 await update(["sessionUpdate": "session_info_update", "_meta": ["goose": ["activeRunId": "run-7"]]])
                 await waitForSteer(session.stringValue ?? "", upTo: .seconds(3))
+            } else if text == "stream" {
+                // One model call's reply, 100 bytes every 50 ms: its token count is recorded only when it ends.
+                for _ in 0..<60 {
+                    if cancelled.contains(session.stringValue ?? "") { break }
+                    let chunk = JSONValue.string(String(repeating: "word ", count: 20))
+                    await update(["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": chunk]])
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
             } else {
                 await update(["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "hi"]])
             }
@@ -1181,6 +1190,37 @@ actor FakeEngines: EngineSource {
         #expect(result["stopReason"]?.stringValue == "max_tokens")
         #expect(result["_meta"]?["agneta/limit"]?["limit"]?.stringValue == "maxOutputTokens")
         #expect(result["_meta"]?["agneta/limit"]?["value"]?.intValue == 100)
+        let next = try await app.prompt(capped, "hello")
+        #expect(next["_meta"]?["agneta/limit"] == nil)
+    }
+
+    /// One long reply past the cap stops while it streams: an engine records a call's count only when the call ends,
+    /// so the cap also counts the streamed text, at four bytes a token.
+    @Test func anOutputCapStopsOneLongReply() async throws {
+        let stack = try await Stack.start(port: 47788)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Capped reply")
+        let created = try await app.request(
+            "session/new",
+            [
+                "cwd": .string(stack.root.appending(path: "work").path(percentEncoded: false)), "mcpServers": [],
+                "_meta": [
+                    SessionPolicy.key: [
+                        "tools": "app-only", "approval": "never-ask", "limits": ["maxOutputTokens": 100]
+                    ],
+                    "agneta": ["account": "brokered"]
+                ]
+            ])
+        let capped = try #require(created["sessionId"]?.stringValue)
+        let started = ContinuousClock.now
+        let result = try await app.prompt(capped, "stream")
+        // The reply would take 3 s; 100 tokens' worth (400 bytes) streams in 200 ms, and limits are checked twice a
+        // second.
+        #expect(ContinuousClock.now - started < .milliseconds(1_500))
+        #expect(result["stopReason"]?.stringValue == "max_tokens")
+        #expect(result["_meta"]?["agneta/limit"]?["limit"]?.stringValue == "maxOutputTokens")
         let next = try await app.prompt(capped, "hello")
         #expect(next["_meta"]?["agneta/limit"] == nil)
     }
