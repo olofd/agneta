@@ -111,7 +111,7 @@ if [[ -n "$identity" ]]; then
   # What each program may do beyond the hardened runtime is in scripts/dev/entitlements/<program>.plist.
   while IFS= read -r -d '' file; do
     [[ "$file" == "$app/Contents/MacOS/Agneta" || "$file" == */AgnetaTestClient.app/* || "$file" == */Sparkle.framework/* ]] && continue
-    file -b "$file" | grep -q Mach-O || continue
+    [[ $(file -b "$file") == *Mach-O* ]] || continue
     plist="$entitlements/$(basename "$file").plist"
     if [[ -f "$plist" ]]; then sign --entitlements "$plist" "$file"; else sign "$file"; fi
   done < <(find "$app/Contents" -type f -perm +111 -print0)
@@ -128,7 +128,7 @@ if [[ -n "$identity" ]]; then
   # Nothing in the bundle may be left with another signer, or none.
   team=$(codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')
   while IFS= read -r -d '' file; do
-    file -b "$file" | grep -q Mach-O || continue
+    [[ $(file -b "$file") == *Mach-O* ]] || continue
     signer=$(codesign -dv "$file" 2>&1 | sed -n 's/^TeamIdentifier=//p')
     [[ "$signer" == "$team" ]] || { echo "$file is signed by '${signer:-nobody}', not $team" >&2; exit 1; }
   done < <(find "$app/Contents" -type f -perm +111 -print0)
