@@ -2,7 +2,9 @@
 
 Notable changes to `@agneta-ai/client`, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, a minor version may change the API, and each change says how. Agneta's own changes are in [its changelog](https://github.com/olofd/agneta/blob/main/CHANGELOG.md).
 
-## Unreleased
+## 0.3.0 (2026-12-08)
+
+The steering id and the output cap need Agneta 0.10.0.
 
 - `steer(input, { messageId })`: the app's id for a steering message; the same id again in the session answers `{ delivery: 'duplicate' }` and isn't delivered twice. `SteerResult` gains `messageId` and the `duplicate` delivery. Needs Agneta 0.10.0 (an older one ignores the id, so a retry is delivered twice).
 - `PolicyLimits.maxOutputTokens`: the model's output within one prompt, over all its calls; past it the turn stops as `max_tokens` with `limit: 'maxOutputTokens'`. Needs Agneta 0.10.0 (an older one refuses it as an unknown field).
