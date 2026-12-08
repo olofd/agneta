@@ -61,7 +61,7 @@ public enum CLILocator {
     }
 
     /// The oldest Codex whose app-server schema the pinned codex-acp speaks.
-    public static let codexMinimum = "0.166"
+    public static let codexMinimum = "0.172"
 
     /// Every Codex on this Mac, newest first, each marked with whether it's new enough.
     public static func codex(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [InstalledCLI] {

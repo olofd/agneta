@@ -333,10 +333,12 @@ import Testing
         let resources = root.appending(path: "Resources"), runtimes = root.appending(path: "Runtimes")
         let payload = root.appending(path: "payload/bin")
         let earlier = runtimes.appending(path: "codex-cli/0.172.0/bin")
-        for folder in [resources, payload, earlier] {
+        let programs = root.appending(path: "MacOS"), adapter = resources.appending(path: "codex-acp/dist")
+        for folder in [resources, payload, earlier, programs, adapter] {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
-        for program in [payload.appending(path: "codex"), earlier.appending(path: "codex")] {
+        try Data().write(to: adapter.appending(path: "index.js"))
+        for program in [payload.appending(path: "codex"), earlier.appending(path: "codex"), programs.appending(path: "node")] {
             try "#!/bin/sh\n".write(to: program, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes(
                 [.posixPermissions: 0o755], ofItemAtPath: program.path(percentEncoded: false))
@@ -365,11 +367,79 @@ import Testing
         ).write(to: resources.appending(path: "codex-cli.lock"))
         let library = EngineLibrary(
             runtimes: runtimes, log: OperationalLog(folder: root),
-            bundled: Bundled(programs: root.appending(path: "MacOS"), resources: resources))
+            bundled: Bundled(programs: programs, resources: resources))
         library.kindsInUse = { [.chatGPT] }
         library.refresh()
         try await waitUntil { library.program("codex") != nil }
         #expect(library.program("codex")?.path.path(percentEncoded: false).contains("codex-cli/0.173.0") == true)
+    }
+
+    /// Agneta's own Codex runs every ChatGPT task unless Settings names another, even when the user's own is newer:
+    /// every user then runs the version Agneta's settings and sandbox are checked against.
+    @Test func agnetaCodexIsTheDefaultUnlessSettingsChoseAnother() {
+        let users = InstalledCLI(
+            path: URL(filePath: "/Users/someone/.local/bin/codex"), version: "9.0.0", source: "local", minimum: "0.172")
+        let old = InstalledCLI(
+            path: URL(filePath: "/opt/homebrew/bin/codex"), version: "0.167.0", source: "path", minimum: "0.172")
+        let agneta = InstalledCLI(
+            path: URL(filePath: "/Runtimes/codex-cli/0.174.0/bin/codex"), version: "0.174.0", source: "agneta",
+            minimum: "0.172")
+        #expect(EngineLibrary.preferred([users, agneta], chosen: nil) == agneta)
+        #expect(EngineLibrary.preferred([users, agneta], chosen: users.id) == users)
+        // A choice too old for Agneta isn't used: Agneta's own is.
+        #expect(EngineLibrary.preferred([old, agneta], chosen: old.id) == agneta)
+        // Without Agneta's (not downloaded yet), the user's newest supported one.
+        #expect(EngineLibrary.preferred([old, users], chosen: nil) == users)
+        #expect(EngineLibrary.preferred([old], chosen: nil) == nil)
+    }
+
+    /// A ChatGPT plan in use fetches Agneta's Codex even when nothing was installed before (not only on a pin change).
+    @Test func aChatGPTPlanFetchesAgnetaCodex() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "agneta-codex-default-\(UUID())").realFileURL
+        defer { try? FileManager.default.removeItem(at: root) }
+        let resources = root.appending(path: "Resources"), runtimes = root.appending(path: "Runtimes")
+        let payload = root.appending(path: "payload/bin"), programs = root.appending(path: "MacOS")
+        let adapter = resources.appending(path: "codex-acp/dist")
+        for folder in [resources, payload, programs, adapter] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        for program in [payload.appending(path: "codex"), programs.appending(path: "node")] {
+            try "#!/bin/sh\n".write(to: program, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: program.path(percentEncoded: false))
+        }
+        try Data().write(to: adapter.appending(path: "index.js"))
+        let package = root.appending(path: "codex.tar.gz")
+        let tar = Process()
+        tar.executableURL = URL(filePath: "/usr/bin/tar")
+        tar.arguments = [
+            "-czf", package.path(percentEncoded: false), "-C",
+            payload.deletingLastPathComponent().path(percentEncoded: false), "bin"
+        ]
+        try tar.run()
+        tar.waitUntilExit()
+        let data = try Data(contentsOf: package)
+        let server = try SlowServer(delay: 0)
+        defer { server.stop() }
+        server.body = data
+        let asset: JSONValue = [
+            "url": .string("http://127.0.0.1:\(server.port)/codex.tar.gz"),
+            "sha256": .string(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()),
+            "size": .int(Int64(data.count))
+        ]
+        try JSONCoding.encode(
+            ["engine": "codex-cli", "version": "0.174.0", "assets": .object([RuntimeInstaller.architecture: asset])]
+                as JSONValue
+        ).write(to: resources.appending(path: "codex-cli.lock"))
+        let library = EngineLibrary(
+            runtimes: runtimes, log: OperationalLog(folder: root),
+            bundled: Bundled(programs: programs, resources: resources))
+        library.refresh()
+        #expect(!server.asked, "Nothing is fetched while no ChatGPT plan is in use")
+        library.kindsInUse = { [.chatGPT] }
+        library.refresh()
+        try await waitUntil { library.program("codex")?.source == "agneta" }
+        #expect(library.program("codex")?.path.path(percentEncoded: false).contains("codex-cli/0.174.0") == true)
     }
 
     @Test func chatGPTSignInWaitsForInstallConsentThenUsesTheInstalledCLI() async throws {

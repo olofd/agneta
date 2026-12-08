@@ -84,7 +84,7 @@ import Observation
                 return .success(CodexAdapter(node: node, script: script, cli: cli))
             },
             origin: {
-                "Your Codex, through codex-acp on Node.js · \($0.codexBundled ? "built in" : $0.downloadOrigin("codex"))"
+                "\($0.program("codex")?.source == "agneta" ? "Agneta's Codex" : "Your Codex"), through codex-acp on Node.js · \($0.codexBundled ? "built in" : $0.downloadOrigin("codex"))"
             })
     ]
 }
@@ -274,13 +274,14 @@ final class EngineLibrary {
                 download(engine, reason: "default")
             }
         }
-        // Codex Agneta installed (the user said yes at a ChatGPT sign-in) follows its pin: a release pinning another
-        // fetches it, rather than leaving the plan without Codex until someone signs in again. Once: a failure stays
+        // Agneta's own Codex is every ChatGPT plan's Codex unless Settings names another (`program`): the version its
+        // settings and sandbox are checked against, and the same for every user. So a plan in use fetches it, whether
+        // or not the user has a Codex of their own, and again when a release pins another. Once: a failure stays
         // shown, for Try Again.
-        if kindsInUse().contains(.chatGPT), program("codex") == nil, downloads["codex-cli"] == nil,
-            !putAway.contains("codex-cli"), installedEarlierCodex
+        if kindsInUse().contains(.chatGPT), supportsCodex, codexCLIDownload?.asset != nil,
+            verified("codex-cli") == nil, downloads["codex-cli"] == nil, !putAway.contains("codex-cli")
         {
-            download("codex-cli", reason: "pin changed")
+            download("codex-cli", reason: installedEarlierCodex ? "pin changed" : "default")
         }
     }
 
@@ -425,20 +426,25 @@ final class EngineLibrary {
         return labels.isEmpty ? nil : "\(Sandbox.developer.title) only on \(labels.joined(separator: ", "))"
     }
 
-    /// The install of a program engines run through: the one chosen in Settings, else the newest; only ones new
-    /// enough for Agneta.
+    /// The install of a program engines run through (`preferred`); only ones new enough for Agneta.
     func program(_ key: String) -> InstalledCLI? {
-        let usable = availableInstalls(key).filter(\.supported)
-        return usable.first { $0.id == chosenPrograms[key] } ?? usable.first
+        Self.preferred(availableInstalls(key), chosen: chosenPrograms[key])
     }
 
+    /// The one chosen in Settings; else the one Agneta installed (its pinned Codex); else the user's newest.
+    static func preferred(_ installs: [InstalledCLI], chosen: String?) -> InstalledCLI? {
+        let usable = installs.filter(\.supported)
+        return usable.first { $0.id == chosen } ?? usable.first { $0.source == "agneta" } ?? usable.first
+    }
+
+    /// Agneta's own install first, as Settings lists them, then the user's, newest first.
     func availableInstalls(_ key: String) -> [InstalledCLI] {
         let external = installs[key] ?? []
         guard key == "codex", let path = verified("codex-cli"), let pin = codexCLIDownload?.asset else {
             return external
         }
         let managed = InstalledCLI(path: path, version: pin.version, source: "agneta", minimum: CLILocator.codexMinimum)
-        return external + [managed]
+        return [managed] + external
     }
 
     private var codexCLIDownload: Download? {
