@@ -91,7 +91,7 @@ A connection that something answered but refused is `ConnectionRefusedError` (`k
 
 `client.state` is `disconnected`, `connecting`, `pairing`, `connected` or `reconnecting` (event `state`). `client.close()` disconnects; open sessions end.
 
-**Reconnecting.** With `reconnect: true` (or `{ delay, maxDelay }`), a dropped connection whose token was remembered reconnects by itself, quietly (it never pairs or asks anything), with backoff from 1 s to 30 s: events `reconnecting`, `reconnected`, or `accessRemoved` when Agneta no longer accepts the token. Agneta closes a connection's sessions with it, so sessions don't come back by themselves: load them again with `client.loadSession(id)`.
+**Reconnecting.** With `reconnect: true` (or `{ delay, maxDelay }`, positive milliseconds), a dropped connection whose token was remembered reconnects by itself, quietly (it never pairs or asks anything), with backoff from 1 s to 30 s: events `reconnecting`, `reconnected`, or `accessRemoved` when Agneta no longer accepts the token. Agneta closes a connection's sessions with it, so sessions don't come back by themselves: load them again with `client.loadSession(id)`.
 
 `@agneta-ai/client/node` also has `isListening(port)`, `waitForPort(port)` and `runningBuilds()` (which of the release and Agneta Dev are running), for choosing which Agneta to use.
 
@@ -175,7 +175,7 @@ result.remembered;   // Always Allow (true) or Allow Once (false)
 result.unmet;        // what wasn't given: [{ provider: 'chatgpt', reason: 'not connected in Agneta' }, …]
 ```
 
-`connect()` calls `pair()` for you when it needs to (with the client's `scope`); `pair()` also initializes. While the window waits, an app Agneta can't verify (ad hoc or unsigned builds) gets a six-digit code: show it (`client.on('pairingCode', …)`, or `client.pairingCode`). The user allows your app only if it matches Agneta's. A scope Agneta can't accept is refused before the user is asked (`UnenforceableError`); **Don't Allow**, closing the window or leaving it for 5 minutes is `NotAllowedError`. Pairing waits up to 310 s.
+`connect()` calls `pair()` for you when it needs to (with the client's `scope`); `pair()` also initializes. While the window waits, an app Agneta can't verify (ad hoc or unsigned builds) gets a six-digit code: show it (`client.on('pairingCode', …)`, or `client.pairingCode`). The user allows your app only if it matches Agneta's. A scope Agneta can't accept is refused before the user is asked (`UnenforceableError`); **Don't Allow**, closing the window or leaving it for 5 minutes is `NotAllowedError`. Pairing waits up to 310 s (`timeouts.pair`); Agneta 0.9.1 and later extend that each time the window shows the request and while the user connects a provider from it, so pass a `signal` to give up sooner.
 
 **Tokens.** A remembered token goes into the client's `TokenStore`, and `connect()` uses it next time. A token Agneta no longer accepts (the user removed your app, or it's another program) is cleared, and `accessRemoved` is emitted. An Allow Once token lives only as long as the connection.
 
@@ -264,7 +264,7 @@ review.forkOf;      // the source's id
 
 A task resumes only on the engine that saved it: if your app may no longer use it, `EngineRefusedError` (with the current `access`); if the engine stores sessions differently now, `StateChangedError`. Instructions appended with `setInstructions` aren't restored.
 
-**Ending.** `await session.close()` ends it (`session/close`) once Agneta confirms; a close that fails or times out leaves the session open, so it can be closed again, and a later `loadSession` of it ends the earlier handle and takes over. An ended session refuses `prompt`, `steer`, `setMode`, config and instructions (`InvalidParamsError`, "This session handle has ended"; after a disconnect, the connection's error), and a finished turn's `steer` rejects with `NoTurnRunningError`. A session also ends when the user presses Stop in Agneta, when its engine exits, when Agneta enforced a limit, when a contained session's socket or port is no longer served by your app (`reach`; all `agneta/sessionStopped`), or when the connection closes: `session.ended` and the `ended` event say which (`{ reason: 'closed' | 'stopped' | 'disconnected', stoppedBy?, detail? }`, `detail` naming the socket or port for `reach`). Show a user's Stop as stopped, not as an error; after an engine stop, load the session again.
+**Ending.** `await session.close()` ends it (`session/close`) once Agneta confirms; a close that fails or times out leaves the session open, so it can be closed again, and a later `loadSession` of it ends the earlier handle and takes over. An ended session refuses `prompt`, `steer`, `setMode`, config and instructions (`InvalidParamsError`, "This session handle has ended"; after a disconnect, the connection's error), and a finished turn's `steer` rejects with `NoTurnRunningError`. A session also ends when the user presses Stop in Agneta, when its engine exits, when Agneta enforced a limit, when a contained session's socket or port is no longer served by your app (`reach`; all `agneta/sessionStopped`), or when the connection closes: `session.ended` and the `ended` event say which (`{ reason: 'closed' | 'stopped' | 'disconnected', stoppedBy?, detail?, limit? }`, `detail` naming the socket or port for `reach`, `limit` the user-set limit that stopped it). Show a user's Stop as stopped, not as an error; after an engine stop, load the session again.
 
 ## Turns
 
@@ -508,7 +508,7 @@ try { await session.prompt(text); } catch (error) {
 | `queued`, `rateLimited` | position; `{ account, message, resetsAt }` |
 | `trace`, `traceOverflow` | records; `after` |
 | `configOptions`, `mode` | the options; the mode id |
-| `ended` | `{ reason, stoppedBy?, detail?, error? }` |
+| `ended` | `{ reason, stoppedBy?, detail?, limit?, error? }` |
 
 ## The raw layer
 

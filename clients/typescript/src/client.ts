@@ -35,7 +35,7 @@ export interface Timeouts {
   request: number;
   /** The WebSocket upgrade. Default 5 s. */
   connect: number;
-  /** `agneta/pair` and `agneta/requestAccess`: past Agneta's 5-minute approval window, longer when Agneta says the user is busy with it (`agneta/pairingWait`). Default 310 s. */
+  /** `agneta/pair` and `agneta/requestAccess`: past Agneta's 5-minute approval window. Default 310 s. Agneta 0.9.1 and later extend it (`agneta/pairingWait`) each time it shows the request and while the user connects a provider from it, so a shorter value doesn't bound the wait there: pass a `signal` for that. */
   pair: number;
   /** `session/new`, `session/load`, `agneta/fork`, each attempt (an engine starts within 60 s). Default 180 s. */
   session: number;
@@ -688,11 +688,13 @@ export class AgnetaClient extends Emitter<ClientEvents> {
    */
   async requestAccess(scope: PairingScope, options?: RequestOptions): Promise<RequestAccessResult> {
     let result: RequestAccessResult;
-    // The code shown for this request ends with it, a no and a timeout included (as in the Swift client).
+    // The code shown for this request ends with it, a no and a timeout included (as in the Swift client). A request
+    // refused at once (another one waits on this connection) never showed a code: the waiting one's stays.
+    const shown = this.#pairingCode;
     try {
-      result = await this.#require().request('agneta/requestAccess', { scope }, { timeout: this.timeouts.pair, ...options });
+      result = await this.#require().request('agneta/requestAccess', { scope }, { ...options, timeout: options?.timeout ?? this.timeouts.pair });
     } finally {
-      this.#pairingCode = null;
+      if (this.#pairingCode !== shown) this.#pairingCode = null;
     }
     if (!result?.access || !Array.isArray(result.access.providers)) throw new ProtocolError('Agneta returned an incomplete access response.', result);
     this.#access = result.access;

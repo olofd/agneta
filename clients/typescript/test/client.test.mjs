@@ -198,6 +198,21 @@ test('requestAccess asks for more, shows the code, and keeps the access it gets'
   assert.equal(client.pairingCode, null, 'cleared after a no too');
 });
 
+test('a requestAccess refused at once keeps the waiting request\'s code, and an undefined timeout is the pair timeout', async (t) => {
+  const { agneta } = await setUp(t, {
+    handlers: {
+      'agneta/requestAccess': () => ({ error: { code: -32600, message: 'Another request waits on this connection' } })
+    }
+  });
+  const client = await connect({ name: 'Example', port: agneta.port });
+  t.after(() => client.close());
+  const shown = client.next('pairingCode');
+  agneta.notify('agneta/pairingCode', { code: '111111', name: 'Example' });
+  await shown;
+  await assert.rejects(client.requestAccess({ tools: 'workspace' }, { timeout: undefined }));
+  assert.equal(client.pairingCode, '111111', 'the waiting request\'s code is still shown');
+});
+
 test('when Agneta isn\'t running and there\'s no environment: NotRunningError, and nothing is opened', async () => {
   const port = await freePort();
   const plain = new AgnetaClient({ name: 'Example', port });
