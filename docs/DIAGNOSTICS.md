@@ -120,11 +120,14 @@ agneta-diag [--home <dir>] tail [-f] <task> [--json]
 agneta-diag [--home <dir>] summary <task>
 agneta-diag [--home <dir>] export <task> --out <file> [--redact-content]
 agneta-diag [--home <dir>] log [--lines <n>] [--errors]
+agneta-diag [--home <dir>] denials <task>
 ```
 
 - The data folder defaults to `$AGNETA_HOME`, else Agneta's Application Support folder (the release build's when it exists, else the development build's).
 - Tasks can be named by any unique id prefix.
 - `export --redact-content` writes the trace as one owner-only file for a bug report. It's an allow-list: content-bearing fields (prompts, deltas, tool input and output, titles, instructions, error text) are replaced by their size, and then a string stays only where it's structural (record types and kinds, statuses, decisions, model and engine names). App and account names, identifiers and paths are replaced by their size too, and tool and server names become tokens that are the same within one export and different in the next. Timings, sizes, counts, tokens and costs stay ([PRIVACY.md](PRIVACY.md#sharing-a-trace)).
+
+- `denials` lists what a sandbox refused while the task ran: the kernel's own reports in the system log for the task's time window, the engine's process first, then every other process's (the engine's children and commands, which the trace doesn't name, or other apps). An engine often reports only a refusal's consequence; measured: Codex, its own folder hidden by a session's denial, said only that it couldn't reach chatgpt.com. It reads the log on demand and takes a few seconds; nothing is read while tasks run.
 
 Settings → Activity shows each task's summary and timeline, and exports the same files.
 

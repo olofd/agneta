@@ -7,6 +7,7 @@
 //   agneta-diag [--home <dir>] summary <task>
 //   agneta-diag [--home <dir>] export <task> --out <file> [--redact-content]
 //   agneta-diag [--home <dir>] log [--lines <n>] [--errors]
+//   agneta-diag [--home <dir>] denials <task>
 //
 // <task> may be any unique prefix of a task id. The home defaults to $AGNETA_HOME,
 // else Agneta's Application Support folder (the release one if present, else development).
@@ -185,7 +186,7 @@ enum TraceRecordKeys { static let header: Set<String> = ["v", "seq", "t", "mono"
 
 guard let command = arguments.first else {
     print(
-        "usage: agneta-diag [--home <dir>] tasks | show <task> | tail [-f] <task> | summary <task> | export <task> --out <file> [--redact-content] | log [--lines <n>] [--errors]"
+        "usage: agneta-diag [--home <dir>] tasks | show <task> | tail [-f] <task> | summary <task> | export <task> --out <file> [--redact-content] | log [--lines <n>] [--errors] | denials <task>"
     )
     exit(2)
 }
@@ -264,6 +265,35 @@ case "log":
     var tail = OperationalLog(folder: folder).tail(errorsOnly ? 100_000 : lines)
     if errorsOnly { tail = Array(tail.filter { $0.contains(#""level":"error""#) }.suffix(lines)) }
     print(tail.isEmpty ? "Nothing logged in \(folder.path(percentEncoded: false))." : tail.joined(separator: "\n"))
+case "denials":
+    guard let prefix = arguments.first else { fail("denials needs a task") }
+    let task = resolve(prefix)
+    let all = records(task)
+    let times = ISO8601DateFormatter()
+    times.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let stamps = all.compactMap { $0["t"]?.stringValue.flatMap(times.date(from:)) }
+    guard let first = stamps.min(), let last = stamps.max() else { fail("\(task)'s trace has no times") }
+    // The engine's own processes, as the trace names them; its children (Codex under codex-acp, a command) aren't
+    // named there, so every other process's reports in the window follow, for the reader to judge.
+    let engines = Set(
+        all.compactMap { record -> Int32? in
+            let pid = record["type"]?.stringValue == "meta" ? record["engine"]?["pid"] : record["pid"]
+            return pid?.intValue.map { Int32($0) }
+        })
+    guard let denials = SandboxDenials.read(from: first.addingTimeInterval(-1), to: last.addingTimeInterval(5)) else {
+        fail("can't read the system log (/usr/bin/log show)")
+    }
+    func line(_ denial: SandboxDenials.Denial) -> String {
+        "  \(denial.count)×  \(denial.process)(\(denial.pid))  \(denial.operation)\(denial.target.map { "  \($0)" } ?? "")"
+    }
+    let own = denials.filter { engines.contains($0.pid) }
+    let others = denials.filter { !engines.contains($0.pid) }
+    print("Sandbox denials while \(task) ran (\(times.string(from: first)) to \(times.string(from: last)))")
+    print("\nThe engine's process (\(engines.sorted().map(String.init).joined(separator: ", ")))")
+    print(own.isEmpty ? "  none" : own.map(line).joined(separator: "\n"))
+    print("\nOther processes then: the engine's children and commands, or other apps")
+    print(others.isEmpty ? "  none" : others.prefix(40).map(line).joined(separator: "\n"))
+    if others.count > 40 { print("  … \(others.count - 40) more") }
 case "summary":
     guard let prefix = arguments.first else { fail("summary needs a task") }
     summary(resolve(prefix))
