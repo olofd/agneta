@@ -94,7 +94,7 @@ import Testing
     }
 
     @Test func theReleasedAgnetaDoesntOfferIt() async throws {
-        let stack = try await Stack.start(port: 47780)
+        let stack = try await Stack.start(port: 47740)
         defer { stack.stop() }
         let app = AppClient(port: stack.port)
         defer { app.close() }
@@ -107,7 +107,7 @@ import Testing
     }
 
     @Test func aListedCheckoutsScriptGetsAccessWithoutAsking() async throws {
-        let setup = try await Self.setup(port: 47781)
+        let setup = try await Self.setup(port: 47741)
         defer { setup.stack.stop() }
         let events = Recorder()
         await setup.stack.router.observe { event in
@@ -156,7 +156,7 @@ import Testing
     }
 
     @Test func eachConditionRefusesInOneSentenceWithoutAsking() async throws {
-        let setup = try await Self.setup(port: 47782)
+        let setup = try await Self.setup(port: 47742)
         defer { setup.stack.stop() }
         let elsewhere = setup.stack.root.appending(path: "work", directoryHint: .isDirectory).realFileURL
         var error = try await setup.refusal(setup.request(checkout: elsewhere, folders: [elsewhere]))
@@ -184,7 +184,7 @@ import Testing
     }
 
     @Test func itEndsWithTheProcessARevokeOrItsLifetime() async throws {
-        let setup = try await Self.setup(port: 47783, lifetime: .milliseconds(600))
+        let setup = try await Self.setup(port: 47743, lifetime: .milliseconds(600))
         defer { setup.stack.stop() }
         func initializeFails(_ token: String) async throws -> Bool {
             let again = AppClient(port: setup.stack.port)
@@ -220,7 +220,7 @@ import Testing
     /// A script grant's token is its process's: another process that reads it (an Agneta task the script started, a
     /// process elsewhere) can't connect with it; one the script started itself can.
     @Test func aScriptGrantsTokenWorksOnlyFromItsOwnProcesses() async throws {
-        let setup = try await Self.setup(port: 47792)
+        let setup = try await Self.setup(port: 47752)
         defer { setup.stack.stop() }
         let (first, reply) = try await setup.granted()
         defer { first.close() }
@@ -247,7 +247,7 @@ import Testing
     }
 
     @Test func scriptsOfOneCheckoutShareItsGrantButNotTheirTokens() async throws {
-        let setup = try await Self.setup(port: 47784)
+        let setup = try await Self.setup(port: 47744)
         defer { setup.stack.stop() }
         let (one, first) = try await setup.granted()
         defer { one.close() }
@@ -276,7 +276,7 @@ import Testing
     }
 
     @Test func developerAccessOffKeepsItContained() async throws {
-        let setup = try await Self.setup(port: 47785, developerAccess: false)
+        let setup = try await Self.setup(port: 47745, developerAccess: false)
         defer { setup.stack.stop() }
         let (app, reply) = try await setup.granted()
         defer { app.close() }
@@ -289,7 +289,7 @@ import Testing
     /// `cd`s into a listed checkout and asks for itself. The kernel's own answer refuses it; the same script outside a
     /// sandbox is granted, so the refusal is the sandbox's. The profile is the one the end-to-end test used.
     @Test(.enabled(if: Self.node != nil, "needs node on PATH")) func aSandboxedRequesterIsRefused() async throws {
-        let setup = try await Self.setup(port: 47788)
+        let setup = try await Self.setup(port: 47748)
         defer { setup.stack.stop() }
         await setup.stack.router.setDeveloperCheckouts(
             [DeveloperCheckout(path: setup.repo.path(percentEncoded: false))], lookup: .system)
@@ -340,7 +340,7 @@ import Testing
         .map { "\($0)/node" }.first { FileManager.default.isExecutableFile(atPath: $0) }
 
     @Test func aRevokedProcessIsRefusedWhileItLives() async throws {
-        let setup = try await Self.setup(port: 47789)
+        let setup = try await Self.setup(port: 47749)
         defer { setup.stack.stop() }
         let (app, reply) = try await setup.granted()
         app.close()
@@ -350,7 +350,7 @@ import Testing
     }
 
     @Test func boundsNestingAndEnds() async throws {
-        let setup = try await Self.setup(port: 47790)
+        let setup = try await Self.setup(port: 47750)
         defer { setup.stack.stop() }
         // The innermost listed checkout's terms win.
         let inner = setup.repo.appending(path: "work", directoryHint: .isDirectory)
@@ -399,7 +399,7 @@ import Testing
     }
 
     @Test func theKernelIsAskedOnlySoOften() async throws {
-        let setup = try await Self.setup(port: 47791)
+        let setup = try await Self.setup(port: 47751)
         defer { setup.stack.stop() }
         var refusals: [String] = []
         for _ in 0..<(Router.scansPerTenSeconds + 1) {
