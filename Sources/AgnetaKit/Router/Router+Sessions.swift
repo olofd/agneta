@@ -324,10 +324,16 @@ extension Router {
         _ id: String, grant: Grant, account: String, sandbox: Sandbox, title: String, stopWarning: String?,
         resumed: Bool = false
     ) {
-        let info = SessionInfo(
-            id: id, app: grant.app, appIdentifier: grant.verified ? grant.identifier : nil, account: account,
-            title: title,
+        // A developer script's task is shown as its script ("Example (development), script build.ts"), so a person can
+        // tell it from the app's own tasks and stop it.
+        var info = SessionInfo(
+            id: id, app: grant.script?.taskLabel ?? grant.app, appIdentifier: grant.verified ? grant.identifier : nil,
+            account: account, title: title,
             started: Date(), stopWarning: stopWarning, resumed: resumed, sandbox: sandbox)
+        if let script = grant.script {
+            info.scriptGrant = script.id
+            scriptGrants[script.id]?.grant.tasks += 1
+        }
         infos[id] = info
         onEvent(.sessionStarted(info))
     }
@@ -623,6 +629,23 @@ extension Router {
             }
         }
         if let failure = await routeResults(&plan, session: id) { return .failure(failure) }
+        // The engine's own `session/fork`, in a fresh engine with the fork's policy (Claude Code, Codex, OpenCode).
+        if let native = plan.engine.forkSession(
+            sourceSession, cwd: plan.policy.workspace, servers: plan.engineServers, policy: plan.policy,
+            instructions: plan.instructions)
+        {
+            let saved = original?["cwd"]?.stringValue.map { URL(filePath: $0, directoryHint: .isDirectory).realFileURL }
+            if let reason = plan.engine.forkRefusal(source: saved, cwd: plan.policy.workspace) {
+                return .failure(PolicyRejection(field: "cwd", reason: reason).rpcError)
+            }
+            let result = await nativeFork(
+                appID, grant: grant, plan: plan, request: native, id: id, source: source, sourceKey: sourceKey,
+                sourceSession: sourceSession,
+                params: params, original: original, policyValue: policyValue, appTools: appTools, declared: declared,
+                cwd: cwd)
+            if case .success = result { opened = true }
+            return result
+        }
 
         // 1. The conversation, from the engine that holds it.
         let exported: JSONValue
@@ -723,12 +746,100 @@ extension Router {
         }
     }
 
+    /// A fork by the engine's own `session/fork`: a fresh engine started with the fork's policy (its home starting with
+    /// a copy of the source's, where the engine keeps conversations there) creates the new session from the source's.
+    /// What the copied conversation had used is the source's: the fork's trace counts only its own calls.
+    func nativeFork(
+        _ appID: UUID, grant: Grant, plan: Plan, request: EngineRequest, id: String, source: String, sourceKey: String,
+        sourceSession: String, params: JSONValue?, original: JSONValue?, policyValue: JSONValue, appTools: JSONValue?,
+        declared: JSONValue?,
+        cwd: String?
+    ) async -> Result<JSONValue, RPCError> {
+        guard let traces else { return .failure(RPCError(code: RPCError.internalError, message: "Traces are off")) }
+        var key: String?
+        // A seeded home holds a copy of the source's conversation: anything but a fork that opened takes it away.
+        var opened = false
+        defer {
+            if !opened, let key { Task { await self.engines.discard(account: plan.account, key: key) } }
+        }
+        if let kind = accounts[plan.account]?.kind,
+            let paths = plan.engine.forkSeed(kind: kind, session: sourceSession, cwd: plan.policy.workspace)
+        {
+            do { key = try await engines.seed(account: plan.account, from: sourceKey, paths: paths) } catch {
+                return .failure(
+                    RPCError(code: RPCError.internalError, message: "Agneta couldn't copy the task: \(error)"))
+            }
+        }
+        let lease: EngineLease
+        switch await launch(plan, key: key) {
+        case .success(let started): lease = started
+        case .failure(let error): return .failure(error)
+        }
+        if let refusal = refusal(appID, grant, plan, counted: true) {
+            await engines.release(lease)
+            return .failure(refusal)
+        }
+        beginOpening(lease.key)
+        defer { endOpening(lease.key) }
+        let engineSession: String
+        var result: JSONValue
+        do {
+            (engineSession, result) = try await freshSession(lease, request) { $0["sessionId"]?.stringValue }
+        } catch {
+            await engines.release(lease)
+            return .failure(
+                engineFailure(error, account: plan.account, otherwise: "The engine couldn't fork the session"))
+        }
+        if let refusal = refusal(appID, grant, plan, counted: true) {
+            await Self.closeOnEngine(lease, session: engineSession)
+            await engines.release(lease)
+            return .failure(refusal)
+        }
+        let generation = register(
+            id, app: appID, grant: grant, plan: plan, lease: lease, engineSession: engineSession)
+        await deliverEarly(lease, engineSession)
+        do {
+            try await prepare(lease, engineSession, instructions: plan.instructions)
+        } catch {
+            await abandon(id, generation: generation)
+            return .failure(
+                engineFailure(error, account: plan.account, otherwise: "The engine couldn't fork the session"))
+        }
+        guard current(id, generation) else { return .failure(Self.endedWhileOpening) }
+        if let refusal = refusal(appID, grant, plan, counted: true) {
+            await abandon(id, generation: generation)
+            return .failure(refusal)
+        }
+        if let options = result["configOptions"] {
+            onEvent(.settingsSeen(account: plan.account, engine: plan.engine.id, options: options))
+        }
+        var recordedRequest = (params ?? [:]).setting("cwd", to: cwd.map(JSONValue.string) ?? .null)
+        var recorded = (recordedRequest["_meta"] ?? [:]).setting(SessionPolicy.key, to: policyValue)
+        if let appTools { recorded = recorded.setting(AppToolsLoad.key, to: appTools) }
+        if let declared { recorded = recorded.setting(ResultDeclaration.key, to: declared) }
+        recordedRequest = recordedRequest.setting("_meta", to: recorded)
+        openTrace(
+            traces, task: id, grant: grant, accountID: plan.account, lease: lease, engineSession: engineSession,
+            policy: plan.policy, sandbox: plan.sandbox, request: recordedRequest, result: result,
+            instructions: plan.instructions, copied: true)
+        traces.session(id)?.writer.record(
+            "lifecycle", ["event": "forked", "from": .string(source), "native": true])
+        announce(
+            id, grant: grant, account: plan.account, sandbox: plan.sandbox,
+            title: params?["_meta"]?["agneta/task"]?["title"]?.stringValue
+                ?? "Review of " + (original?["_meta"]?["agneta/task"]?["title"]?.stringValue ?? "a task"),
+            stopWarning: nil)
+        result = result.setting("sessionId", to: .string(id))
+        opened = true
+        return .success(reply(result, id: id, plan: plan, lease: lease, adding: ["forkOf": .string(source)]))
+    }
+
     /// Opens a task's trace, or continues a resumed one, and follows its engine: what its costs mean, how it names
     /// tools, the plan's usage, its usage ledger, and live delivery when the app asked for it.
     /// A new task's `meta` is its trace's first record, written before the engine's messages can reach the trace.
     func startTrace(
         _ traces: Traces, task: String, accountID: String, lease: EngineLease, engineSession: String,
-        request: JSONValue?, resumed: Bool, meta: [String: JSONValue]? = nil
+        request: JSONValue?, resumed: Bool, skipExisting: Bool = false, meta: [String: JSONValue]? = nil
     ) -> TraceSession {
         for server in request?["mcpServers"]?.arrayValue ?? [] {
             for header in server["headers"]?.arrayValue ?? [] {
@@ -771,7 +882,7 @@ extension Router {
             trace.follow(
                 lease.engine.ledger(
                     stateRoot: root, engineSession: engineSession, workspace: sessions[task]?.policy.workspace),
-                resumed: resumed)
+                resumed: resumed || skipExisting)
         }
         return trace
     }
@@ -779,7 +890,8 @@ extension Router {
     /// Starts a new task's trace with everything that shapes the run (docs/DIAGNOSTICS.md, `meta`).
     func openTrace(
         _ traces: Traces, task: String, grant: Grant, accountID: String, lease: EngineLease, engineSession: String,
-        policy: SessionPolicy, sandbox: Sandbox, request: JSONValue?, result: JSONValue, instructions: String?
+        policy: SessionPolicy, sandbox: Sandbox, request: JSONValue?, result: JSONValue, instructions: String?,
+        copied: Bool = false
     ) {
         let account = accounts[accountID]
         func paths(_ urls: [URL]) -> JSONValue { .array(urls.map { .string($0.path(percentEncoded: false)) }) }
@@ -818,12 +930,15 @@ extension Router {
                     policy, engine: lease.engine, kind: account?.kind, dedicated: lease.dedicated)
             ],
             "request": request ?? .null,
+            // The developer script grant it ran under (ScriptGrants), so its trace says it wasn't an approved app's.
+            "grant": grant.script?.record ?? .null,
             "engineResult": result,
             "instructions": instructions.map(JSONValue.string) ?? .null
         ]
+        // A natively forked task starts with a copy of its source's conversation: what that used was the source's.
         let trace = startTrace(
             traces, task: task, accountID: accountID, lease: lease, engineSession: engineSession, request: request,
-            resumed: false, meta: meta)
+            resumed: false, skipExisting: copied, meta: meta)
         // Goose reports the model as a config option; other engines as `models`.
         let model =
             result["models"]?["currentModelId"]

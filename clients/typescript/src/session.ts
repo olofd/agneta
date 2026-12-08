@@ -191,8 +191,12 @@ export class Turn implements PromiseLike<TurnResult>, AsyncIterable<TurnEvent> {
     if (!this.#done) this.session.cancel();
   }
 
-  /** Adds input to the running turn (`agneta/steer`). */
-  steer(input: PromptInput, options?: RequestOptions): Promise<SteerResult> {
+  /**
+   * Adds input to the running turn (`agneta/steer`). With `messageId`, the same message sent again in this turn isn't
+   * delivered twice (`delivery: 'duplicate'`); a message no turn took rejects with `NoTurnRunningError`, whose data
+   * says why (`no-turn`, `turn-ended`): send it as the next prompt.
+   */
+  steer(input: PromptInput, options?: SteerOptions): Promise<SteerResult> {
     if (this.#done || this.session.turn !== this) {
       return Promise.reject(new NoTurnRunningError({ code: -32010, message: 'This turn has ended' }, 'agneta/steer'));
     }
@@ -311,6 +315,12 @@ export interface SessionHost {
   supports(extension: string): boolean;
   readTrace(sessionId: string, params?: Omit<TraceReadParams, 'sessionId'>, options?: RequestOptions): Promise<TraceReadResult>;
   traceRecords(sessionId: string, params?: TraceRecordsOptions): AsyncGenerator<TraceRecord>;
+}
+
+/** What `steer` takes: the request's options, and the app's id for the message. */
+export interface SteerOptions extends RequestOptions {
+  /** At most 200 characters; the same id again in the session isn't delivered twice. */
+  messageId?: string;
 }
 
 /** What `session/new`, `session/load` and `agneta/fork` take. Everything is optional. */
@@ -512,8 +522,13 @@ export class Session extends Emitter<SessionEvents> {
   }
 
   /** Adds input to the running turn (`agneta/steer`). Rejects with `NoTurnRunningError` when none runs. */
-  steer(input: PromptInput, options?: RequestOptions): Promise<SteerResult> {
-    return this.#request('agneta/steer', { sessionId: this.id, prompt: promptBlocks(input) }, options);
+  steer(input: PromptInput, options: SteerOptions = {}): Promise<SteerResult> {
+    const { messageId, ...request } = options;
+    return this.#request(
+      'agneta/steer',
+      { sessionId: this.id, prompt: promptBlocks(input), ...(messageId !== undefined ? { messageId } : {}) },
+      request
+    );
   }
 
   /** Ends the running turn (`session/cancel`); it finishes as `cancelled`. A turn waiting in the queue is taken out. */

@@ -27,11 +27,15 @@ public actor AgnetaRuntime {
         /// Loopback ports engines may reach besides the apps' tool servers (a local model).
         public var engineLoopbackPorts: [Int]
         public var concurrency: Router.Concurrency
+        /// The ports this Agneta listens on (its apps' and diagnostics'), closed to every engine and command beside
+        /// every build's defaults.
+        public var ownPorts: [Int]
 
         public init(
             store: AgnetaStore, shellTool: URL, appWorkspaces: URL? = nil,
-            engineLoopbackPorts: [Int] = [], concurrency: Router.Concurrency = .init()
+            engineLoopbackPorts: [Int] = [], concurrency: Router.Concurrency = .init(), ownPorts: [Int] = []
         ) {
+            self.ownPorts = ownPorts
             self.store = store
             self.shellTool = shellTool
             self.appWorkspaces = appWorkspaces
@@ -88,11 +92,12 @@ public actor AgnetaRuntime {
         let traces = Traces(folder: store.tracesFolder)
         // Developer access keeps out all of Agneta's data and every app's workspace and caches but the session's own,
         // wherever the data lives (an isolated instance's too, not only the default folders' names).
-        let supervisor = EngineSupervisor(
-            .init(
-                shellTool: configuration.shellTool, root: store.root,
-                engineLoopbackPorts: configuration.engineLoopbackPorts, ledger: database, traces: traces,
-                agnetaRoots: [store.root] + (configuration.appWorkspaces.map { [$0] } ?? [])))
+        var engines = EngineSupervisor.Configuration(
+            shellTool: configuration.shellTool, root: store.root,
+            engineLoopbackPorts: configuration.engineLoopbackPorts, ledger: database, traces: traces,
+            agnetaRoots: [store.root] + (configuration.appWorkspaces.map { [$0] } ?? []))
+        engines.agnetaPorts = Array(Set(SandboxProfile.agnetaPorts + configuration.ownPorts)).sorted()
+        let supervisor = EngineSupervisor(engines)
         let removed = RemovedGrants()
         let router = Router(
             context: PolicyContext(
@@ -246,6 +251,39 @@ public actor AgnetaRuntime {
     public func revoke(grant id: String) async throws {
         await router.revoke(grant: id)
         try removed.remove(id) { try database.deleteGrant(id: id) }
+    }
+
+    // MARK: Developer script grants
+
+    /// The setting the checkouts are saved under.
+    static let developerCheckoutsKey = "developerCheckouts"
+
+    /// Offers developer script grants (Agneta Dev only: the host decides), for the checkouts the user listed.
+    public func offerScriptGrants(lookup: ScriptGrantLookup? = nil) async {
+        await router.setDeveloperCheckouts(developerCheckouts(), lookup: lookup)
+    }
+
+    /// The checkouts listed in Settings → Developer, as saved.
+    public func developerCheckouts() -> [DeveloperCheckout] {
+        DeveloperCheckout.decode(
+            Self.attempt(log, "read-checkouts") { try database.setting(Self.developerCheckoutsKey) } ?? nil)
+    }
+
+    /// Saves the user's checkouts, and ends the grants of any removed or changed.
+    public func setDeveloperCheckouts(_ checkouts: [DeveloperCheckout]) async {
+        write("set-checkouts") {
+            try database.set(DeveloperCheckout.encode(checkouts), for: Self.developerCheckoutsKey)
+        }
+        await router.setDeveloperCheckouts(checkouts)
+    }
+
+    /// The live script grants, for Settings.
+    public func scriptGrants() async -> [ScriptGrant] { await router.scriptGrantList() }
+
+    /// Revoke in Settings: the grant ends, its tasks stop and its connections close.
+    public func revokeScriptGrant(_ id: String) async {
+        await router.endScriptGrant(id, .revoked)
+        await recorded()
     }
 
     // MARK: Tasks

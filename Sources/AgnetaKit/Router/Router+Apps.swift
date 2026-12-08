@@ -207,9 +207,19 @@ extension Router {
     /// engine stops in time, and marked so the app knows the session is gone.
     static func enforced(_ hit: LimitHit, session id: String) -> JSONValue {
         [
-            "sessionId": .string(id), "stopReason": hit.limit == "maxTurns" ? "max_turn_requests" : "cancelled",
+            "sessionId": .string(id), "stopReason": .string(stopReason(for: hit)),
             "_meta": ["agneta/limit": hit.report.setting("sessionEnded", to: true)]
         ]
+    }
+
+    /// ACP's stop reason for a turn a limit stopped: too many model calls, too much output, or cancelled (time, cost,
+    /// the user's limits), with `agneta/limit` saying which.
+    static func stopReason(for hit: LimitHit) -> String {
+        switch hit.limit {
+        case "maxTurns": "max_turn_requests"
+        case "maxOutputTokens": "max_tokens"
+        default: "cancelled"
+        }
     }
 
     static let notPaired = RPCError(
@@ -225,7 +235,47 @@ extension Router {
     /// The only notification an app may send on a session.
     static let sessionNotifications: Set<String> = ["session/cancel"]
 
+    /// Every request an app makes. A steering message the app named (`messageId`) is delivered at most once per
+    /// session: a retry while the first is in flight waits for its outcome, a retry of one delivered answers `duplicate`,
+    /// and one that wasn't delivered (refused, the turn ended, the engine failed) may be sent again.
     func appRequest(_ appID: UUID, port: Int?, serverPort: Int?, method: String, params: JSONValue?) async -> Result<
+        JSONValue, RPCError
+    > {
+        guard method == "agneta/steer", let session = params?["sessionId"]?.stringValue,
+            let messageId = params?["messageId"]?.stringValue, !messageId.isEmpty, messageId.count <= 200,
+            let entry = sessions[session], entry.app == appID
+        else {
+            return await serve(appID, port: port, serverPort: serverPort, method: method, params: params)
+        }
+        let generation = entry.generation
+        switch entry.steers[messageId] {
+        case .delivered(let result)?:
+            let duplicate = result.setting("delivery", to: "duplicate")
+            record(method, params: params, result: .success(duplicate), in: traces?.session(session))
+            return .success(duplicate)
+        case .inFlight?:
+            let outcome = await withCheckedContinuation {
+                steerWaiters[key(session, messageId), default: []].append($0)
+            }
+            .map { $0.setting("delivery", to: "duplicate") }
+            record(method, params: params, result: outcome, in: traces?.session(session))
+            return outcome
+        case nil:
+            sessions[session]?.steers[messageId] = .inFlight
+        }
+        let outcome = await serve(appID, port: port, serverPort: serverPort, method: method, params: params)
+        let waiters = steerWaiters.removeValue(forKey: key(session, messageId)) ?? []
+        if current(session, generation) {
+            switch outcome {
+            case .success(let result): sessions[session]?.noteSteered(messageId, result)
+            case .failure: sessions[session]?.steers[messageId] = nil
+            }
+        }
+        for waiter in waiters { waiter.resume(returning: outcome) }
+        return outcome
+    }
+
+    func serve(_ appID: UUID, port: Int?, serverPort: Int?, method: String, params: JSONValue?) async -> Result<
         JSONValue, RPCError
     > {
         guard !shutDown, let app = apps[appID], !app.revoked else { return .failure(Self.notPaired) }
@@ -246,6 +296,10 @@ extension Router {
             }
             onEvent(.setupRequested(app: params?["name"]?.stringValue ?? app.grant?.app ?? "An app", kind: kind))
             return .success(["shown": true])
+        }
+        // A developer script's grant (Agneta Dev only), before `initialize`, as pairing is: never the approval window.
+        if method == "agneta/scriptGrant" {
+            return await scriptGrant(appID, port: port, serverPort: serverPort, params: params)
         }
         if method == "agneta/pair" {
             let name = params?["name"]?.stringValue ?? "An app"
@@ -306,7 +360,7 @@ extension Router {
             // just allowed. An unverified app is only a name, which another program could give: its new grant starts
             // afresh, and the earlier one is removed. "Allow Once" leaves remembered access alone.
             let remembered = tokens.values.first {
-                $0.remembered && Self.sameApp($0, app: name, identifier: identifier, team: team, verified: verified)
+                $0.saved && Self.sameApp($0, app: name, identifier: identifier, team: team, verified: verified)
             }
             let earlier = answer.remember ? remembered : nil
             let renewed = earlier.flatMap { $0.verified ? $0 : nil }
@@ -520,6 +574,7 @@ extension Router {
         // A result the turn didn't report (it failed) is forgotten with it.
         defer { if method == "session/prompt" { discardResult(id, generation: generation) } }
         // Agneta's own methods, so apps never need an engine's names.
+        var steerID: String?
         var engineMethod = method
         var engineParams = params?.setting("sessionId", to: .string(session.engineSession))
         // Agneta's own field never reaches the engine, a turn that asks nothing (`false`) included.
@@ -553,11 +608,18 @@ extension Router {
             (engineMethod, engineParams) = (request.method, request.params)
         case "agneta/steer":
             guard engine.capabilities.steer else { return .failure(Self.unsupported(engine, "steer a running turn")) }
-            guard runningTurns[id] != nil,
+            switch params?["messageId"] {
+            case nil, .null?: steerID = nil
+            case .string(let value)? where !value.isEmpty && value.count <= 200: steerID = value
+            default:
+                return .failure(
+                    PolicyRejection(field: "messageId", reason: "expected a string of at most 200 characters").rpcError)
+            }
+            guard runningTurns[id]?.began == true,
                 let request = engine.steer(
                     session.engineSession, run: session.activeRun, prompt: params?["prompt"] ?? .array([]))
             else {
-                let error = RPCError(code: Self.noTurnRunning, message: "No turn is running to steer")
+                let error = Self.notSteered("No turn is running to steer", why: "no-turn", messageId: steerID)
                 record(method, params: params, result: .failure(error), in: trace)
                 return .failure(error)
             }
@@ -601,7 +663,9 @@ extension Router {
                 let limited = sessions[id]?.limitHit != nil
                 if let hit = sessions[id]?.limitHit {
                     // ACP has a stop reason for too many model turns; time and cost stop as cancelled, with the reason beside it.
-                    if hit.limit == "maxTurns" { result = result.setting("stopReason", to: "max_turn_requests") }
+                    if hit.limit == "maxTurns" || hit.limit == "maxOutputTokens" {
+                        result = result.setting("stopReason", to: .string(Self.stopReason(for: hit)))
+                    }
                     result = result.setting(
                         "_meta", to: (result["_meta"] ?? [:]).setting("agneta/limit", to: hit.report))
                     sessions[id]?.limitHit = nil
@@ -622,13 +686,15 @@ extension Router {
             if method == "agneta/steer" {
                 let delivered = engine.steerResult(result)
                 guard delivered.accepted else {
-                    let error = RPCError(code: Self.noTurnRunning, message: "The turn ended before the input arrived")
+                    let error = Self.notSteered(
+                        "The turn ended before the input arrived", why: "turn-ended", messageId: steerID)
                     record(method, params: params, result: .failure(error), in: trace)
                     return .failure(error)
                 }
                 result = [
                     "delivery": "accepted", "runId": (delivered.run ?? session.activeRun).map(JSONValue.string) ?? .null
                 ]
+                if let steerID { result = result.setting("messageId", to: .string(steerID)) }
             }
             record(method, params: params, result: .success(result), in: trace)
             return .success(result["sessionId"] == nil ? result : result.setting("sessionId", to: .string(id)))
@@ -709,6 +775,14 @@ extension Router {
         }
     }
 
+    /// `-32010`: the input went into no turn, so the app sends it as the next prompt. `data.agneta.steer` says why:
+    /// `no-turn` (none was running) or `turn-ended` (it ended before the input arrived), with the app's `messageId`.
+    static func notSteered(_ message: String, why: String, messageId: String?) -> RPCError {
+        var steer: JSONValue = ["reason": .string(why)]
+        if let messageId { steer = steer.setting("messageId", to: .string(messageId)) }
+        return RPCError(code: noTurnRunning, message: message, data: ["agneta": ["steer": steer]])
+    }
+
     /// The turn's tokens, from its summary, for its app's meter when the turn leaves the room.
     func noteTokens(_ id: String, _ summary: [String: JSONValue]) {
         let ledger = summary["ledger"]
@@ -724,7 +798,7 @@ extension Router {
         if method.contains("steer") {
             var fields: [String: JSONValue] = ["event": "steer", "request": .object(request)]
             switch result {
-            case .success: fields["delivery"] = "accepted"
+            case .success(let answer): fields["delivery"] = answer["delivery"] ?? "accepted"
             case .failure(let error): fields["delivery"] = "rejected"; fields["error"] = .string(error.message)
             }
             trace.writer.record("lifecycle", fields)
@@ -880,6 +954,8 @@ extension Router {
             "_meta": [
                 "agneta": [
                     "extensions": .array(Self.extensions.map(JSONValue.string)),
+                    // What extensions gained since they were listed, so a client needn't compare versions.
+                    "features": ["steer.messageId", "limits.maxOutputTokens", "fork.everyEngine"],
                     "access": access(grant),
                     // What structured results can do here, so a client can tell before it sends what this Agneta
                     // would refuse: the result tool only (no engine-native mechanism), no follow-up prompts, no schemas

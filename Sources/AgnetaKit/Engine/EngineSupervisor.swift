@@ -30,6 +30,11 @@ public protocol EngineSource: Sendable {
         account: String, engine: any EngineAdapter, policy: SessionPolicy, mcpPorts: [Int], key: String?,
         session: EngineSessionSpec?
     ) async throws -> EngineLease
+    /// A new engine home for `account` that starts with a copy of these folders of an earlier lease's home (a native
+    /// fork's, where the engine keeps conversations in its home). Returns the new home's key, for `open`.
+    func seed(account: String, from key: String, paths: [String]) async throws -> String
+    /// Removes a home `seed` made whose fork didn't open (and anything an engine started on it wrote).
+    func discard(account: String, key: String) async
     /// Called when a session ends; a dedicated engine stops, a shared one stays.
     func release(_ lease: EngineLease) async
     /// An engine said its plan's login ran out: renew it now, outside any sandbox (ClaudeCodeSignIn.renew). Whether
@@ -39,6 +44,10 @@ public protocol EngineSource: Sendable {
 
 extension EngineSource {
     public func renewSignIn(account: String) async -> Bool { false }
+    public func seed(account: String, from key: String, paths: [String]) async throws -> String {
+        throw RPCError(code: RPCError.internalError, message: "This Agneta can't copy an engine's home")
+    }
+    public func discard(account: String, key: String) async {}
 }
 
 public actor EngineSupervisor: EngineSource {
@@ -62,6 +71,8 @@ public actor EngineSupervisor: EngineSource {
         public var agnetaRoots: [URL]
         /// How a contained session's sockets and ports are checked again before each command (ToolReach).
         public var reach: ToolReach.Lookup
+        /// Agneta's own listening ports, which no engine or command reaches (SandboxProfile.closedPorts).
+        public var agnetaPorts: [Int] = SandboxProfile.agnetaPorts
 
         public init(
             shellTool: URL, root: URL, engineLoopbackPorts: [Int] = [], confine: Bool = true,
@@ -347,6 +358,41 @@ public actor EngineSupervisor: EngineSource {
         return lease
     }
 
+    public func seed(account: String, from source: String, paths: [String]) async throws -> String {
+        guard source.hasPrefix(account + "/"), !source.contains(".."), !EngineKeys.isShared(source) else {
+            throw RPCError(code: RPCError.invalidParams, message: "This task's engine home can't be copied")
+        }
+        let key = "\(account)/\(UUID().uuidString.lowercased())"
+        let from = EngineHomes.home(root: configuration.root, key: source)
+        let home = try OwnFolder.ensure(
+            EngineHomes.home(root: configuration.root, key: key), under: configuration.root)
+        do {
+            // By descriptor, never through a link a session planted or swaps in meanwhile (HomeCopy). Off the actor:
+            // a large home takes a while.
+            let copied = from
+            try await Task.detached {
+                for path in paths where !path.hasPrefix("/") { try HomeCopy.copy(source: copied, path: path, to: home) }
+            }.value
+        } catch {
+            // Never half a copy of a conversation left behind.
+            try? FileManager.default.removeItem(at: home)
+            throw error
+        }
+        return key
+    }
+
+    /// Removes a seeded home whose fork didn't open, once no engine runs on it.
+    public func discard(account: String, key: String) async {
+        guard key.hasPrefix(account + "/"), !key.contains(".."), !EngineKeys.isShared(key) else { return }
+        let deadline = ContinuousClock.now + .seconds(20)
+        while stopping[key] != nil || starting[key] != nil || running[key].map({ !$0.process.hasExited }) == true,
+            ContinuousClock.now < deadline
+        {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        try? FileManager.default.removeItem(at: EngineHomes.home(root: configuration.root, key: key))
+    }
+
     private func spawn(
         key: String, account: String, adapter: any EngineAdapter, provider: ProviderSetup, dedicated: Bool,
         policy: SessionPolicy, mcpPorts: [Int], session: EngineSessionSpec?, generation: Int
@@ -389,6 +435,10 @@ public actor EngineSupervisor: EngineSource {
 
         let token = Self.newToken()
         let userHome = configuration.userHome, agnetaRoots = configuration.agnetaRoots
+        // The repositories already in the session's writable folders: what git would run later stays read-only.
+        // Off the supervisor: a large folder takes a while to search, and other engines start meanwhile.
+        let folders = dedicated && policy.tools == .workspace ? [policy.workspace] + policy.writable : []
+        let git = folders.isEmpty ? GitGuard.Found() : await Task.detached { GitGuard.scan(folders) }.value
         let ports = configuration.engineLoopbackPorts + mcpPorts
         var session = session
         session?.policy = policy
@@ -412,6 +462,8 @@ public actor EngineSupervisor: EngineSource {
             tools.writable += launch.toolWritable
             tools.verbatim.formUnion(owned)
             tools.literalRoots = trusted
+            tools.closedPorts = configuration.agnetaPorts
+            tools.git = git
             let toolProfile = tools.render()
             var environment = [
                 "PATH": (SandboxProfile.xcodeTools + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]).joined(separator: ":"),
@@ -475,6 +527,8 @@ public actor EngineSupervisor: EngineSource {
             profile.literalRoots = trusted
             profile.ownLoopbackServer = launch.ownLoopbackServer
             profile.exceptions = launch.exceptions
+            profile.closedPorts = configuration.agnetaPorts
+            profile.git = git
             if dedicated, let broker { profile.unixSockets = [URL(filePath: broker.socketPath)] }
             if !dedicated { profile.loopbackPorts = []; profile.allLoopback = true }
             // Developer access: engines that run their own tools run them in this profile, so it gets the same reach.

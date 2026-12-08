@@ -58,9 +58,21 @@ if $release; then icon=AppIcon; else icon=AppIconDev; fi
 cp "packaging/$icon/Assets.car" "packaging/$icon/$icon.icns" "$app/Contents/Resources/"
 cp Engines/goose.lock "$app/Contents/Resources/goose.lock"
 cp -R .build/AgnetaTestClient.app "$app/Contents/Resources/AgnetaTestClient.app"
-# The version is AGNETA_VERSION, or the v* tag on this commit, or 0.0.0 for an untagged build. The build number is
-# numeric and only grows (macOS and Sparkle compare it); the commit goes in a key of its own.
+# The version is AGNETA_VERSION, or the v* tag on this commit, or for an untagged build the version the changelog's top
+# section is about with -dev (0.10.0-dev), so an app can tell what a development build offers: under an "Unreleased"
+# section, the newest released version's next minor (until 1.0, what's added comes in a minor version). The build
+# number is numeric and only grows (macOS and Sparkle compare it); the commit goes in a key of its own.
 version=${AGNETA_VERSION:-$(git describe --tags --exact-match --match 'v[0-9]*' 2>/dev/null | sed 's/^v//' || true)}
+if [[ -z "$version" ]]; then
+  top=$(awk '
+    /^## Unreleased/ && !seen { unreleased = 1 }
+    /^## / { seen = 1 }
+    /^## [0-9]+\.[0-9]+\.[0-9]+/ {
+      split($2, part, ".")
+      print unreleased ? part[1] "." part[2] + 1 ".0" : part[1] "." part[2] "." part[3]; exit
+    }' CHANGELOG.md)
+  version=${top:+$top-dev}
+fi
 version=${version:-0.0.0}
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "version $version isn't major.minor.patch[-pre]" >&2; exit 2; }
 build=$(git rev-list --count HEAD 2>/dev/null || echo 0)

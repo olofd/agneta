@@ -74,6 +74,6 @@ import Testing
             launch.environment["ANTHROPIC_API_KEY"] == "sk-ant-x"
                 && launch.environment["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1")
         #expect(launch.environment["XDG_CONFIG_HOME"]?.hasPrefix(home.path(percentEncoded: false)) == true)
-        #expect(adapter.capabilities.processPerSession && adapter.capabilities.steer && !adapter.capabilities.fork)
+        #expect(adapter.capabilities.processPerSession && adapter.capabilities.steer && adapter.capabilities.fork)
     }
 }

@@ -18,7 +18,7 @@ export {
   type GuideText
 } from './install.js';
 export {
-  Session, Turn, httpMcpServer, permissionResponse, promptBlocks, resultCallOf, type ForkOptions, type LoadSessionOptions,
+  Session, Turn, httpMcpServer, permissionResponse, promptBlocks, resultCallOf, type ForkOptions, type LoadSessionOptions, type SteerOptions,
   type NewSessionOptions, type PermissionAnswer, type PermissionHandler, type PermissionRequest, type PromptInput,
   type PromptOptions, type SessionEnd, type SessionEvents, type SessionOptionsBase, type ToolCallState, type TraceRecordsOptions,
   type TurnEvent, type TurnResult
