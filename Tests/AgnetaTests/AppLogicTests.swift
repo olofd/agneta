@@ -121,6 +121,9 @@ import Testing
         #expect(approvals.current?.app == "Patient", "refused while the user was signing in")
         #expect(user.heard.count >= 3, "\(user.heard)")
         user.busy = false
+        // Signed in: its time starts again from here. Long enough that a loaded runner's sleep can't outlast it (0.10.0's
+        // CI on Intel overslept 200 ms); without the extension, the deadline that passed while it connected refuses it.
+        approvals.timeout = .seconds(10)
         approvals.providerAdded("b", kind: .claude)
         try await Task.sleep(for: .milliseconds(100))
         approvals.answer(remember: false)
