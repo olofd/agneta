@@ -4,7 +4,7 @@ How a release of Agneta is built, signed, published and updated, what it weighs,
 
 ## How a release works
 
-The maintainer pushes a tag such as `v0.1.0`. GitHub Actions builds Agneta on GitHub's own Macs, once for Apple silicon and once for Intel, signs it with Agneta's Developer ID, notarizes it, tests what a user downloads, and attaches it to a **draft** release. The maintainer checks the draft and publishes it. Publishing is the one switch: the DMGs appear on the release page, Agneta's update feed points at the new version, and the Homebrew tap is bumped.
+The maintainer pushes a tag such as `v0.1.0` and approves the release once. GitHub Actions then does the rest: it builds Agneta on GitHub's own Macs, once for Apple silicon and once for Intel, signs it with Agneta's Developer ID, notarizes it, tests what a user downloads, attaches it to a draft, checks the draft as GitHub serves it, and publishes it. Publishing is the switch: the DMGs appear on the release page and Agneta's update feed points at the new version. The same run bumps the Homebrew tap, and the website follows.
 
 It follows what open-source Mac apps that release from CI do (Stats, AltTab, CodeEdit, Ollama, UTM): a Developer ID certificate in a temporary keychain on the runner, `notarytool`, and `gh release create`. Ollama, which also ships helper programs inside its app, is the closest model: every bundled program is signed before the app, and both the app and the DMG are notarized and stapled.
 
@@ -17,14 +17,15 @@ It follows what open-source Mac apps that release from CI do (Stats, AltTab, Cod
    git tag -a v0.2.0 -m "Agneta 0.2.0" && git push origin v0.2.0 && git push nuc v0.2.0
    ```
    Only the maintainer can create `v*` tags (the "Release tags" ruleset). A version with a hyphen, such as `0.2.0-rc.1`, becomes a prerelease: it isn't offered as an update or put in the tap.
-4. **Approve.** The Release run waits on the `release` environment twice, once for the builds and once for the draft: on the run's page, **Review deployments** → `release` → **Approve and deploy**. The builds take about 20 minutes.
-5. **Check the draft.** On the [releases page](https://github.com/olofd/agneta/releases), the draft holds both DMGs, both update zips, both update feeds and `SHA256SUMS.txt`. Its text is the changelog section followed by [packaging/release-page.md](../packaging/release-page.md) (install steps, updates, app developers, checking a download), filled in with the version. Edit the text there if needed; the files are signed and must not be replaced by hand.
-6. **Publish.** Publishing makes the release public. Within minutes installed copies see the update, since the feeds are served from `releases/latest`. It also starts the Homebrew run: approve it once more, and it bumps the tap and checks that both feeds offer the new version. When that run ends, the website is rebuilt with the new version's download links ([site/README.md](../site/README.md)).
+4. **Approve, once.** The Release run's first job after its checks, **Approve the release**, waits in the `release-approval` environment: on the run's page, **Review deployments** → `release-approval` → **Approve and deploy**. Nothing else in the release asks again.
+5. **The run does the rest** (about 20 minutes for the builds). It drafts the release, downloads every file of the draft as GitHub serves it and checks it against `SHA256SUMS.txt`, checks that both update feeds name the version, and publishes it; within minutes installed copies see the update, since the feeds are served from `releases/latest`. Then it bumps the Homebrew tap and checks that both feeds offer the new version, and when the run ends the website is rebuilt with the new version's download links ([site/README.md](../site/README.md)). The release's text is the changelog section followed by [packaging/release-page.md](../packaging/release-page.md) (install steps, updates, app developers, checking a download), filled in with the version: edit it on the release page afterwards if needed; the files are signed and must not be replaced by hand.
+6. **The TypeScript client, when it changed.** Push its tag with the release's (`client-typescript-v<version>`, [clients/typescript/README.md](../clients/typescript/README.md#releasing)): it publishes to npm without an approval of its own.
 7. **Check it as a user.** Download a DMG from the release page and open it. On a Mac with the previous version, use Check for Updates…. Then run `brew upgrade --cask agneta`, or `brew install olofd/tap/agneta` on a clean Mac, and check that [agneta.dahlbom.io](https://agneta.dahlbom.io/#install) names the new version.
 
-Dry run: **Actions → Release → Run workflow**, with a version such as `0.2.0-rc.1`. It builds, signs and notarizes from `main` after approval, and keeps the files as a workflow artifact for 14 days. Nothing is published.
+Dry run: **Actions → Release → Run workflow**, with a version such as `0.2.0-rc.1`. It builds, signs and notarizes from `main` after the approval, and keeps the files as a workflow artifact for 14 days. Nothing is published.
 
-If a build fails, nothing has been published. Fix the cause on `main`, delete the tag (`git push origin :v0.2.0`, and `git tag -d v0.2.0`), and tag the new commit. Once a release is published, never move or reuse its tag: release a new version instead.
+If a build or the draft's check fails, nothing has been published (a failed check leaves the draft: delete it on the releases page).
+A run that fails after publishing (the tap or the feeds' check) can be repeated by hand: **Actions → Homebrew and update feeds → Run workflow** with the tag bumps the tap. Fix the cause on `main`, delete the tag (`git push origin :v0.2.0`, and `git tag -d v0.2.0`), and tag the new commit. Once a release is published, never move or reuse its tag: release a new version instead.
 
 ## The parts
 
@@ -32,7 +33,8 @@ If a build fails, nothing has been published. Fix the cause on `main`, delete th
 
 - A Developer ID Application certificate for Agneta alone, so revoking it never affects another app. `release-secrets` writes its `.p12` with the LibreSSL macOS ships, since OpenSSL 3's defaults don't import into a macOS keychain.
 - An App Store Connect API key for notarization, Agneta's own.
-- A GitHub environment `release`, usable only from `v*` tags and from `main` (for dry runs), and waiting for the maintainer's approval, holding the secrets `DEVELOPER_ID_P12`, `DEVELOPER_ID_P12_PASSWORD`, `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `SPARKLE_ED_PRIVATE_KEY` and `HOMEBREW_TAP_TOKEN` (a fine-grained token that may write only to the tap), and the variables `AGNETA_SIGN_IDENTITY` and `AGNETA_SPARKLE_PUBLIC_KEY` (Sparkle's public key, built into the app). A ruleset lets only the maintainer create `v*` tags. Pull requests never see these secrets.
+- A GitHub environment `release-approval`, usable only from `v*` tags and from `main`, with the maintainer as its required reviewer and no secrets: the Release run's one approval.
+- A GitHub environment `release`, usable only from `v*` tags and from `main` (for dry runs), with no reviewer of its own (only jobs after the approval use it), holding the secrets `DEVELOPER_ID_P12`, `DEVELOPER_ID_P12_PASSWORD`, `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `SPARKLE_ED_PRIVATE_KEY` and `HOMEBREW_TAP_TOKEN` (a fine-grained token that may write only to the tap), and the variables `AGNETA_SIGN_IDENTITY` and `AGNETA_SPARKLE_PUBLIC_KEY` (Sparkle's public key, built into the app). A ruleset lets only the maintainer create `v*` tags. Pull requests never see these secrets.
 - Sparkle's EdDSA key, made once with Sparkle's `generate_keys` in the maintainer's login keychain (account `agneta`), and kept in a password manager too. The private key is kept offline as well as in the secret: without it, installed copies can't be updated again.
 - The repository `olofd/homebrew-tap`.
 
@@ -55,9 +57,10 @@ Status: built and run without a Developer ID (2026-11-18): the version, the DMG,
 
 - Starts on a `v*` tag, or by hand as a dry run that builds and signs but only keeps the files as a workflow artifact.
 - `verify`, without secrets: the tag has a section in `CHANGELOG.md`, the commit is on `main`, and CI passed on it.
+- `approve`, in the `release-approval` environment: the maintainer's one approval; every job with a secret comes after it.
 - `build`, one job per architecture (Apple silicon and Intel runners), in the `release` environment: imports the certificate into a temporary keychain, runs `scripts/dev/release`, and deletes the keychain and keys whatever happens.
-- `publish`: writes `SHA256SUMS.txt`, records GitHub's build provenance attestation (`gh attestation verify` checks a download against it), writes each architecture's Sparkle feed with `generate_appcast`, takes the notes from `CHANGELOG.md`, and creates the draft with `gh release create --draft --verify-tag`, uploading the checksums last.
-- On publishing, a second workflow bumps the Homebrew tap and checks that the update feed serves the new version.
+- `publish`: writes `SHA256SUMS.txt`, records GitHub's build provenance attestation (`gh attestation verify` checks a download against it), writes each architecture's Sparkle feed with `generate_appcast`, takes the notes from `CHANGELOG.md`, creates the draft with `gh release create --draft --verify-tag`, uploading the checksums last, downloads the draft and checks every file against them and both feeds' version, and publishes it.
+- `homebrew` calls `homebrew.yml` (a release published by the run's own token starts no workflow of its own): it bumps the Homebrew tap and checks that the update feeds serve the new version. A release published by hand starts it too.
 - Every action is pinned by commit, and each job has only the permissions it needs.
 
 Status: in use. Releases v0.1.0 to v0.3.1 were built, signed, notarized and published by this workflow, both halves included. A build of both architectures takes about 20 minutes.

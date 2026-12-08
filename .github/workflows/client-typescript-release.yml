@@ -1,7 +1,7 @@
 # Publishes @agneta-ai/client to npm from a client-typescript-v* tag (clients/typescript/README.md, Releasing). A run by hand is a dry
 # run: everything but publishing. npm's trusted publishing authenticates this workflow by OIDC, so no npm token is
-# stored anywhere, and --provenance links the published package to this run and commit. The publish job waits in the
-# `npm` environment for the maintainer's approval.
+# stored anywhere, and --provenance links the published package to this run and commit. The publish job runs in the
+# `npm` environment, usable only from client-typescript-v* tags, which only the maintainer can create.
 name: TypeScript client release
 
 on:
@@ -101,7 +101,7 @@ jobs:
     name: Publish to npm
     needs: verify
     if: needs.verify.outputs.publish == 'true'
-    # Waits for the maintainer's approval. npm's trusted publisher for @agneta-ai/client names this workflow and environment.
+    # npm's trusted publisher for @agneta-ai/client names this workflow and environment.
     environment: npm
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -1,8 +1,15 @@
-# When the maintainer publishes a release, puts it in the Homebrew tap (olofd/homebrew-tap) and checks that the
-# update feeds now offer it (docs/RELEASING.md). Prereleases are skipped: they are neither in the tap nor offered.
+# Puts a published release in the Homebrew tap (olofd/homebrew-tap) and checks that the update feeds offer it
+# (docs/RELEASING.md). The Release run calls it once it has published; a release the maintainer publishes by hand
+# starts it too. Prereleases are skipped: they are neither in the tap nor offered. By hand, it only bumps the tap.
 name: Homebrew and update feeds
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The published release (e.g. v0.1.0)
+        required: true
+        type: string
   release:
     types: [published]
   workflow_dispatch:
@@ -17,7 +24,7 @@ permissions:
 jobs:
   tap:
     name: Bump the tap
-    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    if: github.event_name != 'release' || !github.event.release.prerelease
     environment: release
     runs-on: ubuntu-latest
     steps:
@@ -25,7 +32,7 @@ jobs:
       - name: Fill in the cask
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: scripts/dev/fill-homebrew-cask
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,12 +55,13 @@ jobs:
 
   feeds:
     name: Check the update feeds
-    if: github.event_name == 'release' && !github.event.release.prerelease
+    # Not by hand: the feeds offer only the latest release, which a release put in the tap by hand may not be.
+    if: github.event_name != 'workflow_dispatch' && (github.event_name != 'release' || !github.event.release.prerelease)
     runs-on: ubuntu-latest
     steps:
       - name: Each architecture's feed offers the release
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: |
           set -euo pipefail
           version=${TAG#v}

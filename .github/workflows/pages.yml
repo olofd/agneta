@@ -14,11 +14,11 @@ on:
       - examples/project-chat/preview.png
       - clients/typescript/README.md
       - .github/workflows/pages.yml
-  # A published release changes the download links. Its Homebrew run starts when it's published; once that run
-  # ends, the site is rebuilt from main. (A workflow_run event runs on main, which Pages may deploy from; the
-  # release's own event runs on its tag, which the github-pages environment refuses.)
+  # A published release changes the download links. Once its Release run ends (or a Homebrew run for a release
+  # published by hand), the site is rebuilt from main. (A workflow_run event runs on main, which Pages may deploy
+  # from; the release's own event runs on its tag, which the github-pages environment refuses.)
   workflow_run:
-    workflows: [Homebrew and update feeds]
+    workflows: [Release, Homebrew and update feeds]
     types: [completed]
   workflow_dispatch:
 

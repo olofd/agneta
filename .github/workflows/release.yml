@@ -1,6 +1,8 @@
-# Builds, signs, notarizes and drafts a release (docs/RELEASING.md). A v* tag makes a draft release for the
-# maintainer to check and publish; a run by hand is a dry run that keeps the files as a workflow artifact only.
-# The signing secrets live in the `release` environment, which waits for the maintainer's approval.
+# Builds, signs, notarizes and publishes a release, then bumps the Homebrew tap and checks the update feeds
+# (docs/RELEASING.md). A v* tag makes the whole release after one approval, the maintainer's in the
+# `release-approval` environment; a run by hand is a dry run that keeps the files as a workflow artifact only. The
+# signing secrets live in the `release` environment, usable only from v* tags (which only the maintainer can create)
+# and main, and only by jobs that come after the approval.
 name: Release
 
 on:
@@ -58,9 +60,18 @@ jobs:
           passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
           [[ "$passed" -gt 0 ]] || { echo "::error::CI hasn't passed on $GITHUB_SHA"; exit 1; }
 
+  # The release's one approval: nothing below it runs, and no secret is reachable, until the maintainer approves.
+  approve:
+    name: Approve the release
+    needs: verify
+    environment: release-approval
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Approved ${{ needs.verify.outputs.version }} (publish: ${{ needs.verify.outputs.publish }})"
+
   build:
     name: Build, sign and notarize (${{ matrix.arch }})
-    needs: verify
+    needs: [verify, approve]
     environment: release
     strategy:
       fail-fast: true
@@ -135,7 +146,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/agneta-keys"
 
   publish:
-    name: Draft the release
+    name: Publish the release
     needs: [verify, build]
     if: needs.verify.outputs.publish == 'true'
     environment: release
@@ -184,4 +195,43 @@ jobs:
             Agneta-*.dmg Agneta-*.zip appcast-*.xml
           # The checksums go last: their presence says every file before them arrived whole.
           gh release upload "v$VERSION" SHA256SUMS.txt
-          echo "Drafted v$VERSION: check it, then publish it on GitHub."
+      # What the maintainer used to check by hand before publishing: every file in the draft, as GitHub serves it,
+      # matches its checksum, and each architecture's feed offers this version.
+      - name: Check the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          check="$RUNNER_TEMP/check"; mkdir -p "$check"; cd "$check"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY"
+          shasum -a 256 -c SHA256SUMS.txt
+          for arch in arm64 x86_64; do
+            for file in "Agneta-$VERSION-$arch.dmg" "Agneta-$VERSION-$arch.zip"; do
+              [ -f "$file" ] || { echo "::error::The draft has no $file"; exit 1; }
+            done
+            grep -q "<sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>" "appcast-$arch.xml" \
+              || { echo "::error::appcast-$arch.xml doesn't offer $VERSION"; exit 1; }
+          done
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          latest=(); [[ "$VERSION" == *-* ]] || latest=(--latest)
+          gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false ${latest[@]+"${latest[@]}"}
+          echo "Published v$VERSION"
+
+  # Published by this run's token, the release starts no workflow of its own: the tap and the feeds' check run here.
+  # Prereleases are neither in the tap nor offered as updates. The website rebuilds when this run ends (pages.yml).
+  homebrew:
+    name: Homebrew and update feeds
+    needs: [verify, publish]
+    if: needs.verify.outputs.publish == 'true' && !contains(needs.verify.outputs.version, '-')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/homebrew.yml
+    with:
+      tag: v${{ needs.verify.outputs.version }}
+    secrets: inherit

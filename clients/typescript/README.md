@@ -591,4 +591,4 @@ Maintainers publish from GitHub Actions only (`.github/workflows/client-typescri
 
 1. Bump `version` in `package.json` and add its notes to [CHANGELOG.md](CHANGELOG.md), on `main`.
 2. Push a tag `client-typescript-v<version>` (for example `client-typescript-v0.1.0`).
-3. The workflow checks that the tag matches `package.json`, builds, type-checks and tests, then waits in the `npm` environment for a maintainer's approval before `npm publish --provenance`.
+3. The workflow checks that the tag matches `package.json`, builds, type-checks and tests, then publishes from the `npm` environment, which only `client-typescript-v*` tags (the maintainer's alone) can use, with `npm publish --provenance`.

@@ -4,7 +4,8 @@ The one-time setup a release needs ([RELEASING.md](RELEASING.md), part 0). Each 
 
 ## Done already (2026-11-18)
 
-- **The `release` environment** on olofd/agneta. Every run waits for the maintainer's approval (Review deployments → Approve). It can be used only from `v*` tags (releases) and `main` (dry runs).
+- **The `release` environment** on olofd/agneta, holding the release's secrets. It can be used only from `v*` tags (releases) and `main` (dry runs), by jobs that come after the release's approval.
+- **The `release-approval` environment** (2026-12-08): the Release run's one approval (Review deployments → Approve), with the same `v*` and `main` limits and no secrets.
 - **The "Release tags" ruleset:** only repository admins can create, move or delete `v*` tags.
 - **The tap,** [olofd/homebrew-tap](https://github.com/olofd/homebrew-tap), which the publish workflow writes `Casks/agneta.rb` into.
 
@@ -66,7 +67,7 @@ It asks for the Issuer ID and, at a hidden prompt, the tap token. Then it:
 
 ### 7. Hand back
 
-Say it's done. Claude then starts the dry run (`gh workflow run release.yml -f version=0.1.0-rc.1`), and you approve it on GitHub when it waits on the `release` environment. It builds, signs and notarizes both architectures and keeps the files as a workflow artifact, without publishing anything. If Apple refuses something, the run prints Apple's notarization log.
+Say it's done. Claude then starts the dry run (`gh workflow run release.yml -f version=0.1.0-rc.1`), and you approve it on GitHub when it waits on the `release-approval` environment. It builds, signs and notarizes both architectures and keeps the files as a workflow artifact, without publishing anything. If Apple refuses something, the run prints Apple's notarization log.
 
 ## Notes
 
