@@ -17,6 +17,6 @@
     "@agneta-ai/client": "file:../../clients/typescript"
   },
   "devDependencies": {
-    "electron": "45.3.4"
+    "electron": "45.6.1"
   }
 }

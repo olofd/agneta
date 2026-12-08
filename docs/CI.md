@@ -6,13 +6,13 @@
 | --- | --- | --- |
 | macOS 26, Apple silicon | `macos-26` | The newest macOS, where the app's glass look and most users are |
 | macOS 15, Apple silicon | `macos-15` | The previous major version |
-| macOS 15, Intel | `macos-15-intel` | Intel Macs: the engines and the sandbox differ by architecture |
+| macOS 26, Intel | `macos-26-intel` | Intel Macs: the engines and the sandbox differ by architecture |
 | Static checks | `ubuntu-24.04` | Whitespace, shell scripts, Python (on 3.9, as Xcode's), JavaScript, workflows and data files: no Mac needed |
 | Swift format | `macos-26` | swift-format comes with Xcode: the job selects the Xcode with the pinned version (`swift_format_version` in `scripts/check`) |
 
 Each macOS job:
 
-1. selects Xcode 26 (Swift 6.2, the macOS 26 SDK);
+1. selects the newest Xcode 26 on the runner (Xcode 26.6: Swift 6.3, the macOS 26 SDK);
 2. fetches the pinned engines with `scripts/fetch-engines --engine all`, checking their SHA-256;
 3. builds everything, tests included, with warnings as errors (`-Xswiftc -warnings-as-errors`) and `--force-resolved-versions`, so `Package.resolved` must pin every package; then runs the whole test suite with `AGNETA_REQUIRE_ENGINES=1`. That makes the real-engine suites mandatory: Goose and OpenCode against the fake model and tool server (`RouterIntegrationTests`, `AppScenarioTests`, `GooseIntegrationTests`) and the sandbox acceptance test (`ContainmentTests`, [CONTAINMENT.md](CONTAINMENT.md)). Without the variable, those suites skip when an engine is missing, which suits a first local build but not CI. The fakes (`AgnetaFakes`) are served from the test process: Python servers on GitHub's runners often never accept a loopback connection (measured 2026-11-18);
 4. if a test fails, uploads every test's folder (the fakes' request logs, engine logs and traces; `AGNETA_KEEP_TEST_FILES=1` keeps them) as the artifact `test-folders-<runner>`;
@@ -33,8 +33,8 @@ The only actions used are GitHub's own (`actions/checkout`, `actions/setup-node`
 | --- | --- | --- |
 | `whitespace` | `scripts/dev/check-files`: no trailing whitespace, CRLF, conflict markers or blank lines at the end of a file (`Licenses/` is verbatim) | Static checks |
 | `swift` | swift-format 6.3.0 from Xcode (`.swift-format`), on every line; the check's own tests | Swift format |
-| `shell` | `bash -n` or `sh -n` on every script, then [ShellCheck](https://github.com/koalaman/shellcheck) 0.11.0 (`.shellcheckrc`) | Static checks |
-| `python` | every Python file compiles with warnings as errors on Python 3.9, the file checks' tests pass, then [Ruff](https://github.com/astral-sh/ruff) 0.17.3 (`ruff.toml`) | Static checks |
+| `shell` | `bash -n` or `sh -n` on every script, then [ShellCheck](https://github.com/koalaman/shellcheck) 0.12.0 (`.shellcheckrc`) | Static checks |
+| `python` | every Python file compiles with warnings as errors on Python 3.9, the file checks' tests pass, then [Ruff](https://github.com/astral-sh/ruff) 0.17.6 (`ruff.toml`) | Static checks |
 | `js` | `node --check` on every JavaScript file | Static checks |
 | `typescript` | the client's own type check (`npm run typecheck`); in CI, `client-typescript.yml` runs it | locally only |
 | `actions` | [actionlint](https://github.com/rhysd/actionlint) 1.7.12 on the workflows, with ShellCheck on their `run` steps | Static checks |

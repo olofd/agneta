@@ -27,8 +27,8 @@ jobs:
             runner: macos-26
           - name: macOS 15, Apple silicon
             runner: macos-15
-          - name: macOS 15, Intel
-            runner: macos-15-intel
+          - name: macOS 26, Intel
+            runner: macos-26-intel
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -86,7 +86,7 @@ jobs:
       - name: Build the app bundle
         run: scripts/dev/build-app
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 
@@ -138,7 +138,7 @@ jobs:
         with:
           python-version: '3.9'
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 
@@ -158,12 +158,12 @@ jobs:
             find "$dir" -type f -name "$name" -exec install -m 755 {} "$bin/$name" \;
             "$bin/$name" --version | sed -n 1,2p
           }
-          get https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz \
-            8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 shellcheck
+          get https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz \
+            28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754 shellcheck
           get https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
             8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 actionlint
-          get https://github.com/astral-sh/ruff/releases/download/0.17.3/ruff-x86_64-unknown-linux-gnu.tar.gz \
-            2b0890f5a55900af741f133918c2656919bbf18c2ab7741b4ca8403a90e647a9 ruff
+          get https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz \
+            94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3 ruff
           echo "$bin" >> "$GITHUB_PATH"
 
       # A missing tool fails instead of skipping, and every tool's findings fail the job (scripts/check).
