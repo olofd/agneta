@@ -67,7 +67,12 @@ jobs:
     environment: release-approval
     runs-on: ubuntu-latest
     steps:
-      - run: echo "Approved ${{ needs.verify.outputs.version }} (publish: ${{ needs.verify.outputs.publish }})"
+      - name: Approved
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          PUBLISH: ${{ needs.verify.outputs.publish }}
+        run: |
+          echo "Approved $VERSION (publish: $PUBLISH)"
 
   build:
     name: Build, sign and notarize (${{ matrix.arch }})

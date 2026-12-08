@@ -383,7 +383,8 @@ import Testing
             ])
         #expect(session["sessionId"] != nil)
         setup.kernel.exit(getpid())
-        for _ in 0..<50 where clients[0].notifications("agneta/sessionStopped").isEmpty {
+        // Up to 5 s: a loaded runner took more than 1 s to deliver the stop (8 December).
+        for _ in 0..<250 where clients[0].notifications("agneta/sessionStopped").isEmpty {
             try await Task.sleep(for: .milliseconds(20))
         }
         let stopped = try #require(clients[0].notifications("agneta/sessionStopped").first)

@@ -406,18 +406,6 @@ import Testing
         #expect(found.last?.message == "the value is too large or complex to check within Agneta's limits")
     }
 
-    @Test func uniqueItemsStaysLinearOnLongArrays() throws {
-        let schema = try compile(["type": "object", "properties": ["xs": ["type": "array", "uniqueItems": true]]])
-        var items: [JSONValue] = (0..<100_000).map { .int(Int64($0)) }
-        let started = ContinuousClock.now
-        #expect(schema.validate(["xs": .array(items)]).isEmpty)
-        items.append(.double(5.0))
-        #expect(
-            schema.validate(["xs": .array(items)]).first?.message
-                == "items 5 and 100000 are the same; every item must be different")
-        #expect(ContinuousClock.now - started < .seconds(5))
-    }
-
     @Test func canonicalFormsAgreeWithEquality() {
         let pairs: [(JSONValue, JSONValue, Bool)] = [
             (1, 1.0, true), (0, -0.0, true), (1, "1", false), (["a": 1, "b": [2]], ["b": [2.0], "a": 1], true),
@@ -556,7 +544,8 @@ import Testing
         #expect(try !valid(["type": "string", "pattern": "^\\w+$"], "é")) // \w is ASCII
         #expect(try valid(["type": "string", "pattern": "^[\\w-]+$"], "a-b_1"))
         #expect(try !valid(["type": "string", "pattern": "^.$"], "\u{2028}")) // . leaves out line terminators
-        #expect(try valid(["type": "string", "pattern": "^.$"], "\u{85}")) // ICU's . would leave out NEL; ECMA's doesn't
+        // ICU's . would leave out NEL; ECMA's doesn't.
+        #expect(try valid(["type": "string", "pattern": "^.$"], "\u{85}"))
         #expect(try valid(["type": "string", "pattern": "\\bcat\\b"], "a cat!"))
         #expect(try !valid(["type": "string", "pattern": "\\bé"], "é")) // é isn't an ECMA word character: no boundary
         #expect(try valid(["type": "string", "pattern": "^[[a]+$"], "[a[")) // [ in a class is a literal

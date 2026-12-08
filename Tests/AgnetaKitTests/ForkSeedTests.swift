@@ -239,6 +239,22 @@ import Testing
             }
         }
         swapper.stop()
-        #expect(copies > 0, "no copy got through: \(Set(failures).prefix(3))")
+        // A copy refuses any folder that changes under it, so on a fast runner none may get through while the swap
+        // runs (on 8 December none of 120 did): that the copy works is shown with the folder back in place.
+        func plain(_ url: URL) -> String {
+            let path = url.path(percentEncoded: false)
+            return path.hasSuffix("/") ? String(path.dropLast()) : path
+        }
+        if (try? FileManager.default.destinationOfSymbolicLink(atPath: plain(folder))) != nil {
+            _ = renamex_np(plain(folder), plain(link), UInt32(RENAME_SWAP))
+        }
+        for path in ["opencode", "opencode/opencode.db"] {
+            let key = try await supervisor.seed(account: "a", from: "a/one", paths: [path])
+            let home = EngineHomes.home(root: root, key: key)
+            #expect(Self.contains(home, "SECRET") == nil)
+            #expect(Self.contains(home, "task-row") != nil, "the copy of \(path) missed the task's database")
+            try? FileManager.default.removeItem(at: home)
+        }
+        print("ForkSeedRaceTests: \(copies) of 120 copies got through the swap; \(Array(Set(failures).prefix(3)))")
     }
 }

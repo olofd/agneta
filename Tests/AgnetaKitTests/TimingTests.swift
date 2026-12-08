@@ -32,6 +32,21 @@ import Testing
         #expect(large < .seconds(20))
     }
 
+    /// `uniqueItems` on a 100 000-item array is checked in linear time, and names the first duplicate. Here rather
+    /// than with the schema tests: inside the parallel suite a loaded Intel runner took 5.6 s (0.10.0's CI).
+    @Test func uniqueItemsStaysLinearOnLongArrays() throws {
+        let schema = try ResultSchema.compile(
+            ["type": "object", "properties": ["xs": ["type": "array", "uniqueItems": true]]])
+        var items: [JSONValue] = (0..<100_000).map { .int(Int64($0)) }
+        let started = ContinuousClock.now
+        #expect(schema.validate(["xs": .array(items)]).isEmpty)
+        items.append(.double(5.0))
+        #expect(
+            schema.validate(["xs": .array(items)]).first?.message
+                == "items 5 and 100000 are the same; every item must be different")
+        #expect(ContinuousClock.now - started < .seconds(5))
+    }
+
     /// More engines than the task pool has threads stop reading their stdin mid-write; Agneta keeps running,
     /// and the stuck writes fail once the engines go.
     @Test func stalledEnginesDontFreezeAgneta() async throws {
