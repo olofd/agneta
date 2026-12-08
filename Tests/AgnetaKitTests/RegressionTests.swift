@@ -190,8 +190,8 @@ import Testing
             path: URL(filePath: "/usr/local/bin/codex"), version: version, source: "path",
             minimum: CLILocator.codexMinimum)
     }
-    #expect(codex("0.166.0").supported && codex("0.167.2").supported && codex("1.0.0").supported)
-    #expect(!codex("0.99.1").supported && !codex("0.165.9").supported && !codex(nil).supported)
+    #expect(codex("0.172.0").supported && codex("0.174.2").supported && codex("1.0.0").supported)
+    #expect(!codex("0.99.1").supported && !codex("0.167.0").supported && !codex(nil).supported)
     #expect(codex("0.120.0").label.contains("needs \(CLILocator.codexMinimum) or later"))
     #expect(InstalledCLI(path: URL(filePath: "/x"), version: nil, source: "path").supported) // no minimum, no check
 }
