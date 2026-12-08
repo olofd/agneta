@@ -1,20 +1,20 @@
 {
   "engine": "opencode",
-  "version": "2.3.0",
-  "commit": "a6b15d33daf6ab7d35569f6d711fdb630b9f04e7",
-  "source": "https://github.com/anomalyco/opencode/releases/tag/v2.3.0",
+  "version": "2.4.6",
+  "commit": "9f37636147b5426080bb14cac524cca7ca71f116",
+  "source": "https://github.com/anomalyco/opencode/releases/tag/v2.4.6",
   "license": "MIT",
   "binary": "opencode",
   "assets": {
     "arm64": {
-      "url": "https://github.com/anomalyco/opencode/releases/download/v2.3.0/opencode-darwin-arm64.zip",
-      "sha256": "7907df2b12720a840fbb49c5b978b9b82925b6bf75479a5fd216afa8932b6702",
-      "size": 108043550
+      "url": "https://github.com/anomalyco/opencode/releases/download/v2.4.6/opencode-darwin-arm64.zip",
+      "sha256": "95a6c89aa5e6a73ba96ce74ac991c2a9069e15dee55b06abc3ef0b8c8bcc952e",
+      "size": 117772299
     },
     "x86_64": {
-      "url": "https://github.com/anomalyco/opencode/releases/download/v2.3.0/opencode-darwin-x64.zip",
-      "sha256": "79a4841925e3344d5bb4b000acf6c50b11de301e9047aa9bea9e288e77fe4249",
-      "size": 113407057
+      "url": "https://github.com/anomalyco/opencode/releases/download/v2.4.6/opencode-darwin-x64.zip",
+      "sha256": "ecf2329ac511fa2f70931035a0e978c599d0c5691bcc6151275af1899c727129",
+      "size": 118032621
     }
   }
 }

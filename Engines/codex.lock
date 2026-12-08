@@ -2,19 +2,19 @@
   "engine": "codex",
   "adapter": {
     "name": "@agentclientprotocol/codex-acp",
-    "version": "2.7.0",
-    "commit": "7c98a1608022cbb2b7e425ae7a1df5fde86c6ff2",
+    "version": "2.13.0",
+    "commit": "71ac83e8f1cef0ebf2d9d4187c534c8005ac2dd2",
     "license": "Apache-2.0",
-    "url": "https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/codex-acp-2.7.0.tgz",
-    "integrity": "sha512-fFFU/tV5DltBzN4cZIh5tJEWGTZFXbwHU7I5RxPkmrGraw3jhAIuvTeudYwK3wAbV311WgIi7qONl2I8uRV2jw=="
+    "url": "https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/codex-acp-2.13.0.tgz",
+    "integrity": "sha512-qOQd2/H2o7vILcjkSome6njdXgBym5wg8csZCucDuPzgyuy4zkLpuGjrgM+XvpkLEt7zEizXg8bMKOhXhsV4ZQ=="
   },
   "node": {
-    "version": "24.19.0",
+    "version": "24.23.0",
     "license": "MIT",
     "assets": {
-      "arm64": {"url": "https://nodejs.org/dist/v24.19.0/node-v24.19.0-darwin-arm64.tar.gz", "sha256": "8294b7aa9b03997481c06babf1e8b270c859358f27da57a11509afe537ac381d"},
-      "x86_64": {"url": "https://nodejs.org/dist/v24.19.0/node-v24.19.0-darwin-x64.tar.gz", "sha256": "d1b5e999db158c62fe8f7267a4476b035d8bd93b1a605bac24a3f0dd166e3316"}
+      "arm64": {"url": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-darwin-arm64.tar.gz", "sha256": "fceeebf57c1f4f18aa6aa92114e60e3a55fa8a31210fffac52a2886b24a957c6"},
+      "x86_64": {"url": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-darwin-x64.tar.gz", "sha256": "fea7684ed898b204119a840a8283e7062eb61c5a185c1965996d2ebfc36ef666"}
     }
   },
-  "codex": {"minimum": "0.166.0", "note": "The user's own Codex; not bundled"}
+  "codex": {"minimum": "0.172.0", "note": "The user's own Codex; not bundled"}
 }
