@@ -232,6 +232,25 @@ import Testing
         #expect(listed.names.isEmpty && listed.examined == ClaudeCodeTranscriptLedger.maxNames)
     }
 
+    /// A name comes out whole whatever its length, up to the 255 bytes a file name may have, and in any script: each
+    /// is read at its own length (`d_namlen`), never as the 1024 bytes `d_name` declares, which ran past `readdir`'s
+    /// buffer for the last entry in it (AddressSanitizer: heap-buffer-overflow, in the test above).
+    @Test func entryNamesAreReadAtTheirOwnLength() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(
+            path: "agneta-names-\(UUID())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let names = (1...255).map { String(repeating: "n", count: $0) } + ["åäö-名前.jsonl"]
+        for name in names {
+            #expect(
+                FileManager.default.createFile(
+                    atPath: folder.appending(path: name).path(percentEncoded: false), contents: nil))
+        }
+        let fd = open(folder.path(percentEncoded: false), O_RDONLY | O_DIRECTORY)
+        defer { close(fd) }
+        #expect(EngineFiles.names(in: fd, limit: 1000).names == names.sorted())
+    }
+
     static let adapter = ClaudeCodeAdapter(
         executable: URL(filePath: "/x"), cli: InstalledCLI(path: URL(filePath: "/y"), version: nil, source: "path"))
 

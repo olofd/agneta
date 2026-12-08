@@ -54,12 +54,20 @@ enum EngineFiles {
         var examined = 0
         while examined < limit, let entry = readdir(directory) {
             examined += 1
-            let name = withUnsafeBytes(of: entry.pointee.d_name) {
-                String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
-            }
+            let name = Self.name(of: entry)
             if name != "." && name != ".." && keep(name) { names.append(name) }
         }
         return (names.sorted(), examined)
+    }
+
+    /// A directory entry's name: its `d_namlen` bytes, read where they are. `readdir` packs entries at their own
+    /// length, so the last in its buffer can end well before `d_name`'s 1024 bytes would: copying the field
+    /// (`entry.pointee.d_name`) read past the buffer (AddressSanitizer: heap-buffer-overflow, 0.10.0).
+    static func name(of entry: UnsafePointer<dirent>) -> String {
+        let raw = UnsafeRawPointer(entry)
+        let length = raw.loadUnaligned(fromByteOffset: MemoryLayout<dirent>.offset(of: \.d_namlen)!, as: UInt16.self)
+        let start = raw + MemoryLayout<dirent>.offset(of: \.d_name)!
+        return String(decoding: UnsafeRawBufferPointer(start: start, count: Int(length)), as: UTF8.self)
     }
 
     /// Up to `count` new bytes of a regular file from `offset`; nil when it's no longer one. Never blocks: the file

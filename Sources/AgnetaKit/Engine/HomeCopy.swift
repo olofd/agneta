@@ -80,13 +80,15 @@ enum HomeCopy {
     /// The names in an open folder (its own descriptor is left open).
     private static func list(_ fd: Int32) -> [String] {
         let copy = dup(fd)
-        guard copy >= 0, let stream = fdopendir(copy) else { return [] }
+        guard copy >= 0 else { return [] }
+        guard let stream = fdopendir(copy) else {
+            close(copy)
+            return []
+        }
         defer { closedir(stream) }
         var names: [String] = []
         while let item = readdir(stream) {
-            let name = withUnsafeBytes(of: item.pointee.d_name) {
-                String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
-            }
+            let name = EngineFiles.name(of: item)
             if name != "." && name != ".." { names.append(name) }
         }
         return names
