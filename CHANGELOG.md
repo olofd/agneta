@@ -2,6 +2,15 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
+## Unreleased
+
+**For you**
+
+- **ChatGPT plans run Agneta's own Codex.** Agneta downloads the Codex it's pinned to and checked against (0.174.0) when a ChatGPT plan is in use, even if you have Codex installed yourself, so every task runs the same, tested version. To use your own instead, choose it in Settings → Engines. Codex 0.172 or later is needed.
+- **Codex installed in `~/.codex` works in every task.** An app that kept `~/.codex` out of its tasks also hid the Codex installed there from the engine, and every task failed with "Codex can't reach chatgpt.com". An engine's own program now stays readable whatever a task's access denies, and nothing else in that folder does.
+- **Up-to-date engines:** Goose 1.62.0, OpenCode 2.4.6, Claude Code's adapter 0.115.1, Codex's adapter 2.13.0 on Node.js 24.23.0.
+- `agneta-diag denials <task>` lists what a sandbox refused while a task ran, from macOS's own reports: an engine often reports only the consequence. [Diagnostics](https://github.com/olofd/agneta/blob/main/docs/DIAGNOSTICS.md#agneta-diag)
+
 ## 0.9.2 (2026-12-08)
 
 **For you**
