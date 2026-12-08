@@ -61,9 +61,11 @@ public struct OpenCodeAdapter: EngineAdapter {
         }
         // `opencode acp` starts a private `opencode serve` on loopback and talks to it (measured: without
         // listening there it exits with "Standalone server exited before reporting readiness").
-        return EngineLaunch(
+        var launch = EngineLaunch(
             executable: executable, arguments: ["acp"], environment: environment, writable: [],
             readable: [executable.deletingLastPathComponent()], stateRoot: stateRoot, ownLoopbackServer: true)
+        launch.programs = [executable.deletingLastPathComponent()]
+        return launch
     }
 
     /// OpenCode's v2 configuration for one session.

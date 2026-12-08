@@ -144,6 +144,26 @@ public struct EngineLaunch: Sendable {
     public var toolWritable: [URL] = []
     /// Folders made for this engine outside its home (a short temp folder), removed when it ends.
     public var temporary: [URL] = []
+    /// The engine's own programs (its binary, runtime and adapter, the user's CLI it drives), each a program's own
+    /// folder (`programFolder`): readable whatever the session's policy or developer access denies, since the engine
+    /// can't run without them. Measured: an app that denied `~/.codex` hid the Codex installed there, and every HTTPS
+    /// request it made failed as a connection error.
+    public var programs: [URL] = []
+
+    /// `programs` without the home folder or a folder holding it (a program kept straight in the home folder): allowed
+    /// back, one would undo every denial inside the home folder.
+    public func programs(outside home: URL) -> [URL] {
+        programs.filter { $0.realFileURL.pathComponents.count > 1 && !home.realFileURL.isInside($0.realFileURL) }
+    }
+
+    /// The folder a program comes in: its package's, when it's one (Codex's standalone install keeps `bin/codex` beside
+    /// `codex-package.json`, its helpers and resources), else the binary's own folder.
+    public static func programFolder(_ executable: URL) -> URL {
+        let folder = executable.deletingLastPathComponent()
+        let package = folder.deletingLastPathComponent()
+        let marker = package.appending(path: "codex-package.json").path(percentEncoded: false)
+        return FileManager.default.fileExists(atPath: marker) ? package : folder
+    }
 }
 
 /// One engine's per-call usage, read from its own records. Rows use these keys: `row`, `created`,

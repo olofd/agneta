@@ -175,6 +175,12 @@ public struct CodexAdapter: EngineAdapter {
         var launch = EngineLaunch(
             executable: node, arguments: [script.path(percentEncoded: false)], environment: environment,
             writable: writable, readable: readable, stateRoot: codexHome)
+        // Codex's own folder too, wherever it's installed: the standalone installer puts it in `~/.codex`, which apps
+        // and developer access deny.
+        launch.programs = [
+            EngineLaunch.programFolder(node), script.deletingLastPathComponent().deletingLastPathComponent(),
+            EngineLaunch.programFolder(cli.path)
+        ]
         // What Codex trusts at its next start, though in the folder it writes: a session that could write them would
         // give later sessions its instructions, skills, rules or tool servers.
         launch.readOnly = Self.trustedFiles.map { codexHome.appending(path: $0) }

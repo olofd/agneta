@@ -470,6 +470,7 @@ public actor EngineSupervisor: EngineSource {
                     + [configuration.shellTool.deletingLastPathComponent()] + launch.readable,
                 loopbackPorts: ports, remotePorts: [443])
             profile.readOnly = policy.readOnly + launch.readOnly
+            profile.programs = launch.programs(outside: userHome)
             profile.verbatim = policy.checkedPaths.union(owned)
             profile.literalRoots = trusted
             profile.ownLoopbackServer = launch.ownLoopbackServer

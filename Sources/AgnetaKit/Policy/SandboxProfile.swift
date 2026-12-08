@@ -41,6 +41,9 @@ public struct SandboxProfile: Sendable {
     public var exceptions: [URL] = []
     /// Folders allowed back for reading only, in the outer layer: a program or sign-in inside a folder developer access keeps out.
     public var readExceptions: [URL] = []
+    /// The engine's own programs (EngineLaunch.programs): read-only, allowed back after every denial, the policy's
+    /// included, so none hides what the engine runs.
+    public var programs: [URL] = []
     /// Any TCP host and port (developer access), beyond `remotePorts`.
     public var anyRemote = false
     /// Developer access: commands may use the Security service too, which TLS certificate checks need.
@@ -188,12 +191,12 @@ public struct SandboxProfile: Sendable {
     public func render() -> String {
         let writableRules = writable.map { "(subpath \(quote($0)))" }
         // Reading a folder's contents needs it to be allowed; listing the way there needs its ancestors.
-        let allowedReads = (writable + readable + readOnly + Self.systemReadable)
+        let allowedReads = (writable + readable + readOnly + programs + Self.systemReadable)
             .flatMap { ["(require-not (subpath \(quote($0))))", "(require-not (path-ancestors \(quote($0))))"] }
             .joined(separator: " ")
         // Programs run only from where reading is allowed: one in a folder it can't read (another project's tools,
         // the user's own scripts) stays out of reach too (measured: exec didn't need read access).
-        let allowedExec = (writable + readable + readOnly + Self.systemReadable).map {
+        let allowedExec = (writable + readable + readOnly + programs + Self.systemReadable).map {
             "(require-not (subpath \(quote($0))))"
         }.joined(separator: " ")
         var rules = [
@@ -228,6 +231,7 @@ public struct SandboxProfile: Sendable {
             for path in denialPaths(folder) { deny("(subpath \(path))") }
         }
         for folder in exceptions { allowBack(folder, write: true) }
+        for folder in programs { allowBack(folder, write: false) }
         // Last, so no exception (a session's folder allowed back inside a denied one) makes these writable again.
         for folder in readOnly {
             for path in denialPaths(folder) { rules.append("(deny file-write* (subpath \(path)))") }

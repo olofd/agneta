@@ -22,6 +22,7 @@ public struct GooseAdapter: EngineAdapter {
         var paths: [URL] = []
         var writable: [URL] = []
         var readable: [URL] = [executable.deletingLastPathComponent()]
+        var programs = readable
         let setup = context.provider
         switch setup.kind {
         case .openAI:
@@ -50,6 +51,7 @@ public struct GooseAdapter: EngineAdapter {
             }
             writable += subscription.credentialFolders
             readable += subscription.runtimeFolders
+            programs += subscription.runtimeFolders
             readable.append(
                 FileManager.default.homeDirectoryForCurrentUser.appending(
                     path: "Library/Keychains", directoryHint: .isDirectory))
@@ -60,9 +62,11 @@ public struct GooseAdapter: EngineAdapter {
         let launch = GooseLaunch(executable: executable, home: context.home, provider: provider, paths: paths)
         try launch.prepare()
         if setup.subscription?.route == .claudeCode { try ClaudeCodeSignIn.linkKeychains(into: context.home) }
-        return EngineLaunch(
+        var engine = EngineLaunch(
             executable: executable, arguments: [], environment: launch.environment(),
             writable: writable, readable: readable, stateRoot: launch.gooseRoot)
+        engine.programs = programs
+        return engine
     }
 
     /// The app's MCP servers plus only the built-ins the policy allows, narrowed by its `builtins`. Nothing from the

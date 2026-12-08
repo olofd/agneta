@@ -84,6 +84,8 @@ public struct ClaudeCodeAdapter: EngineAdapter {
         var launch = EngineLaunch(
             executable: executable, arguments: [], environment: environment, writable: writable, readable: readable,
             stateRoot: config)
+        // The user's Claude Code too, wherever it's installed (a local install is in `~/.claude`, which apps deny).
+        launch.programs = [executable.deletingLastPathComponent(), Self.bundle(of: cli.path)]
         if let brokered {
             launch.toolWritable = [brokered.temp]
             launch.temporary = [brokered.temp]
