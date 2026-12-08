@@ -28,16 +28,31 @@ public struct SessionPolicy: Sendable, Equatable {
         public var maxTurns: Int
         public var maxSeconds: Int
         public var maxCostUSD: Double?
+        /// The model's output within one prompt, in tokens, summed over its calls as the engine records them.
+        public var maxOutputTokens: Int?
 
         public static let `default` = Limits(maxTurns: 200, maxSeconds: 4 * 3600, maxCostUSD: nil)
 
+        public init(maxTurns: Int, maxSeconds: Int, maxCostUSD: Double?, maxOutputTokens: Int? = nil) {
+            self.maxTurns = maxTurns
+            self.maxSeconds = maxSeconds
+            self.maxCostUSD = maxCostUSD
+            self.maxOutputTokens = maxOutputTokens
+        }
+
         /// The first limit a running prompt has passed, with the limit's value, or nil.
         /// `maxTurns` counts the model's turns within one prompt (its calls to the model);
-        /// `maxSeconds` is the prompt's wall time; `maxCostUSD` the task's known cost so far.
-        public func breached(seconds: Double, modelCalls: Int, cost: Double) -> (limit: String, value: JSONValue)? {
+        /// `maxSeconds` is the prompt's wall time; `maxCostUSD` the task's known cost so far; `maxOutputTokens` the
+        /// prompt's output tokens so far.
+        public func breached(seconds: Double, modelCalls: Int, cost: Double, outputTokens: Int = 0) -> (
+            limit: String, value: JSONValue
+        )? {
             if seconds > Double(maxSeconds) { return ("maxSeconds", .int(Int64(maxSeconds))) }
             if modelCalls > maxTurns { return ("maxTurns", .int(Int64(maxTurns))) }
             if let maxCostUSD, cost > maxCostUSD { return ("maxCostUSD", .double(maxCostUSD)) }
+            if let maxOutputTokens, outputTokens > maxOutputTokens {
+                return ("maxOutputTokens", .int(Int64(maxOutputTokens)))
+            }
             return nil
         }
     }
@@ -230,9 +245,11 @@ extension SessionPolicy {
         var limits = Limits.default
         if let raw = value["limits"] {
             // Known limits only, as numbers; anything else is refused rather than ignored.
-            guard let fields = raw.objectValue, Set(fields.keys).isSubset(of: ["maxTurns", "maxSeconds", "maxCostUSD"])
+            guard let fields = raw.objectValue,
+                Set(fields.keys).isSubset(of: ["maxTurns", "maxSeconds", "maxCostUSD", "maxOutputTokens"])
             else {
-                throw PolicyRejection(field: "limits", reason: "expected maxTurns, maxSeconds and maxCostUSD")
+                throw PolicyRejection(
+                    field: "limits", reason: "expected maxTurns, maxSeconds, maxCostUSD and maxOutputTokens")
             }
             func number(_ key: String) throws -> Double? {
                 guard let field = fields[key] else { return nil }
@@ -253,6 +270,7 @@ extension SessionPolicy {
             }
             if let turns = try whole("maxTurns") { limits.maxTurns = turns }
             if let seconds = try whole("maxSeconds") { limits.maxSeconds = seconds }
+            limits.maxOutputTokens = try whole("maxOutputTokens")
             if let cost = try number("maxCostUSD") {
                 guard cost.isFinite else {
                     throw PolicyRejection(field: "limits", reason: "maxCostUSD must be a finite number")

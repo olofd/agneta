@@ -21,9 +21,9 @@ public struct ClaudeCodeAdapter: EngineAdapter {
     public var id: String { "claude-code" }
     public var displayName: String { "Claude Code" }
     public var capabilities: EngineCapabilities {
-        // Instructions go in at session start (`_meta.systemPrompt`); fork is native to the adapter but not yet wired.
+        // Instructions go in at session start (`_meta.systemPrompt`); fork is claude-agent-acp's own `session/fork`.
         EngineCapabilities(
-            steer: true, fork: false, instructionsBetweenTurns: false, processPerSession: true, cost: .turnEnd,
+            steer: true, fork: true, instructionsBetweenTurns: false, processPerSession: true, cost: .turnEnd,
             runsOwnTools: true)
     }
 
@@ -59,6 +59,12 @@ public struct ClaudeCodeAdapter: EngineAdapter {
                     path: "Library/Keychains", directoryHint: .isDirectory))
         case .anthropic:
             config = home.appending(path: "claude", directoryHint: .isDirectory)
+            // What Claude Code acts on from its config (settings and their hooks, helpers and environment, CLAUDE.md,
+            // skills, commands, agents): an earlier engine of this home (a resumed task) or a seeded fork's copy may
+            // have written it. Cleared before every start, and read-only to the engine (below), as on a plan.
+            for name in ClaudeCodeSignIn.trustedSettings {
+                try? FileManager.default.removeItem(at: config.appending(path: name))
+            }
             environment["ANTHROPIC_API_KEY"] = context.provider.apiKey ?? ""
             if let base = context.provider.baseURL { environment["ANTHROPIC_BASE_URL"] = base }
         case .openAI, .chatGPT:
@@ -103,9 +109,7 @@ public struct ClaudeCodeAdapter: EngineAdapter {
         }
         // Settings Claude Code reads when Agneta runs it outside any sandbox (sign-in, its status, sign-out): a helper
         // command or environment there would run as the user. Never written by its engines; cleared before those runs.
-        if context.provider.kind == .claudeCode {
-            launch.readOnly += ClaudeCodeSignIn.trustedSettings.map { config.appending(path: $0) }
-        }
+        launch.readOnly += ClaudeCodeSignIn.trustedSettings.map { config.appending(path: $0) }
         return launch
     }
 
@@ -372,6 +376,29 @@ public struct ClaudeCodeAdapter: EngineAdapter {
     /// 2.1.326 (behind a gateway too since 2.1.304, Claude Code's docs say; an older version there loads them up front).
     public func appToolsUpfront(_ policy: SessionPolicy, kind: AccountKind?) -> Bool? { policy.appTools == .always }
 
+    /// A native fork (`session/fork`): the source's id, with everything a new session gets.
+    public func forkSession(
+        _ engineSession: String, cwd: URL, servers: [JSONValue], policy: SessionPolicy, instructions: String?
+    ) -> EngineRequest? {
+        EngineRequest(
+            "session/fork",
+            newSession(cwd: cwd, servers: servers, policy: policy, title: nil, instructions: instructions).setting(
+                "sessionId", to: .string(engineSession)))
+    }
+    /// With an Anthropic key the transcripts are in the engine's own home (`claude`), a plan's in its account's: only
+    /// the source's transcript and its subagents' folder are copied, never the config that would act on them.
+    public func forkSeed(kind: AccountKind, session: String, cwd: URL) -> [String]? {
+        guard kind != .claude else { return nil }
+        let folder = "claude/projects/\(Self.projectFolder(cwd))"
+        return ["\(folder)/\(session).jsonl", "\(folder)/\(session)"]
+    }
+    /// A Claude Code engine reads only its own folder's transcripts (the account's others are denied to it), so the
+    /// fork works in the folder the task worked in.
+    public func forkRefusal(source: URL?, cwd: URL) -> String? {
+        guard let source, Self.projectFolder(source) != Self.projectFolder(cwd) else { return nil }
+        return
+            "Claude Code forks a task in the folder it worked in (\(source.path(percentEncoded: false))): fork it without another cwd"
+    }
     public func exportSession(_ engineSession: String) -> EngineRequest? { nil }
     public func importSession(_ exported: JSONValue) -> EngineRequest? { nil }
     public func importedSession(_ result: JSONValue) -> String? { nil }

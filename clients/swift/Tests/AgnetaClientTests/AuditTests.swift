@@ -48,6 +48,28 @@ import Testing
         if let prompt { host.transport.reply(prompt, result: ["stopReason": "end_turn"]) }
         _ = try await turn.result
     }
+    @Test func aNamedSteerCarriesItsMessageId() async throws {
+        let host = StandIn(), client = try host.client()
+        defer { client.close() }
+        _ = try await client.connect()
+        let session = try await client.newSession()
+        var prompt: JSONValue?
+        var steered: JSONValue?
+        host.overrides = { method, message, socket in
+            if method == "session/prompt" { prompt = message; return true }
+            if method == "agneta/steer" {
+                steered = message
+                socket.reply(message, result: ["delivery": "accepted", "runId": .null, "messageId": "m-1"])
+                return true
+            }
+            return false
+        }
+        let turn = try session.prompt("Start", options: .init(timeout: 2))
+        #expect(try await turn.steer("More", messageId: "m-1")["messageId"] == "m-1")
+        #expect(steered?["params"]?["messageId"] == "m-1")
+        if let prompt { host.transport.reply(prompt, result: ["stopReason": "end_turn"]) }
+        _ = try await turn.result
+    }
     @Test func outboundFramesCannotOvertakeASuspendedSend() async throws {
         let socket = ScriptedTransport(), connection = try await Connection.open(transport: socket)
         defer { connection.close() }

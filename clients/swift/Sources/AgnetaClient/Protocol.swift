@@ -64,8 +64,11 @@ public struct PolicyLimits: Codable, Sendable, Equatable {
     public var maxTurns: Int?
     public var maxSeconds: Double?
     public var maxCostUSD: Double?
-    public init(maxTurns: Int? = nil, maxSeconds: Double? = nil, maxCostUSD: Double? = nil) {
+    /// The model's output within one prompt, in tokens, over all its calls; past it the turn stops as `max_tokens`.
+    public var maxOutputTokens: Int?
+    public init(maxTurns: Int? = nil, maxSeconds: Double? = nil, maxCostUSD: Double? = nil, maxOutputTokens: Int? = nil) {
         self.maxTurns = maxTurns; self.maxSeconds = maxSeconds; self.maxCostUSD = maxCostUSD
+        self.maxOutputTokens = maxOutputTokens
     }
 }
 

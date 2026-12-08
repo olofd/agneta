@@ -29,7 +29,9 @@ let package = Package(
         .target(name: "AgnetaClient", path: "clients/swift/Sources/AgnetaClient"),
         // Its tests run in its own package (swift test --package-path clients/swift), as CI does: in the host's
         // suite they doubled the load its timing tests run under.
-        .target(name: "AgnetaKit", dependencies: [.product(name: "GRDB", package: "GRDB.swift")]),
+        .target(name: "AgnetaKit", dependencies: ["CAgnetaSandbox", .product(name: "GRDB", package: "GRDB.swift")]),
+        // libSystem's variadic sandbox_check, called from C with its real prototype (ProcessFacts.isSandboxed).
+        .target(name: "CAgnetaSandbox"),
         .executableTarget(name: "agneta-probe", dependencies: ["AgnetaKit"]),
         // GOOSE_SHELL inside engines: forwards commands to Agneta's tool broker. No dependencies.
         .executableTarget(name: "agneta-shell"),

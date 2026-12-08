@@ -24,7 +24,7 @@ public struct CodexAdapter: EngineAdapter {
     public var displayName: String { "Codex" }
     public var capabilities: EngineCapabilities {
         EngineCapabilities(
-            steer: true, fork: false, instructionsBetweenTurns: false, processPerSession: true, cost: .none,
+            steer: true, fork: true, instructionsBetweenTurns: false, processPerSession: true, cost: .none,
             runsOwnTools: true)
     }
 
@@ -404,6 +404,19 @@ public struct CodexAdapter: EngineAdapter {
             """
     }
 
+    /// A native fork (`session/fork`): the source's id, with everything a new session gets.
+    public func forkSession(
+        _ engineSession: String, cwd: URL, servers: [JSONValue], policy: SessionPolicy, instructions: String?
+    ) -> EngineRequest? {
+        EngineRequest(
+            "session/fork",
+            newSession(cwd: cwd, servers: servers, policy: policy, title: nil, instructions: instructions).setting(
+                "sessionId", to: .string(engineSession)))
+    }
+    /// With an OpenAI key the rollouts are in the engine's own CODEX_HOME (`codex`); a ChatGPT plan's are in its account's.
+    public func forkSeed(kind: AccountKind, session: String, cwd: URL) -> [String]? {
+        kind == .chatGPT ? nil : ["codex"]
+    }
     public func exportSession(_ engineSession: String) -> EngineRequest? { nil }
     public func importSession(_ exported: JSONValue) -> EngineRequest? { nil }
     public func importedSession(_ result: JSONValue) -> String? { nil }

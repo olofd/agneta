@@ -174,6 +174,11 @@ extension UsageLedger {
 
 extension EngineAdapter {
     public func prepareSession(_ engineSession: String) -> [EngineRequest] { [] }
+    public func forkSession(
+        _ engineSession: String, cwd: URL, servers: [JSONValue], policy: SessionPolicy, instructions: String?
+    ) -> EngineRequest? { nil }
+    public func forkSeed(kind: AccountKind, session: String, cwd: URL) -> [String]? { nil }
+    public func forkRefusal(source: URL?, cwd: URL) -> String? { nil }
     public func loadSession(
         _ engineSession: String, cwd: URL, servers: [JSONValue], policy: SessionPolicy, instructions: String?
     ) -> JSONValue {
@@ -241,6 +246,18 @@ public protocol EngineAdapter: Sendable {
     /// The tool behind a tool_call update: its name, its server (as the app named it), the model response.
     func toolIdentity(in update: JSONValue) -> (tool: String?, server: String?, message: String?)
 
+    /// Fork, natively: the engine's own `session/fork`, sent to a fresh engine started with the fork's policy, which
+    /// creates a new session with a copy of `engineSession`'s conversation (Claude Code, Codex, OpenCode). Nil: the
+    /// engine forks by export and import instead (below).
+    func forkSession(
+        _ engineSession: String, cwd: URL, servers: [JSONValue], policy: SessionPolicy, instructions: String?
+    ) -> EngineRequest?
+    /// What of the source's engine home (relative paths) a native fork's fresh home starts with, where the engine keeps
+    /// a task's conversation in its own home on this kind of account: `session` (the engine's id) worked in `cwd`. Nil
+    /// where the account's folder holds it.
+    func forkSeed(kind: AccountKind, session: String, cwd: URL) -> [String]?
+    /// Why the engine can't fork a task saved in `source` (its folder) into `cwd`, or nil.
+    func forkRefusal(source: URL?, cwd: URL) -> String?
     /// Fork: export a session's conversation, import it as a new session, and read the new id.
     func exportSession(_ engineSession: String) -> EngineRequest?
     func importSession(_ exported: JSONValue) -> EngineRequest?

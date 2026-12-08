@@ -62,7 +62,7 @@ let served = ["dev"] + (claudeAccount.isEmpty ? [] : ["claude"]) + (chatgptAccou
 let runtime = try await AgnetaRuntime(
     .init(
         store: AgnetaStore(root: root), shellTool: shellTool,
-        appWorkspaces: workspaces, engineLoopbackPorts: modelPorts)
+        appWorkspaces: workspaces, engineLoopbackPorts: modelPorts, ownPorts: [Int(port), Int(port) + 2])
 ) { request in
     let who =
         request.peer.map { "\($0.identifier ?? "unsigned") team \($0.team ?? "none") valid \($0.valid) pid \($0.pid)" }

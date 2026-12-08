@@ -42,6 +42,11 @@ public actor Router {
         public var countsAs: String?
         /// Whose usage this grant's tasks count toward (AppMeter).
         public var meter: String { countsAs ?? id }
+        /// A developer script grant's own facts (ScriptGrants), nil for an app the user paired. Kept in memory only: it
+        /// is never saved, and ends with its script's process.
+        public var script: ScriptGrant?
+        /// Saved across launches: a remembered grant the user approved, never a script grant.
+        public var saved: Bool { remembered && script == nil }
 
         public init(
             id: String = UUID().uuidString, app: String, identifier: String? = nil, team: String? = nil,
@@ -80,6 +85,8 @@ public actor Router {
         public var resumed = false
         /// The mode it runs in, as the app was told (`_meta.agneta.sandbox`).
         public var sandbox: Sandbox = .contained
+        /// The developer script grant it runs under, if any (ScriptGrants).
+        public var scriptGrant: String?
     }
 
     /// How a session ended.
@@ -123,6 +130,11 @@ public actor Router {
         /// An app, paired or not, asked Agneta to help the user connect a provider (`agneta/setup`): the host shows its
         /// add-provider window naming the app, narrowed to `kind` when given.
         case setupRequested(app: String, kind: AccountKind?)
+        /// Agneta Dev granted a developer script access without asking (ScriptGrants), or refused it (`reason`, one
+        /// sentence), or a grant ended. Never with its token.
+        case scriptGrantStarted(ScriptGrant)
+        case scriptGrantRefused(name: String, checkout: String, pid: Int32, reason: String)
+        case scriptGrantEnded(ScriptGrant, ScriptGrantEnd)
     }
 
     /// How an account's engine runs tools. Goose's own tools go through Agneta's broker;
@@ -242,10 +254,29 @@ public actor Router {
         /// Result tool calls in progress, by the engine's call id: the result each submits, for tagging its updates
         /// (later updates of a call may not say which tool it is).
         var resultCalls: [String: String] = [:]
+        /// The steering messages the app named (`agneta/steer` `messageId`): in flight, with the retries waiting for its
+        /// outcome, or delivered, with the answer (the last `steersKept`, oldest forgotten first).
+        var steers: [String: SteerState] = [:]
+        var steerOrder: [String] = []
+        mutating func noteSteered(_ id: String, _ result: JSONValue) {
+            steers[id] = .delivered(result)
+            steerOrder.append(id)
+            while steerOrder.count > Router.steersKept { steers[steerOrder.removeFirst()] = nil }
+        }
         /// New every time a session is registered. Work that waited (a load, a fork, a prompt) checks it before
         /// touching the session again: meanwhile the session may have ended, or been reopened under the same id.
         let generation = UUID()
     }
+
+    enum SteerState {
+        case inFlight
+        case delivered(JSONValue)
+    }
+    /// Retries of a named steering message waiting for the first send's outcome, by session and message id: kept
+    /// apart from the session, so they're answered even if it ends or reopens meanwhile.
+    var steerWaiters: [String: [CheckedContinuation<Result<JSONValue, RPCError>, Never>]] = [:]
+    /// How many delivered steering ids a session remembers.
+    static let steersKept = 256
 
     var accounts: [String: (label: String, runner: ToolRunner, kind: AccountKind, billing: String)] = [:]
     /// Accounts whose engine said they need signing in again, until they're served again.
@@ -364,6 +395,24 @@ public actor Router {
     var pairing: [UUID: UUID] = [:]
     /// "Allow Once" grants' token hashes, by the connection that paired: they end with it.
     var onceTokens: [UUID: String] = [:]
+    /// The checkouts whose scripts get a grant without asking (ScriptGrants); nil where it isn't offered (the released
+    /// Agneta), and then `agneta/scriptGrant` is an unknown method.
+    var developerCheckouts: [DeveloperCheckout]?
+    var scriptGrantLookup = ScriptGrantLookup.system
+    /// Live script grants by id, with what ends them.
+    var scriptGrants: [String: LiveScriptGrant] = [:]
+    /// When the log last heard of a refused script grant, for at most a few a minute.
+    var refusalTimes: [Date] = []
+    /// When the kernel was last asked about script grant requests, for a few every ten seconds.
+    var scriptGrantScans: [Date] = []
+    /// Processes whose grant the user revoked, as instances: refused for as long as they live.
+    var revokedScripts: Set<ToolReach.Instance> = []
+    struct LiveScriptGrant {
+        var grant: ScriptGrant
+        var instance: ToolReach.Instance
+        var stopWatching: @Sendable () -> Void
+        var expiry: Task<Void, Never>
+    }
     let commit: Commit?
 
     public init(
@@ -445,7 +494,7 @@ public actor Router {
     /// sessions get it (`apply`), and the host hears it.
     func change(grant id: String, andItsAllowOnce: Bool, _ edit: (inout Grant) -> Void) async throws {
         var written: (hash: String, grant: Grant)?
-        if let commit, let (hash, held) = tokens.first(where: { $0.value.id == id && $0.value.remembered }) {
+        if let commit, let (hash, held) = tokens.first(where: { $0.value.id == id && $0.value.saved }) {
             var saved = held
             edit(&saved)
             try await commit(hash, saved, nil)
@@ -458,7 +507,8 @@ public actor Router {
             edit(&current)
             tokens[hash] = current
             changed[current.id] = current
-            onEvent(.grantChanged(tokenHash: hash, grant: current))
+            // A script grant is never saved or listed: its own events tell the host about it.
+            if current.script == nil { onEvent(.grantChanged(tokenHash: hash, grant: current)) }
         }
         let stops = applyAccess(changed)
         // A concurrent edit can change the remembered grant during the first write. Save the merged version without
@@ -828,11 +878,13 @@ public actor Router {
         for stop in stops { await stop.value }
     }
 
-    private func beginStop(_ id: String, byLimit hit: LimitHit? = nil, reach: String? = nil) -> Task<Void, Never>? {
+    private func beginStop(
+        _ id: String, byLimit hit: LimitHit? = nil, reach: String? = nil, by other: String? = nil, reason: String? = nil
+    ) -> Task<Void, Never>? {
         guard let session = sessions[id] else { return nil }
         if let stop = session.stopping { return stop }
         let stop = Task {
-            await finishStop(id, session: session, byLimit: hit, reach: reach)
+            await finishStop(id, session: session, byLimit: hit, reach: reach, by: other, reason: reason)
         }
         sessions[id]?.stopping = stop
         return stop
@@ -840,14 +892,20 @@ public actor Router {
 
     /// Stops a session: by the user, by a limit the user set for its app (`byLimit`), which the app hears as
     /// `stoppedBy: "limit"` with the limit, and its running prompt's answer names, or because a socket or port it
-    /// reaches is no longer served by its app (`reach`, the reason: `stoppedBy: "reach"`).
-    func stop(_ id: String, byLimit hit: LimitHit?, reach: String? = nil) async {
-        await beginStop(id, byLimit: hit, reach: reach)?.value
+    /// reaches is no longer served by its app (`reach`, the reason: `stoppedBy: "reach"`), or by something else that
+    /// names itself (`by`, with its `reason`: a script grant that ended is `stoppedBy: "grant"`).
+    func stop(
+        _ id: String, byLimit hit: LimitHit?, reach: String? = nil, by other: String? = nil, reason: String? = nil
+    ) async {
+        await beginStop(id, byLimit: hit, reach: reach, by: other, reason: reason)?.value
     }
 
-    private func finishStop(_ id: String, session: Session, byLimit hit: LimitHit?, reach: String?) async {
+    private func finishStop(
+        _ id: String, session: Session, byLimit hit: LimitHit?, reach: String?, by other: String?, reason: String?
+    ) async {
         guard current(id, session.generation) else { return }
-        let by: JSONValue = reach != nil ? "reach" : hit == nil ? "user" : "limit"
+        let by: JSONValue = other.map(JSONValue.string) ?? (reach != nil ? "reach" : hit == nil ? "user" : "limit")
+        let reach = reach ?? reason
         var record: [String: JSONValue] = ["event": "stop", "by": by]
         if let reach { record["reason"] = .string(reach) }
         traces?.session(id)?.writer.record("lifecycle", record)

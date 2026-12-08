@@ -75,6 +75,14 @@ extension Router {
     func requestAccess(
         _ appID: UUID, grant: Grant, port: Int?, serverPort: Int?, params: JSONValue?
     ) async -> Result<JSONValue, RPCError> {
+        // A script grant's bounds are its checkout's entry in Settings → Developer: nothing widens it from here.
+        if grant.script != nil {
+            return .failure(
+                RPCError(
+                    code: -32002,
+                    message:
+                        "A developer script's grant can't ask for more: change its checkout in Settings → Developer"))
+        }
         let asked: GrantScope.Request
         do {
             asked = try GrantScope.requested(params?["scope"], context: context, known: Set(catalog.entries.keys))

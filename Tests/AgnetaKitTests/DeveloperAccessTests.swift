@@ -690,3 +690,105 @@ import Testing
         #expect(secrets.contains("/Users/someone/" + path), "\(path)")
     }
 }
+
+/// Agneta's own ports stay closed to a developer command on every address form (the IPv4-mapped one too, which any-host
+/// TCP otherwise lets through), while another loopback port answers on each.
+@Test func agnetasPortsStayClosedOnEveryAddress() throws {
+    let agneta = try Listener(), other = try Listener()
+    var profile = SandboxProfile(
+        kind: .tool, writable: [FileManager.default.temporaryDirectory.realFileURL], denied: [])
+    profile.developer = true
+    profile.anyRemote = true
+    profile.allLoopback = true
+    profile.closedPorts = [agneta.port]
+    let script = """
+        /usr/bin/python3 -I -c '
+        import socket
+        for name, family, host in [("v4", socket.AF_INET, "127.0.0.1"), ("any", socket.AF_INET, "0.0.0.0"),
+                                   ("mapped", socket.AF_INET6, "::ffff:127.0.0.1")]:
+            for label, port in [("agneta", \(agneta.port)), ("other", \(other.port))]:
+                s = socket.socket(family, socket.SOCK_STREAM); s.settimeout(3)
+                try:
+                    s.connect((host, port)); print(label + "-" + name + "=yes")
+                except Exception: print(label + "-" + name + "=no")
+                s.close()'
+        """
+    let process = Process()
+    process.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
+    process.arguments = ["-p", profile.render(), "/bin/sh", "-c", script]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    try process.run()
+    process.waitUntilExit()
+    let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    for form in ["v4", "any", "mapped"] {
+        #expect(out.contains("agneta-\(form)=no"), "\(form): \(out)")
+        #expect(out.contains("other-\(form)=yes"), "\(form): \(out)")
+    }
+}
+
+/// What git would run later stays read-only in the repositories a session's folders held when it started: hooks,
+/// settings, `commondir`, a worktree's pointers, and `.git` itself can't be moved aside. Everyday git still works:
+/// commits, a clone, `git init`, a new worktree, a package manager's checkout.
+@Test func gitKeepsWorkingButWhatItRunsStaysReadOnly() throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-git-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+    ).realFileURL
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    // The selected Xcode's git, as commands get it (SandboxProfile.xcodeTools): `/usr/bin/git` is xcrun's shim.
+    let git = try #require(
+        SandboxProfile.xcodeTools.map { $0 + "/git" }.first { FileManager.default.isExecutableFile(atPath: $0) })
+    func sh(_ script: String, profile: SandboxProfile? = nil) throws -> String {
+        let process = Process()
+        process.executableURL = URL(filePath: profile == nil ? "/bin/sh" : "/usr/bin/sandbox-exec")
+        process.arguments = (profile.map { ["-p", $0.render(), "/bin/sh"] } ?? []) + ["-c", script]
+        process.environment = [
+            "PATH": "/usr/bin:/bin", "HOME": root.path(percentEncoded: false), "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.com"
+        ]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    }
+    let r = root.path(percentEncoded: false)
+    // Before the session: a repository with a worktree and a submodule-like nested repository, and a source to clone.
+    _ = try sh(
+        """
+        set -e; cd '\(r)'; '\(git)' init -q -b main repo; cd repo; echo a > a; '\(git)' add a; '\(git)' commit -qm a
+        '\(git)' worktree add -q ../wt; cd '\(r)'; '\(git)' clone -q --bare repo src.git
+        """)
+    var profile = SandboxProfile(kind: .tool, writable: [root], denied: [])
+    profile.developer = true
+    profile.anyRemote = true
+    profile.git = GitGuard.scan([root])
+    let out = try sh(
+        """
+        check() { name=$1; shift; if why=$("$@" 2>&1); then echo "$name=yes"; else echo "$name=no ${why%%$'\n'*}"; fi; }
+        cd '\(r)'
+        check hook sh -c 'echo x > repo/.git/hooks/pre-commit'
+        check config sh -c 'echo "[core] fsmonitor = x" >> repo/.git/config'
+        check config-cmd '\(git)' -C repo config core.fsmonitor x
+        check commondir sh -c 'echo /tmp > repo/.git/commondir'
+        check wt-commondir sh -c 'echo /tmp > repo/.git/worktrees/wt/commondir'
+        check wt-gitdir sh -c 'echo /tmp > repo/.git/worktrees/wt/gitdir'
+        check wt-pointer sh -c 'echo "gitdir: /tmp" > wt/.git'
+        check move-git mv repo/.git repo/old-git
+        check move-repo mv repo repo2
+        check commit sh -c 'cd repo && echo b > b && '"'"'\(git)'"'"' add b && '"'"'\(git)'"'"' commit -qm b'
+        check clone '\(git)' clone -q src.git clones/c
+        check init '\(git)' init -q fresh
+        check worktree-add '\(git)' -C repo worktree add -q ../wt2
+        check package-checkout '\(git)' clone -q src.git .build/checkouts/dep
+        """, profile: profile)
+    for line in [
+        "hook=no", "config=no", "config-cmd=no", "commondir=no", "wt-commondir=no", "wt-gitdir=no", "wt-pointer=no",
+        "move-git=no", "move-repo=no", "commit=yes", "clone=yes", "init=yes", "worktree-add=yes", "package-checkout=yes"
+    ] {
+        #expect(out.contains(line), "\(line) in \(out)")
+    }
+}

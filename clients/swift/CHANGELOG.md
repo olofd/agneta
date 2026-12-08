@@ -7,6 +7,7 @@
 - `cancel()` on a session that has ended does nothing, as in the TypeScript client, instead of throwing: a Stop button may race the session's end.
 - `traceRecords(_:)` on a task still running ends at its newest record (read again from its last `seq` for more); it threw "Trace pagination did not advance" there.
 - `waitForAgneta(timeout:)` stays `.connecting` while it tries again, once a second after the first 5 s, instead of flipping between `.connecting` and `.disconnected` with every attempt.
+- `PolicyLimits.maxOutputTokens`: the model's output within one prompt, over all its calls; past it the turn stops as `max_tokens`. Needs Agneta 0.10.0.
 - `requestAccess(scope:)` (`agneta/requestAccess`): a paired app asks for more (a provider, an engine, workspace tools, folders, developer access); the user approves in Agneta, and the grant changes in place, with the same token. Returns `RequestAccessResult` (`changed`, `access`, `unmet`); a no throws `.notAllowed`.
 
 The first Swift client: native Foundation WebSockets, pairing and Keychain token storage, access/catalog discovery, guided installation/opening, optional quiet reconnection, sessions and replay, turns with independent replayable streams, policies and MCP registrations, permissions, settings, traces and typed structured results. Raw JSON-RPC remains available, including unknown ACP updates.

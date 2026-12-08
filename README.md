@@ -223,12 +223,13 @@ The `scope` says what your app will need: the most built-in tools, and the user'
        "agneta/trace": {"live": true}}}}
 ← {"jsonrpc": "2.0", "id": 3, "result": {"sessionId": "s_…", "configOptions": […],
    "_meta": {"agneta": {"account": "acct-1", "sandbox": "contained",
-                        "capabilities": {"engine": "claude-code", "steer": true, "fork": false, …}}}}}
+                        "capabilities": {"engine": "claude-code", "steer": true, "fork": true, …}}}}}
 ```
 
 - **Your tools** are an MCP server (Streamable HTTP) that your app runs on loopback, with a fresh bearer per session. Agneta accepts only loopback HTTP servers and masks the bearer in traces. A session with its own engine may reach exactly those ports; app-only sessions on Goose share one engine per account, and OpenCode runs a private server, so those may reach any loopback port. Your tools run in your app, with your app's permissions, not inside Agneta's sandbox.
 - **`tools`** is `app-only` (only your MCP tools), `read` (plus reading files) or `workspace` (plus editing and a shell; confined to `cwd` when contained).
 - **`sandbox`** is `contained` or `developer`, at most what the user chose for your app. Without it, a `workspace` session gets the grant's mode, and developer access is the default: commands reach the internet and read the home folder, as in a terminal, and `network` doesn't apply. Ask for `contained` unless you need that ([Sandbox](docs/APP_PROTOCOL.md#sandbox)). The result's `sandbox` says what the task got.
+- **`limits`** bound each prompt: model calls (`maxTurns`), wall time (`maxSeconds`), output tokens (`maxOutputTokens`, which stops the turn as `max_tokens`), and on engines that report it while a turn runs, the task's cost (`maxCostUSD`).
 - **A policy Agneta can't enforce is refused** with `-32602` and `data.agneta.unenforceable` naming the field. Examples: an unknown field, a folder containing the home folder, a `sandbox` above what the user allowed, or a cost limit on an engine that can't report cost while a turn runs.
 - **`engine`** is optional: without it, the provider's `defaultEngine`. One that's still downloading answers `-32015` with its progress; try again shortly.
 - **`configOptions`** are the engine's own settings. Find the model and reasoning effort by their ACP categories, `model` and `thought_level` (each engine names them differently), and change them with `session/set_config_option`.
@@ -253,14 +254,29 @@ The engine's standard ACP `session/update` notifications arrive unchanged, under
 
 | You want to | Send |
 | --- | --- |
-| Add input to the running turn | `agneta/steer {"sessionId", "prompt"}` |
+| Add input to the running turn | `agneta/steer {"sessionId", "prompt", "messageId"?}`: with your id for the message, a retry isn't delivered twice; `-32010` says no turn took it, so send it as the next prompt |
 | Stop the turn | `session/cancel` (a notification) |
 | Change model or effort between turns | `session/set_config_option {"sessionId", "configId", "value"}` |
 | Change the instructions between turns | `agneta/instructions/set` |
 | Reopen a task after a restart | `session/load` (pass your MCP servers again: bearers are per session) |
-| Ask about a finished task without changing it | `agneta/fork` |
+| Ask about a task without changing it, branch it, or go on from a checkpoint | `agneta/fork` (every engine; read-only unless you send a policy) |
 | Read the task's trace from any point | `agneta/trace/read {"sessionId", "after"}` |
 | End it | `session/close` |
+
+### Developer scripts (Agneta Dev)
+
+A developer's own scripts, run from a checkout on their Mac, can get access without anyone approving each process. List the checkout once in Agneta Dev's Settings → Developer; then a script sends `agneta/scriptGrant` before `initialize`, naming its checkout, its entry script and its pid:
+
+```json
+→ {"jsonrpc": "2.0", "id": 1, "method": "agneta/scriptGrant",
+   "params": {"name": "Example (development)", "kind": "developer-script", "checkout": "/Users/me/src/example",
+              "script": "/Users/me/src/example/tools/check.ts", "pid": 12345,
+              "scope": {"tools": "workspace", "sandbox": "developer", "folders": ["/Users/me/src/example"]}}}
+← {"jsonrpc": "2.0", "id": 1, "result": {"token": "…", "remembered": false, "access": {…}, "unmet": [],
+   "grant": {"id": "sg_…", "appGrant": "sg_…", "checkout": "/Users/me/src/example", "expiresAt": "…"}}}
+```
+
+Agneta checks that the connection is that process's, that it isn't sandboxed (so no task can ask for itself), that it runs from the checkout, and that the scope stays within the checkout and its listed folders; anything else is `-32002` with one sentence saying which. Keep the token in memory only: it ends with the process, a Revoke in Settings, or after a day. The released Agneta answers it as unknown, so a script falls back to pairing. Details: [Developer script grants](docs/APP_PROTOCOL.md#developer-script-grants-agneta-dev).
 
 ### Typed results
 
@@ -297,6 +313,7 @@ When your app needs data rather than prose, declare a JSON Schema when the sessi
 | `agneta/sessionStopped {"stoppedBy": "user"}` | The user pressed Stop in Agneta. Show it as stopped, not as an error |
 | `agneta/sessionStopped {"stoppedBy": "engine"}` | The engine ended on its own; resume the task with `session/load` |
 | `agneta/sessionStopped {"stoppedBy": "limit"}` | A limit ended the session (the policy's, or the spending limit the user set for your app, named in `limit`); load it again to go on, on an engine that limit can count |
+| `agneta/sessionStopped {"stoppedBy": "grant"}` | Agneta Dev: the developer script grant the task ran under ended (`reason`: the script exited, the grant expired, its checkout was removed) |
 | `agneta/sessionStopped {"stoppedBy": "reach"}` | A contained session's socket or port is no longer served by your app (named in `reason`), so Agneta stopped it before its next command; serve it again and load the session |
 | `agneta/rateLimited {"account", "resetsAt"}` | The provider's limit stopped the turn. Retry after `resetsAt`, or use another provider |
 | Error with `data.agneta.needsSignIn` | The provider must sign in again; ask the user to open Agneta |

@@ -45,6 +45,14 @@ public struct SandboxProfile: Sendable {
     public var anyRemote = false
     /// Developer access: commands may use the Security service too, which TLS certificate checks need.
     public var developer = false
+    /// Ports never reached, on any address, whatever else is allowed: Agneta's own (its apps' port and diagnostics,
+    /// release's and development's, and this instance's when isolated), so nothing a task runs can ask Agneta for a grant
+    /// or read its traces, even under developer access's every-port loopback. Another isolated instance's ports, which
+    /// any free pair can be, aren't known here and aren't covered.
+    public var closedPorts: [Int] = SandboxProfile.agnetaPorts
+    /// The repositories in the writable folders, and what of them stays read-only (GitGuard).
+    var git = GitGuard.Found()
+    public static let agnetaPorts = [47321, 47323, 47331, 47333]
 
     /// System locations every process needs: binaries, libraries, the toolchain, settings. `/usr` but not `/usr/local`,
     /// where Intel Homebrew keeps its databases' data and its tools' configuration (as `/opt/homebrew` on Apple silicon,
@@ -173,7 +181,7 @@ public struct SandboxProfile: Sendable {
         // Raw paths throughout (a folder's name may hold a quote or a backslash); escaped only in the rule.
         let roots = (writable + outerExceptions + exceptions).map(rulePath)
         var pinned = Set(roots)
-        for protected in (denied + readOnly).map(rulePath) + gitMetadata() {
+        for protected in (denied + readOnly + git.protected + git.pinned).map(rulePath) + gitMetadata() {
             for root in roots where protected.hasPrefix(root + "/") {
                 var folder = (protected as NSString).deletingLastPathComponent
                 while folder.count > root.count {
@@ -182,6 +190,8 @@ public struct SandboxProfile: Sendable {
                 }
             }
         }
+        // A repository's `.git` itself too: moved aside, it could be replaced by one with settings of its own.
+        pinned.formUnion(git.pinned.map(rulePath))
         return pinned.filter { FileManager.default.fileExists(atPath: $0) }.sorted().map(Self.quoted)
     }
 
@@ -240,6 +250,9 @@ public struct SandboxProfile: Sendable {
             rules.append("(deny file-write* (regex #\"^\(base)/(.*/)?\\.git/(.*/)?hooks/(\(Self.gitHooks))$\"))")
         }
         for folder in pinnedFolders() { rules.append("(deny file-write-unlink file-write-create (literal \(folder)))") }
+        // What git runs later, as the user, in the repositories already in the writable folders at any depth
+        // (GitGuard, beside `gitMetadata` above): last, so no exception makes them writable again.
+        for path in git.protected.map(rulePath) { rules.append("(deny file-write* (subpath \(Self.quoted(path))))") }
         // Network: deny, then allow only what the session needs.
         // Name lookups go through mDNSResponder. Engines need them for their provider, and developer access for the
         // internet; a contained command doesn't, and a lookup of `<data>.example.com` would carry data out, so its
@@ -257,6 +270,12 @@ public struct SandboxProfile: Sendable {
         if anyRemote { rules.append("(allow network-outbound (remote tcp \"*:*\"))") }
         for socket in unixSockets {
             rules.append("(allow network-outbound (remote unix-socket (path-literal \(quote(socket)))))")
+        }
+        // Every address form: `localhost` alone misses an IPv4-mapped IPv6 address (`::ffff:127.0.0.1`), which any-host
+        // TCP (developer access) would otherwise let through (measured).
+        for port in closedPorts {
+            rules.append("(deny network-outbound (remote tcp \"localhost:\(port)\"))")
+            rules.append("(deny network-outbound (remote tcp \"*:\(port)\"))")
         }
         if ownLoopbackServer {
             rules.append("(allow network-bind (local tcp \"localhost:*\"))")

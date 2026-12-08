@@ -13,14 +13,16 @@ import Testing
     .serialized,
     .enabled(if: GooseHarness.available && BuiltTools.shellBuilt, "run scripts/fetch-engines and swift build first"))
 struct AppScenarioTests {
-    /// A read-only review that starts with a copy of a finished run's conversation.
-    @Test func aForkStartsWithTheConversationAndLeavesTheOriginal() async throws {
-        let stack = try await RouterIntegrationTests.Stack.start(port: 47453, modelPort: 47463)
+    /// A read-only review that starts with a copy of a finished run's conversation: Goose by export and import,
+    /// OpenCode by its own `session/fork` in a fresh engine whose home starts with a copy of the source's.
+    @Test(arguments: engines) func aForkStartsWithTheConversationAndLeavesTheOriginal(account: String) async throws {
+        let stack = try await RouterIntegrationTests.Stack.start(
+            port: UInt16(47453 + Self.offset(account)), modelPort: 47463 + Self.offset(account))
         do {
             let client = AppClient(port: stack.port)
             try await client.pairAndInitialize("Example App")
             let project = try stack.workspace("Forked")
-            let run = try await client.newSession(cwd: project, tools: "workspace")
+            let run = try await client.newSession(cwd: project, tools: "workspace", account: account)
             _ = try await client.prompt(run, "remember the word fjord")
 
             // Fork while the run is open, then again after it closed.

@@ -435,6 +435,32 @@ public final class TraceSession: @unchecked Sendable {
         lock.withLock { (turnModelCalls.count + held.count, taskCost) }
     }
 
+    /// The running turn's output tokens so far: each call's largest count seen (a streamed call's opening count, then
+    /// its final one from the engine's records, which a recorded partial row would otherwise hide), or what the engine's
+    /// own totals grew by (Claude Code's at a result), whichever is more.
+    public var turnOutputTokens: Int {
+        lock.withLock {
+            let calls = turnOutputs.values.reduce(0, +) + turnOutputUnnamed
+            let totals = turnTotals?.values.reduce(0.0) { $0 + ($1["output"] ?? 0) } ?? 0
+            return max(calls, Int(totals))
+        }
+    }
+    /// Each call's output this turn, by its id, at its largest; calls without an id, summed.
+    private var turnOutputs: [String: Int] = [:]
+    private var turnOutputUnnamed = 0
+
+    private func noteOutput(_ usage: [String: JSONValue]) {
+        guard let output = usage["output_tokens"]?.intValue.map(Int.init) else { return }
+        lock.withLock {
+            guard turnStarted != nil else { return }
+            if let id = usage["id"]?.stringValue {
+                turnOutputs[id] = max(turnOutputs[id] ?? 0, output)
+            } else {
+                turnOutputUnnamed += output
+            }
+        }
+    }
+
     // MARK: Turns
 
     public func turnStarted(prompt: JSONValue?) {
@@ -443,6 +469,8 @@ public final class TraceSession: @unchecked Sendable {
             turnStarted = ContinuousClock.now
             firstToken = nil
             turnModelCalls = []
+            turnOutputs = [:]
+            turnOutputUnnamed = 0
             turnTotals = nil
             return turns
         }
@@ -645,6 +673,7 @@ public final class TraceSession: @unchecked Sendable {
             ingest(sessionTotals: totals)
             return
         }
+        noteOutput(usage)
         if hold(usage) { return }
         record(modelCall: usage)
     }
