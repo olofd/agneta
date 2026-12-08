@@ -217,6 +217,35 @@ import Testing
         #expect(try await initializeFails(try #require(again["token"]?.stringValue)))
     }
 
+    /// A script grant's token is its process's: another process that reads it (an Agneta task the script started, a
+    /// process elsewhere) can't connect with it; one the script started itself can.
+    @Test func aScriptGrantsTokenWorksOnlyFromItsOwnProcesses() async throws {
+        let setup = try await Self.setup(port: 47792)
+        defer { setup.stack.stop() }
+        let (first, reply) = try await setup.granted()
+        defer { first.close() }
+        let token = try #require(reply["token"]?.stringValue)
+        func initializes(heldBy holder: pid_t) async throws -> Bool {
+            setup.kernel.set { $0.holder = holder }
+            let again = AppClient(port: setup.stack.port)
+            defer { again.close() }
+            do {
+                _ = try await again.request(
+                    "initialize",
+                    ["protocolVersion": 1, "clientCapabilities": [:], "_meta": ["agneta": ["token": .string(token)]]])
+                return true
+            } catch let error as RPCError where error.code == -32001 { return false }
+        }
+        #expect(try await !initializes(heldBy: getppid()), "a process the script didn't start connected with its token")
+        let child = Process()
+        child.executableURL = URL(filePath: "/bin/sleep")
+        child.arguments = ["10"]
+        try child.run()
+        defer { child.terminate(); child.waitUntilExit() }
+        #expect(try await initializes(heldBy: child.processIdentifier), "the script's own child was refused")
+        #expect(try await initializes(heldBy: getpid()))
+    }
+
     @Test func scriptsOfOneCheckoutShareItsGrantButNotTheirTokens() async throws {
         let setup = try await Self.setup(port: 47784)
         defer { setup.stack.stop() }

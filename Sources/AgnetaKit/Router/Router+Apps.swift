@@ -443,6 +443,15 @@ extension Router {
             }
             // "Allow Once" covers only the connection that paired.
             if !grant.remembered, onceTokens[appID] != Self.hash(token) { return .failure(Self.notPaired) }
+            // A script grant's token is its process's: only that process, or one it started, connects with it.
+            if let script = grant.script {
+                guard await scriptGrantHeld(script.id, port: port, serverPort: serverPort), !shutDown,
+                    let now = tokens[Self.hash(token)], now.id == grant.id
+                else {
+                    return .failure(Self.notPaired)
+                }
+                grant = now
+            }
             // A verified grant is still that app: the token alone, copied into another program, isn't enough.
             if grant.verified {
                 let peer = await identify(port, serverPort: serverPort)

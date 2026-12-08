@@ -522,7 +522,9 @@ public actor EngineSupervisor: EngineSource {
                     + [configuration.shellTool.deletingLastPathComponent()] + launch.readable,
                 loopbackPorts: ports, remotePorts: [443])
             profile.readOnly = policy.readOnly + launch.readOnly
-            profile.programs = launch.programs(outside: userHome)
+            profile.programs = launch.programs(
+                clearOf: EngineLaunch.protectedFolders(home: userHome) + [configuration.root] + agnetaRoots
+                    + policy.denied + launch.denied)
             profile.verbatim = policy.checkedPaths.union(owned)
             profile.literalRoots = trusted
             profile.ownLoopbackServer = launch.ownLoopbackServer

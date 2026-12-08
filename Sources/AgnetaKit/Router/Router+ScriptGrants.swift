@@ -295,4 +295,26 @@ extension Router {
                 name: name, checkout: URL(filePath: path, directoryHint: .isDirectory).realFileURL, script: script,
                 pid: Int32(pid), scope: scope, engines: engines))
     }
+
+    /// Whether a connection presenting a script grant's token is held by that grant's process, or by processes it
+    /// started, none of them sandboxed: the token alone, read by anything else (an Agneta task the script started
+    /// included), isn't enough.
+    func scriptGrantHeld(_ id: String, port: Int?, serverPort: Int?) async -> Bool {
+        guard let instance = scriptGrants[id]?.instance else { return false }
+        let lookup = scriptGrantLookup
+        return await Task.detached {
+            let owners = port.flatMap { client in serverPort.map { lookup.connection(client, $0) } } ?? []
+            return !owners.isEmpty
+                && owners.allSatisfy { pid in
+                    guard lookup.sandboxed(pid) == false else { return false }
+                    var current = pid
+                    for _ in 0..<64 {
+                        if lookup.instance(current) == instance { return true }
+                        guard let parent = lookup.parent(current), parent > 1, parent != current else { return false }
+                        current = parent
+                    }
+                    return false
+                }
+        }.value
+    }
 }

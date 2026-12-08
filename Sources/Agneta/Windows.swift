@@ -1345,7 +1345,7 @@ struct SettingsView: View {
         } footer: {
             FormNote {
                 Text(
-                    "Goose comes with Agneta. OpenCode and Codex's helper download the first time they're needed. Claude Code and Codex are apps you install yourself; if you have more than one copy, choose which one Agneta uses."
+                    "Goose comes with Agneta. OpenCode, Codex and Codex's helper download the first time they're needed. Claude Code is an app you install yourself; if you have more than one copy of it or of Codex, choose which one Agneta uses."
                 )
             }
         }
@@ -1365,8 +1365,9 @@ struct SettingsView: View {
                     }.joined(separator: ", ")
             )
             .font(.system(size: 11)).foregroundStyle(.tertiary)
-            if let download = model.library.downloads[id] {
-                DownloadStatus(download: download) { model.library.download(id, reason: "retry") }.padding(.top, 3)
+            if let download = model.library.download(for: id) {
+                DownloadStatus(download: download) { model.library.download(download.engine, reason: "retry") }
+                    .padding(.top, 3)
             } else if case .unavailable(let reason)? = model.library.catalog.entries[id]?.state {
                 Text(reason).font(.system(size: 11.5)).foregroundStyle(Palette.attention)
             }

@@ -53,14 +53,30 @@ import Testing
     #expect(try run(profile, "echo x > '\(json.path(percentEncoded: false))'") != 0, "the program became writable")
 }
 
-/// A program kept straight in the home folder (or the home folder's parent, given as a program's folder) is never allowed
-/// back: that would undo every denial in the home folder.
-@Test func noProgramFolderReopensTheHomeFolder() {
+/// A program's folder that is or holds a protected folder (the home folder, its Library, a secret, Agneta's data, a
+/// folder the session denies) is never allowed back: that would undo the denials inside it. One inside them stays.
+@Test func noProgramFolderReopensAProtectedFolder() {
     let home = URL(filePath: "/Users/someone", directoryHint: .isDirectory)
     var launch = EngineLaunch(
         executable: URL(filePath: "/bin/sh"), arguments: [], environment: [:], writable: [], readable: [],
         stateRoot: URL(filePath: "/tmp"))
     let package = URL(filePath: "/Users/someone/.codex/packages/standalone/releases/1.0.0", directoryHint: .isDirectory)
-    launch.programs = [home, URL(filePath: "/Users", directoryHint: .isDirectory), URL(filePath: "/"), package]
-    #expect(launch.programs(outside: home) == [package])
+    let runtime = URL(
+        filePath: "/Users/someone/Library/Application Support/Agneta/Runtimes/codex-cli/1.0.0",
+        directoryHint: .isDirectory)
+    let tools = URL(filePath: "/opt/tools/bin", directoryHint: .isDirectory)
+    let agneta = URL(filePath: "/Users/someone/Library/Application Support/Agneta", directoryHint: .isDirectory)
+    let denied = URL(filePath: "/Volumes/Private/notes", directoryHint: .isDirectory)
+    launch.programs = [
+        home, URL(filePath: "/Users", directoryHint: .isDirectory), URL(filePath: "/"), package, runtime, tools,
+        home.appending(path: ".codex", directoryHint: .isDirectory),
+        home.appending(path: ".ssh", directoryHint: .isDirectory),
+        home.appending(path: "Library", directoryHint: .isDirectory),
+        home.appending(path: "Library/Application Support", directoryHint: .isDirectory), agneta,
+        URL(filePath: "/Volumes/Private", directoryHint: .isDirectory)
+    ]
+    #expect(
+        launch.programs(clearOf: EngineLaunch.protectedFolders(home: home) + [agneta, denied]) == [
+            package, runtime, tools
+        ])
 }

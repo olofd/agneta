@@ -421,7 +421,7 @@ import Testing
         try tar.run()
         tar.waitUntilExit()
         let data = try Data(contentsOf: package)
-        let server = try SlowServer(delay: 0)
+        let server = try SlowServer(delay: 1)
         defer { server.stop() }
         server.body = data
         let asset: JSONValue = [
@@ -438,9 +438,18 @@ import Testing
             bundled: Bundled(programs: programs, resources: resources))
         library.refresh()
         #expect(!server.asked, "Nothing is fetched while no ChatGPT plan is in use")
+        // With no Codex anywhere, Agneta's is the one to come: never "Install Codex".
+        #expect(library.catalog.entries["codex"]?.state == .downloadable(size: Int64(data.count)))
         library.kindsInUse = { [.chatGPT] }
         library.refresh()
+        if case .downloading? = library.catalog.entries["codex"]?.state {
+        } else {
+            Issue.record(
+                "Codex shows Agneta's download, not \(String(describing: library.catalog.entries["codex"]?.state))")
+        }
+        #expect(library.download(for: "codex")?.engine == "codex-cli")
         try await waitUntil { library.program("codex")?.source == "agneta" }
+        #expect(library.catalog.entries["codex"]?.state == .ready)
         #expect(library.program("codex")?.path.path(percentEncoded: false).contains("codex-cli/0.174.0") == true)
     }
 

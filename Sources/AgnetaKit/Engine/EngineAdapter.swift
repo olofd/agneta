@@ -150,10 +150,21 @@ public struct EngineLaunch: Sendable {
     /// request it made failed as a connection error.
     public var programs: [URL] = []
 
-    /// `programs` without the home folder or a folder holding it (a program kept straight in the home folder): allowed
-    /// back, one would undo every denial inside the home folder.
-    public func programs(outside home: URL) -> [URL] {
-        programs.filter { $0.realFileURL.pathComponents.count > 1 && !home.realFileURL.isInside($0.realFileURL) }
+    /// `programs` without any folder that is or holds a protected one (`protectedFolders` and the session's own:
+    /// Agneta's data, the folders the session denies): allowed back, such a folder would undo the denials inside it. A
+    /// program's folder inside a denied one stays; that's what it's for.
+    public func programs(clearOf protected: [URL]) -> [URL] {
+        let protected = protected.map(\.realFileURL)
+        return programs.filter { folder in
+            let folder = folder.realFileURL
+            return folder.pathComponents.count > 1 && !protected.contains { $0.isInside(folder) }
+        }
+    }
+
+    /// What no program's folder may hold, whatever the session: the home folder, its Library and the secrets
+    /// developer access denies (a program kept straight in the home folder or `~/.codex` stays hidden).
+    public static func protectedFolders(home: URL) -> [URL] {
+        [home, home.appending(path: "Library", directoryHint: .isDirectory)] + DeveloperAccess.secrets(home: home)
     }
 
     /// The folder a program comes in: its package's, when it's one (Codex's standalone install keeps `bin/codex` beside

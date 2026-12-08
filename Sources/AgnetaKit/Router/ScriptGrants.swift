@@ -124,6 +124,8 @@ public struct ScriptGrantLookup: Sendable {
     public var sandboxed: @Sendable (pid_t) -> Bool?
     /// The process as an instance (pid and start time).
     public var instance: @Sendable (pid_t) -> ToolReach.Instance?
+    /// The process's parent (nil: gone, or can't tell).
+    public var parent: @Sendable (pid_t) -> pid_t?
     /// How long a grant lasts at most.
     public var lifetime: Duration
 
@@ -133,10 +135,12 @@ public struct ScriptGrantLookup: Sendable {
         watchExit: @escaping @Sendable (pid_t, @escaping @Sendable () -> Void) -> @Sendable () -> Void,
         sandboxed: @escaping @Sendable (pid_t) -> Bool? = ProcessFacts.isSandboxed,
         instance: @escaping @Sendable (pid_t) -> ToolReach.Instance? = ProcessFacts.instance(of:),
+        parent: @escaping @Sendable (pid_t) -> pid_t? = PeerIdentity.parent(of:),
         lifetime: Duration = .seconds(86_400)
     ) {
         self.sandboxed = sandboxed
         self.instance = instance
+        self.parent = parent
         self.connection = connection
         self.workingDirectory = workingDirectory
         self.arguments = arguments

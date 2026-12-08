@@ -486,7 +486,7 @@ final class AppModel {
             refreshStatus(notice.grant)
         case .engineWanted(let engine):
             // A task asked for an engine that downloads first: it's told to try again shortly while this runs.
-            library.download(engine, reason: "task")
+            library.want(engine)
         case .settingsSeen(let account, let engine, let options):
             remember(options, account: account, engine: engine)
         case .setupRequested(let app, let kind):

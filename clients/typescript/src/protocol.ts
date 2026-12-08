@@ -579,7 +579,7 @@ export interface SteerParams {
 }
 
 export interface SteerResult {
-  /** `duplicate`: a message with this `messageId` already went into this turn, and this one wasn't delivered. */
+  /** `duplicate`: a message with this `messageId` was already delivered in this session, and this one wasn't. */
   delivery: 'accepted' | 'duplicate';
   runId?: string | null;
   messageId?: string;

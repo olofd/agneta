@@ -69,7 +69,7 @@ public struct CodexAdapter: EngineAdapter {
             # rollouts (.jsonl.zst) would escape Agneta's deletion and usage reading, which read .jsonl.
             memories = false
             local_thread_store_compression = false
-            # Off by default (under development in 0.166 and 0.167); pinned, since it defers every third-party tool
+            # Off by default (under development from 0.166 to 0.174); pinned, since it defers every third-party tool
             # whatever `agneta/appTools` names in `direct_only_tool_namespaces`.
             code_mode_only_strict_3p_tools = false
 

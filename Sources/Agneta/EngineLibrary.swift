@@ -21,6 +21,8 @@ import Observation
     enum Missing: Error {
         /// What it downloads isn't here (or is downloading, or failed): its download says which.
         case download
+        /// It waits on another download of Agneta's (by id), such as Agneta's own Codex: that download's state.
+        case awaits(String)
         /// It can't run here, and why, in words the user can act on.
         case unavailable(String)
     }
@@ -78,6 +80,8 @@ import Observation
             download: { $0.codexBundled ? nil : $0.codexRuntimeDownload },
             make: { library in
                 guard let cli = library.program("codex") else {
+                    // No install yet: Agneta's own Codex downloads when it's needed, unless this build pins none.
+                    if library.codexCLIDownload?.asset != nil { return .failure(.awaits("codex-cli")) }
                     return .failure(.unavailable("Install Codex \(CLILocator.codexMinimum) or later"))
                 }
                 guard let (node, script) = library.codexRuntime else { return .failure(.download) }
@@ -303,19 +307,39 @@ final class EngineLibrary {
                 return EngineCatalog.Entry(id: source.id, name: source.name, state: .unavailable(reason))
             case .failure(.download):
                 // Not pinned in this build: not an engine this build has.
-                return downloadState(source).map { EngineCatalog.Entry(id: source.id, name: source.name, state: $0) }
+                return downloadState(source.id, pinned: source.download(self)).map {
+                    EngineCatalog.Entry(id: source.id, name: source.name, state: $0)
+                }
+            case .failure(.awaits(let id)):
+                return downloadState(id, pinned: pinnedDownload(id)).map {
+                    EngineCatalog.Entry(id: source.id, name: source.name, state: $0)
+                }
             }
         }
         return EngineCatalog(entries, defaults: defaults)
     }
 
     /// A downloaded engine that isn't here: downloading, failed, or waiting until it's needed.
-    private func downloadState(_ source: EngineSource) -> EngineCatalog.State? {
-        if let download = downloads[source.id] {
+    private func downloadState(_ id: String, pinned: Download?) -> EngineCatalog.State? {
+        if let download = downloads[id] {
             if let problem = download.problem { return .failed(problem) }
             return .downloading(received: download.received, total: download.total)
         }
-        return source.download(self)?.asset.map { .downloadable(size: $0.size.map(Int64.init)) }
+        return pinned?.asset.map { .downloadable(size: $0.size.map(Int64.init)) }
+    }
+
+    /// The download an engine's entry shows: its own, or the one it waits on (Agneta's Codex, for Codex with no
+    /// install yet).
+    func download(for engine: String) -> EngineDownload? {
+        downloads[engine] ?? (engine == "codex" && program("codex") == nil ? downloads["codex-cli"] : nil)
+    }
+
+    /// A task asked for an engine that isn't ready: start what it waits for, Agneta's Codex included.
+    func want(_ engine: String) {
+        if engine == "codex", program("codex") == nil, codexCLIDownload?.asset != nil {
+            download("codex-cli", reason: "task")
+        }
+        download(engine, reason: "task")
     }
 
     // MARK: What the windows ask
@@ -447,7 +471,7 @@ final class EngineLibrary {
         return [managed] + external
     }
 
-    private var codexCLIDownload: Download? {
+    fileprivate var codexCLIDownload: Download? {
         download(lock: "codex-cli", name: "codex-cli", executable: "bin/codex", title: "Codex")
     }
 
