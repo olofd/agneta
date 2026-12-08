@@ -2,11 +2,15 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
-## Unreleased
+## 0.9.2 (2026-12-08)
 
-**Fixes**
+**For you**
 
-- The Homebrew cask states its macOS requirement in the form Homebrew 7 expects (`depends_on macos: :sonoma`), so `brew install olofd/tap/agneta` no longer prints a deprecation warning.
+- Installing with Homebrew (`brew install olofd/tap/agneta`) no longer prints a deprecation warning on Homebrew 7: the cask states its macOS requirement in the form Homebrew now expects.
+
+**For apps**
+
+- The TypeScript client 0.2.0 is on npm (`npm install @agneta-ai/client`). Pairing and More access wait while the user connects a provider from the approval window (Agneta 0.9.1 or later), a connect takes over from a reconnect still retrying, and `params` only add to a session's request. [Its changelog](https://github.com/olofd/agneta/blob/v0.9.2/clients/typescript/CHANGELOG.md)
 
 ## 0.9.1 (2026-12-06)
 
