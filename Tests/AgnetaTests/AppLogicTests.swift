@@ -338,7 +338,9 @@ import Testing
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         try Data().write(to: adapter.appending(path: "index.js"))
-        for program in [payload.appending(path: "codex"), earlier.appending(path: "codex"), programs.appending(path: "node")] {
+        for program in [
+            payload.appending(path: "codex"), earlier.appending(path: "codex"), programs.appending(path: "node")
+        ] {
             try "#!/bin/sh\n".write(to: program, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes(
                 [.posixPermissions: 0o755], ofItemAtPath: program.path(percentEncoded: false))

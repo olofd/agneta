@@ -40,7 +40,8 @@ import Testing
     let binPath = bin.path(percentEncoded: false), json = package.appending(path: "codex-package.json")
     var profile = SandboxProfile(kind: .engine, writable: [work], denied: [hidden], readable: [package])
     // As it was: the policy's denial, rendered after the engine's readable folders, hid the program's folder.
-    #expect(try run(profile, "stat '\(binPath)'") != 0, "the denial no longer hides the program: the test proves nothing")
+    #expect(
+        try run(profile, "stat '\(binPath)'") != 0, "the denial no longer hides the program: the test proves nothing")
 
     profile.programs = [EngineLaunch.programFolder(program)]
     #expect(try run(profile, "stat '\(binPath)'") == 0, "the program's folder was hidden")
