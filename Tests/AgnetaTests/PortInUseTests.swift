@@ -17,12 +17,14 @@ import Testing
         try holder.run()
         defer { holder.terminate() }
         // Until nc listens.
-        var seen: String?
+        var seen: PortInUse.Holder?
         for _ in 0..<100 where seen == nil {
             seen = PortInUse.holder(of: port)
             if seen == nil { try await Task.sleep(for: .milliseconds(20)) }
         }
-        #expect(seen == "nc")
+        #expect(seen?.name == "nc")
+        #expect(seen?.pid == holder.processIdentifier)
+        #expect(seen?.bundleID == nil)
 
         let server = try WebSocketServer(port: UInt16(port))
         defer { server.stop() }
@@ -49,6 +51,47 @@ import Testing
             PortInUse.name(ofProgramAt: "/Applications/Agneta Dev.app/Contents/Helpers/x.app/Contents/MacOS/x")
                 == "Agneta Dev")
         #expect(PortInUse.name(ofProgramAt: "/opt/homebrew/bin/node") == "node")
+    }
+
+    /// Another copy of Agneta on the port (an older one a login item started): named with its version and folder, and
+    /// the way forward is to quit it. Agneta Dev, a different app, is named like any other program.
+    @Test func anotherCopyOfAgnetaIsNamedWithItsVersionAndFolder() {
+        let copy = PortInUse.Holder(
+            pid: 794, name: "Agneta", bundleID: "com.objectivecoder.agneta", version: "0.8.0",
+            folder: "/Users/someone/git/agneta/build")
+        #expect(copy.isCopy(of: "com.objectivecoder.agneta"))
+        #expect(!copy.isCopy(of: "com.objectivecoder.agneta.dev"))
+        #expect(!copy.isCopy(of: nil))
+        #expect(
+            PortInUse.problem(
+                NWError.posix(.EADDRINUSE), port: 47321, holder: copy, ownBundleID: "com.objectivecoder.agneta")
+                == "Another copy of Agneta (0.8.0, in /Users/someone/git/agneta/build) is running and has port 47321, which apps connect to Agneta on. Quit it to use this one."
+        )
+        #expect(
+            PortInUse.problem(
+                NWError.posix(.EADDRINUSE), port: 47321, holder: copy, ownBundleID: "com.objectivecoder.agneta.dev")
+                == "Agneta is using port 47321, which apps connect to Agneta on. Quit it, then choose Try Again.")
+        #expect(PortInUse.abbreviated("/Users/someone/git", home: "/Users/someone") == "~/git")
+        #expect(PortInUse.abbreviated("/Users/someoneelse", home: "/Users/someone") == "/Users/someoneelse")
+    }
+
+    /// The details come from the outermost app bundle around the program.
+    @Test func anAppHoldersDetailsComeFromItsBundle() throws {
+        let app = FileManager.default.temporaryDirectory.appending(path: "PortInUse-\(UUID().uuidString)/Holder.app")
+        defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(
+            at: app.appending(path: "Contents/MacOS"), withIntermediateDirectories: true)
+        let info: [String: Any] = [
+            "CFBundleIdentifier": "com.example.holder", "CFBundleShortVersionString": "1.2.3",
+            "CFBundleExecutable": "Holder", "CFBundlePackageType": "APPL"
+        ]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: app.appending(path: "Contents/Info.plist"))
+        let holder = PortInUse.holder(pid: 42, programAt: app.appending(path: "Contents/MacOS/Holder").path)
+        #expect(holder.name == "Holder")
+        #expect(holder.bundleID == "com.example.holder")
+        #expect(holder.version == "1.2.3")
+        #expect(holder.folder == app.deletingLastPathComponent().path)
     }
 
     static func freePort() throws -> Int {

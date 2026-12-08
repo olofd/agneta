@@ -2,6 +2,16 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
+## Unreleased
+
+**For you**
+
+- **Another copy of Agneta on the port is named, and Quit It quits it.** When an older copy (one a login item started, or a build left running) holds the port apps connect to, Agneta says which copy, with its version and folder, instead of "Agneta is using port 47321", and Quit It asks it to quit and takes the port. Agneta and Agneta Dev, on ports of their own, run side by side as before.
+
+**Fixes**
+
+- **An output cap stops a single long reply.** An engine records a model call's output only when the call ends, so a turn of one long reply ran past `limits.maxOutputTokens` to its end. The cap now also counts the reply and thinking text as it streams, at four bytes a token (an undercount for code and non-Latin text, so it never stops a turn early), and the turn stops as `max_tokens`.
+
 ## 0.10.0 (2026-12-08)
 
 **For you**

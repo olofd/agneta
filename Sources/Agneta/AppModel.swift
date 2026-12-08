@@ -64,6 +64,8 @@ final class AppModel {
     /// Signing in to a plan.
     let signIn: SignInFlow
     private(set) var serverProblem: String?
+    /// Who held the port apps connect to when listening failed (`PortInUse.holder`), for Quit It.
+    private(set) var portHolder: PortInUse.Holder?
     /// A task's record couldn't be written (the disk is full, say): tasks run on, but their traces are incomplete.
     private(set) var traceProblem: String?
     /// Conversations of tasks gone from history that a shared engine didn't delete: how many are still queued (asked
@@ -242,6 +244,7 @@ final class AppModel {
             log.error("server-unavailable", ["port": .int(Int64(port)), "reason": .string("\(error)")])
             let port = Int(port)
             let holder = await _Concurrency.Task.detached { PortInUse.holder(of: port) }.value
+            portHolder = holder
             serverProblem = PortInUse.problem(error, port: port, holder: holder)
         }
     }
@@ -250,7 +253,28 @@ final class AppModel {
     func listenAgain() {
         guard let runtime, server == nil, portProblem == nil else { return }
         serverProblem = nil
+        portHolder = nil
         _Concurrency.Task { await listen(runtime.router) }
+    }
+
+    /// Quit It, when the port is held by another copy of Agneta: asks that copy to quit, as its own Quit would (it
+    /// may ask about running tasks first), then listens once it has, or tries anyway after 10 seconds.
+    func quitOtherCopy() {
+        guard let holder = portHolder, let other = NSRunningApplication(processIdentifier: holder.pid) else {
+            listenAgain()
+            return
+        }
+        log.log(
+            "quit-other-copy",
+            [
+                "pid": .int(Int64(holder.pid)), "version": .string(holder.version ?? "unknown"),
+                "folder": .string(holder.folder ?? "unknown")
+            ])
+        other.terminate()
+        _Concurrency.Task {
+            for _ in 0..<100 where !other.isTerminated { try? await _Concurrency.Task.sleep(for: .milliseconds(100)) }
+            listenAgain()
+        }
     }
 
     /// Quitting: stops listening now, and returns the rest (stopping engines and recording their tasks), which needs
@@ -1106,6 +1130,9 @@ final class AppModel {
                     "Apps can't connect", problem, "Settings",
                     { WindowPresenter.shared.showSettings(self, section: .general) }
                 )
+            }
+            if portHolder?.isCopy(of: Bundle.main.bundleIdentifier) == true {
+                return ("Apps can't connect", problem, "Quit It", { self.quitOtherCopy() })
             }
             return ("Apps can't connect", problem, "Try Again", { self.listenAgain() })
         }
