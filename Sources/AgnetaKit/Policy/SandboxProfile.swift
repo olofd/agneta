@@ -37,6 +37,12 @@ public struct SandboxProfile: Sendable {
     /// Paths denied like `outerDenied`, by regular expression (sandbox syntax): a family of folders, such as every build's
     /// copy of Agneta's data, including ones made after the profile was written.
     public var deniedPatterns: [String] = []
+    /// The session's own families of denied paths (SessionPolicy.deniedPatterns), with its own folders allowed back
+    /// inside them as the session has them: `sessionWritable` read and written, `sessionReadable` read only. Rendered
+    /// first among the denials, so everything after (developer access's outer layer, `denied`, `readOnly`) still holds.
+    public var sessionPatterns: [String] = []
+    public var sessionWritable: [URL] = []
+    public var sessionReadable: [URL] = []
     /// Folders allowed back after `denied` (the last matching rule wins), e.g. a session's own part of a denied folder.
     public var exceptions: [URL] = []
     /// Folders allowed back for reading only, in the outer layer: a program or sign-in inside a folder developer access keeps out.
@@ -232,7 +238,13 @@ public struct SandboxProfile: Sendable {
             rules.append("(allow file-read*\(write ? " file-write*" : "") (subpath \(quote(folder))))")
             rules.append("(allow file-read-metadata (subpath \(quote(folder))) (path-ancestors \(quote(folder))))")
         }
-        // Developer access's outer layer first, then the policy's and the engine's own denials and exceptions.
+        // The session's own families first, then developer access's outer layer, then the policy's and the engine's
+        // own denials and exceptions.
+        if !sessionPatterns.isEmpty {
+            for pattern in sessionPatterns { deny("(regex #\"\(pattern)\")") }
+            for folder in sessionWritable { allowBack(folder, write: true) }
+            for folder in sessionReadable { allowBack(folder, write: false) }
+        }
         for folder in outerDenied { deny("(subpath \(quote(folder)))") }
         for pattern in deniedPatterns { deny("(regex #\"\(pattern)\")") }
         for folder in outerExceptions { allowBack(folder, write: true) }

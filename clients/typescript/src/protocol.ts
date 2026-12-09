@@ -279,6 +279,12 @@ export interface Policy {
   readOnly?: string[];
   /** Neither readable nor writable, even inside allowed folders. */
   denied?: string[];
+  /**
+   * Paths neither readable nor writable by sandbox regular expression, made later ones included (an app's documents by
+   * their extension). The session's own folders stay allowed inside a match. Offered when `initialize` lists
+   * `policy.deniedPatterns`.
+   */
+  deniedPatterns?: string[];
   /** Variables for shell commands (some names are refused: see the protocol). */
   toolEnvironment?: Record<string, string>;
   /** Loopback ports shell commands may reach. In a contained session, only ports your app serves itself (start them first). */

@@ -45,6 +45,37 @@ import Testing
         #expect(policy.limits.maxTurns == 50)
     }
 
+    /// An app's documents by their extension, even ones never named to Agneta (a copy made in Finder), stay out of a
+    /// session; the session's own workspace inside one of them stays in, and its `denied` still applies there.
+    @Test func deniedPatternsKeepAFamilyOutButTheSessionsOwnFolders() throws {
+        let privateFolder = home.appending(path: "Documents/Example/Project.example/Private").path(
+            percentEncoded: false)
+        let policy = try SessionPolicy.parse(
+            ["tools": "workspace", "denied": [.string(privateFolder)], "deniedPatterns": [#"\.example(/|$)"#]],
+            cwd: workspace, context: context)
+        #expect(policy.deniedPatterns == [#"\.example(/|$)"#])
+        let profile = policy.toolProfile(scratch: root.appending(path: "scratch")).render()
+        let pattern = profile.range(of: #"(deny file-read* file-write* (regex #"\.example(/|$)"))"#)
+        let back = profile.range(
+            of:
+                "(allow file-read* file-write* (subpath \"\(URL(filePath: workspace).realFileURL.path(percentEncoded: false))\"))"
+        )
+        let denied = profile.range(
+            of:
+                "(deny file-read* file-write* (subpath \"\(URL(filePath: privateFolder).realFileURL.path(percentEncoded: false))\"))"
+        )
+        #expect(pattern != nil && back != nil && denied != nil)
+        // In that order: the family out, the session's own folders back in, its denied folders out again.
+        if let pattern, let back, let denied {
+            #expect(pattern.lowerBound < back.lowerBound && back.lowerBound < denied.lowerBound)
+        }
+        for bad: JSONValue in [["a\"b"], [""], "x", ["a\nb"]] {
+            #expect(throws: PolicyRejection.self) {
+                _ = try SessionPolicy.parse(["deniedPatterns": bad], cwd: workspace, context: context)
+            }
+        }
+    }
+
     /// Any JSON number an app sends as a limit is refused or used, never a crash: `Int(1e300)` traps.
     @Test func outOfRangeLimitsAreRefusedNotACrash() {
         for limits: JSONValue in [

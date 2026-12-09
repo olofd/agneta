@@ -792,3 +792,51 @@ import Testing
         #expect(out.contains(line), "\(line) in \(out)")
     }
 }
+
+/// An app's documents denied by pattern stay unreadable to a developer session, one made after the session opened
+/// included, while the session's own folder inside one of them stays open and its denied part stays closed.
+@Test func deniedPatternsHoldUnderDeveloperAccess() throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-patterns-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+    ).realFileURL
+    defer { try? FileManager.default.removeItem(at: root) }
+    let own = root.appending(path: "Own.example", directoryHint: .isDirectory)
+    let workspace = own.appending(path: "Workspace", directoryHint: .isDirectory)
+    let records = own.appending(path: "Records", directoryHint: .isDirectory)
+    let copy = root.appending(path: "Copy of Own.example", directoryHint: .isDirectory)
+    let shared = copy.appending(path: "Shared", directoryHint: .isDirectory)
+    for folder in [workspace, records, copy.appending(path: "Workspace"), shared] {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try "x".write(to: folder.appending(path: "f"), atomically: true, encoding: .utf8)
+    }
+    var policy = SessionPolicy(
+        tools: .workspace, workspace: workspace, readable: [shared], writable: [], denied: [records], network: .none,
+        approval: .neverAsk, limits: .default)
+    policy.sandbox = .developer
+    policy.deniedPatterns = [#"\.example(/|$)"#]
+    let profile = policy.toolProfile(scratch: root.appending(path: "scratch"), home: root).render()
+    // Made after the profile was written: denied all the same.
+    let later = root.appending(path: "Later.example", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: later, withIntermediateDirectories: true)
+    try "x".write(to: later.appending(path: "f"), atomically: true, encoding: .utf8)
+    func reads(_ file: URL) throws -> Bool { try runs("/bin/cat '\(file.path(percentEncoded: false))'") }
+    func writes(_ file: URL) throws -> Bool { try runs("echo y > '\(file.path(percentEncoded: false))'") }
+    func runs(_ command: String) throws -> Bool {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
+        process.arguments = ["-p", profile, "/bin/sh", "-c", command]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus == 0
+    }
+    #expect(try reads(workspace.appending(path: "f")))
+    #expect(try !reads(records.appending(path: "f")))
+    #expect(try !reads(copy.appending(path: "Workspace/f")))
+    #expect(try !reads(later.appending(path: "f")))
+    // A readable folder inside a match is allowed back as the session has it: read, never written.
+    #expect(try reads(shared.appending(path: "f")))
+    #expect(try !writes(shared.appending(path: "f")))
+    #expect(try writes(workspace.appending(path: "f")))
+}

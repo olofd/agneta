@@ -522,6 +522,15 @@ public actor EngineSupervisor: EngineSource {
                     + [configuration.shellTool.deletingLastPathComponent()] + launch.readable,
                 loopbackPorts: ports, remotePorts: [443])
             profile.readOnly = policy.readOnly + launch.readOnly
+            if dedicated {
+                profile.sessionPatterns = policy.deniedPatterns
+                profile.sessionWritable =
+                    [engineHome] + launch.writable
+                    + (policy.tools == .workspace ? [policy.workspace] + policy.writable : [])
+                profile.sessionReadable =
+                    (policy.tools == .workspace ? [] : [policy.workspace]) + policy.readable
+                    + policy.readOnly + [configuration.shellTool.deletingLastPathComponent()] + launch.readable
+            }
             profile.programs = launch.programs(
                 clearOf: EngineLaunch.protectedFolders(home: userHome) + [configuration.root] + agnetaRoots
                     + policy.denied + launch.denied)

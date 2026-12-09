@@ -65,6 +65,10 @@ public struct SessionPolicy: Sendable, Equatable {
     public var readOnly: [URL] = []
     /// Never readable or writable, even inside allowed folders.
     public var denied: [URL]
+    /// Families of places never readable or writable, by sandbox regular expression, including places made after the
+    /// session opened or never named to Agneta (an app's documents by their extension). The session's own workspace and
+    /// its readable, read-only and writable folders stay allowed inside them; `denied` still applies there.
+    public var deniedPatterns: [String] = []
     public var network: Network
     /// Loopback ports and Unix sockets shell commands may reach even under `network: none`.
     public var toolPorts: [Int] = []
@@ -153,6 +157,9 @@ extension SessionPolicy {
             readable: [workspace] + readable + readOnly,
             loopbackPorts: toolPorts)
         profile.readOnly = readOnly
+        profile.sessionPatterns = deniedPatterns
+        profile.sessionWritable = (tools == .workspace ? [workspace] + writable : []) + [scratch]
+        profile.sessionReadable = (tools == .workspace ? [] : [workspace]) + readable + readOnly
         profile.unixSockets = toolSockets
         profile.verbatim = checkedPaths
         if sandbox == .developer, let home {
@@ -311,9 +318,24 @@ extension SessionPolicy {
             _ = try canonical(path, field: "toolSockets", context: context)
             return URL(filePath: path).realFileURL
         }
+        if let raw = value["deniedPatterns"], raw.arrayValue == nil {
+            throw PolicyRejection(field: "deniedPatterns", reason: "must be a list of regular expressions")
+        }
+        let deniedPatterns = try (value["deniedPatterns"]?.arrayValue ?? []).map { item -> String in
+            // Written into the profile between `#"` and `"`: a quote or a line break would end it.
+            guard let pattern = item.stringValue, !pattern.isEmpty, pattern.count <= 512,
+                !pattern.contains("\""), !pattern.contains(where: \.isNewline)
+            else {
+                throw PolicyRejection(
+                    field: "deniedPatterns",
+                    reason: "must be non-empty regular expressions without quotes or line breaks")
+            }
+            return pattern
+        }
         var policy = SessionPolicy(
             tools: tools, workspace: workspace, readable: try folders("readable"), writable: writable,
             denied: denied, network: network, approval: approval, limits: limits)
+        policy.deniedPatterns = deniedPatterns
         policy.readOnly = readOnly
         policy.toolPorts = toolPorts
         policy.toolSockets = toolSockets
@@ -353,7 +375,8 @@ extension SessionPolicy {
     }
 
     static let knownFields: Set<String> = [
-        "tools", "network", "approval", "limits", "readable", "writable", "readOnly", "denied", "toolPorts",
+        "tools", "network", "approval", "limits", "readable", "writable", "readOnly", "denied", "deniedPatterns",
+        "toolPorts",
         "toolSockets",
         "sandbox", "toolEnvironment", "builtins"
     ]

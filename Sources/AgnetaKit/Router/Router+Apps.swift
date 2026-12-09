@@ -964,7 +964,9 @@ extension Router {
                 "agneta": [
                     "extensions": .array(Self.extensions.map(JSONValue.string)),
                     // What extensions gained since they were listed, so a client needn't compare versions.
-                    "features": ["steer.messageId", "limits.maxOutputTokens", "fork.everyEngine"],
+                    "features": [
+                        "steer.messageId", "limits.maxOutputTokens", "fork.everyEngine", "policy.deniedPatterns"
+                    ],
                     "access": access(grant),
                     // What structured results can do here, so a client can tell before it sends what this Agneta
                     // would refuse: the result tool only (no engine-native mechanism), no follow-up prompts, no schemas

@@ -921,6 +921,7 @@ extension Router {
                 "approval": .string("\(policy.approval)"),
                 "workspace": .string(policy.workspace.path(percentEncoded: false)), "readable": paths(policy.readable),
                 "writable": paths(policy.writable), "readOnly": paths(policy.readOnly), "denied": paths(policy.denied),
+                "deniedPatterns": .array(policy.deniedPatterns.map(JSONValue.string)),
                 // The mode the task ran in, and which variables the app set for its commands (names: values may hold paths of its own).
                 "sandbox": .string(sandbox.rawValue),
                 "toolEnvironment": .array(policy.toolEnvironment.keys.sorted().map(JSONValue.string)),
