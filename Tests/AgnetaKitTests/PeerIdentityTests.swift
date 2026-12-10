@@ -6,7 +6,7 @@ import Testing
 
 @Suite struct PeerIdentityTests {
     @Test func findsTheProcessBehindALoopbackPort() throws {
-        // A child process listens; this process connects, then asks who owns the client end.
+        // The client opens its own socket so unrelated children started by parallel tests cannot inherit it.
         let server = socket(AF_INET, SOCK_STREAM, 0)
         defer { close(server) }
         var address = sockaddr_in(
@@ -20,21 +20,21 @@ import Testing
                 }
             }
         }
-        let client = socket(AF_INET, SOCK_STREAM, 0)
-        defer { close(client) }
-        let connected = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(client, $0, size) }
-        }
-        #expect(connected == 0)
-        var local = sockaddr_in()
-        var localSize = socklen_t(MemoryLayout<sockaddr_in>.size)
-        _ = withUnsafeMutablePointer(to: &local) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(client, $0, &localSize) }
-        }
-        let clientPort = Int(UInt16(bigEndian: local.sin_port))
-
         let serverPort = Int(UInt16(bigEndian: address.sin_port))
-        #expect(PeerIdentity.owners(ofLoopbackPort: clientPort, serverPort: serverPort) == [getpid()])
+        let client = try ChildProcess(
+            executable: "/usr/bin/nc", arguments: ["127.0.0.1", String(serverPort)], environment: [:])
+        defer { Task { await client.stop(grace: .milliseconds(100)) } }
+        var waiting = pollfd(fd: server, events: Int16(POLLIN), revents: 0)
+        try #require(poll(&waiting, 1, 10_000) == 1)
+        var remote = sockaddr_in()
+        var remoteSize = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let accepted = withUnsafeMutablePointer(to: &remote) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { accept(server, $0, &remoteSize) }
+        }
+        try #require(accepted >= 0)
+        defer { close(accepted) }
+        let clientPort = Int(UInt16(bigEndian: remote.sin_port))
+        #expect(PeerIdentity.owners(ofLoopbackPort: clientPort, serverPort: serverPort) == [client.pid])
         // Both ends must match: the same client port towards another server isn't this connection.
         #expect(PeerIdentity.owners(ofLoopbackPort: clientPort, serverPort: serverPort == 1 ? 2 : 1).isEmpty)
         let identity = PeerIdentity.of(pid: getpid())
