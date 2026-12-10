@@ -9,8 +9,15 @@
 //   agneta-diag [--home <dir>] log [--lines <n>] [--errors]
 //   agneta-diag [--home <dir>] denials <task>
 //
+// Agneta Dev only, asking the running app through its diagnostics server with the
+// token it writes for developer tools (DeveloperToolsToken):
+//   agneta-diag [--home <dir>] grants [--json]
+//   agneta-diag [--home <dir>] requests [--json]
+//   agneta-diag [--home <dir>] answer <request id> allow|deny [--remember|--once] [--json]
+//
 // <task> may be any unique prefix of a task id. The home defaults to $AGNETA_HOME,
-// else Agneta's Application Support folder (the release one if present, else development).
+// else Agneta's Application Support folder (the release one if present, else development;
+// Agneta Dev's for the grant commands, which only it serves).
 import AgnetaKit
 import Foundation
 
@@ -36,12 +43,12 @@ var arguments = Array(CommandLine.arguments.dropFirst())
 }
 
 let givenHome = option("--home") ?? ProcessInfo.processInfo.environment["AGNETA_HOME"]
+let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+let developmentHome = support.appending(path: "com.objectivecoder.agneta.dev", directoryHint: .isDirectory)
 let home: URL = {
     if let path = givenHome { return URL(filePath: path, directoryHint: .isDirectory) }
-    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     let release = support.appending(path: "com.objectivecoder.agneta", directoryHint: .isDirectory)
-    return FileManager.default.fileExists(atPath: release.path(percentEncoded: false))
-        ? release : support.appending(path: "com.objectivecoder.agneta.dev", directoryHint: .isDirectory)
+    return FileManager.default.fileExists(atPath: release.path(percentEncoded: false)) ? release : developmentHome
 }()
 let store = AgnetaStore(root: home)
 let traces = Traces(folder: store.tracesFolder)
@@ -186,11 +193,34 @@ enum TraceRecordKeys { static let header: Set<String> = ["v", "seq", "t", "mono"
 
 guard let command = arguments.first else {
     print(
-        "usage: agneta-diag [--home <dir>] tasks | show <task> | tail [-f] <task> | summary <task> | export <task> --out <file> [--redact-content] | log [--lines <n>] [--errors] | denials <task>"
+        "usage: agneta-diag [--home <dir>] tasks | show <task> | tail [-f] <task> | summary <task> | export <task> --out <file> [--redact-content] | log [--lines <n>] [--errors] | denials <task> | grants [--json] | requests [--json] | answer <request id> allow|deny [--remember|--once] [--json]"
     )
     exit(2)
 }
 arguments.removeFirst()
+
+// Grants and approval requests (Agneta Dev): asked of the running app with its developer-tools token.
+if GrantCommand.commands.contains(command) {
+    let call: GrantCommand.Call
+    do { call = try GrantCommand.parse(command, arguments) } catch { fail(error.description) }
+    let root = givenHome.map { URL(filePath: $0, directoryHint: .isDirectory) } ?? developmentHome
+    guard let access = DeveloperToolsToken.read(root: root) else {
+        fail(
+            "no developer-tools token in \(DeveloperToolsToken.tokenFile(root: root).path(percentEncoded: false)): Agneta Dev writes it while it runs (the released Agneta never does)"
+        )
+    }
+    let url = URL(string: access.url ?? "http://127.0.0.1:47333/mcp")!
+    do {
+        let (text, isError) = try await GrantCommand.call(call, url: url, token: access.token)
+        if isError { fail(text) }
+        print(text)
+        exit(0)
+    } catch {
+        fail(
+            "can't reach Agneta Dev's diagnostics server at \(url.absoluteString): is Agneta Dev running? (\(error.localizedDescription))"
+        )
+    }
+}
 
 switch command {
 case "tasks":

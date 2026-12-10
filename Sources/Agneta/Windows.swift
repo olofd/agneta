@@ -1592,6 +1592,16 @@ struct SettingsView: View {
                     Button("New Token") { Task { await model.allowDiagnostics() } }
                 }
             }
+            if let file = model.developerToolsTokenFile {
+                LabeledContent("Developer tools") {
+                    Text(verbatim: file.path(percentEncoded: false)).font(.system(size: 11)).textSelection(.enabled)
+                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                HStack {
+                    Spacer()
+                    Button("New Developer Tools Token") { model.replaceDeveloperToolsToken() }
+                }
+            }
             if let problem = model.diagnosticsProblem { Text(problem).foregroundStyle(Palette.attention) }
         } header: {
             Text("Diagnostics")
@@ -1599,6 +1609,9 @@ struct SettingsView: View {
             FormNote {
                 Text(
                     "Tools you give this token, such as Claude Code, can read every task's trace on this Mac: prompts, tool calls and results included. Turn it off or make a new token to stop them."
+                        + (model.developerToolsTokenFile == nil
+                            ? ""
+                            : " Agneta Dev also keeps a token of its own for developer tools on this Mac, in the file above, readable only by your account and replaced with yours.")
                 )
             }
         }
@@ -1692,7 +1705,7 @@ struct SettingsView: View {
             Text("Developer tools")
         } footer: {
             Text(
-                "With a diagnostics token (Settings → Advanced), tools such as Claude Code can list grants and waiting approval requests. With this on, they can also answer a request as its window would, from what it shows ticked: turning it on is your approval. Each answer is logged and listed here."
+                "Developer tools on this Mac (agneta-diag grants, requests and answer, or the diagnostics server with Agneta Dev's token from Settings → Advanced) can list grants and waiting approval requests. With this on, they can also answer a request as its window would, from what it shows ticked: turning it on is your approval. Each answer is logged and listed here."
             )
         }
     }

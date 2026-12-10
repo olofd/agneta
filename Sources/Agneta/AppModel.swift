@@ -234,7 +234,8 @@ final class AppModel {
             await listen(runtime.router)
         }
         guard self.runtime === runtime else { return }
-        if let token = keychain.get(Self.diagnosticsAccount) { await startDiagnostics(token) }
+        // The user's token, if they made one; in Agneta Dev the server also runs for developer tools, with its own.
+        await startDiagnostics(keychain.get(Self.diagnosticsAccount))
     }
 
     /// Opens the connection apps use, served by `router`.
@@ -1042,36 +1043,67 @@ final class AppModel {
 
     static let diagnosticsAccount = "diagnostics-token"
 
-    /// Lets diagnostic tools (Claude Code, scripts) read task traces over MCP with a new token.
+    /// Where Agneta Dev keeps the token developer tools on this Mac read (DeveloperToolsToken); nil in the released
+    /// Agneta, which never writes one.
+    var developerToolsTokenFile: URL? { isDevelopment ? DeveloperToolsToken.tokenFile(root: store.root) : nil }
+
+    /// Lets diagnostic tools (Claude Code, scripts) read task traces over MCP with a new token. In Agneta Dev, the
+    /// developer tools' token is replaced with it.
     func allowDiagnostics() async {
         let token = "agd_" + SecureRandom.token().replacingOccurrences(of: "=", with: "")
         do { try keychain.set(token, for: Self.diagnosticsAccount) } catch {
             diagnosticsProblem = "Agneta couldn't store the token in the Keychain."
             return
         }
-        diagnostics?.stop()
-        diagnostics = nil
-        await startDiagnostics(token)
+        await startDiagnostics(token, replacingDeveloperToolsToken: true)
     }
 
+    /// Revokes the user's token. Agneta Dev keeps serving developer tools, with a new token of their own.
     func stopDiagnostics() {
         log.log("diagnostics-off")
         diagnostics?.stop()
         diagnostics = nil
         diagnosticsToken = nil
         keychain.delete(Self.diagnosticsAccount)
+        if isDevelopment { _Concurrency.Task { await startDiagnostics(nil, replacingDeveloperToolsToken: true) } }
     }
 
-    private func startDiagnostics(_ token: String) async {
+    /// Agneta Dev: a new token for developer tools on this Mac; the old one stops working.
+    func replaceDeveloperToolsToken() {
+        _Concurrency.Task { await startDiagnostics(diagnosticsToken, replacingDeveloperToolsToken: true) }
+    }
+
+    /// (Re)starts the diagnostics server with the user's token, if any, and in Agneta Dev the developer tools' token,
+    /// written for them first (DeveloperToolsToken). With neither, it stays off.
+    private func startDiagnostics(_ token: String?, replacingDeveloperToolsToken replace: Bool = false) async {
+        diagnostics?.stop()
+        diagnostics = nil
         guard let traces, portProblem == nil else { return }
+        var tokens = token.map { [$0] } ?? []
+        do {
+            if let developer = try DeveloperToolsToken.prepare(
+                root: store.root, url: diagnosticsURL, development: isDevelopment, replace: replace)
+            {
+                tokens.append(developer)
+                if replace { log.log("developer-tools-token-replaced") }
+            }
+        } catch {
+            log.error("developer-tools-token-not-written", ["reason": .string("\(error)")])
+        }
+        guard !tokens.isEmpty else { return }
         let server = DiagnosticsMCP(
-            traces: traces, root: store.root, token: token, log: log, grantControl: grantControl)
+            traces: traces, root: store.root, tokens: tokens, log: log, grantControl: grantControl)
         do {
             try await server.start(port: diagnosticsPort)
             diagnostics = server
             diagnosticsToken = token
             diagnosticsProblem = nil
-            log.log("diagnostics-on", ["port": .int(Int64(diagnosticsPort))])
+            log.log(
+                "diagnostics-on",
+                [
+                    "port": .int(Int64(diagnosticsPort)), "user": .bool(token != nil),
+                    "developerTools": .bool(tokens.count > (token == nil ? 0 : 1))
+                ])
         } catch {
             diagnosticsToken = token
             diagnosticsProblem = "Port \(diagnosticsPort) is in use, so diagnostic tools can't connect."

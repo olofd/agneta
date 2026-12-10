@@ -18,6 +18,7 @@ struct PanelView: View {
                 VStack(spacing: 12) {
                     if let problem = model.attentionMessage { attention(problem) }
                     if let update = updateMessage { notice(update) }
+                    if let answer = recentToolAnswer { notice(answer, icon: "hammer.circle.fill") }
                     ForEach(model.library.downloads.values.sorted { $0.engine < $1.engine }, id: \.engine) { download in
                         downloadCard(download)
                     }
@@ -124,9 +125,20 @@ struct PanelView: View {
         return nil
     }
 
-    private func notice(_ message: (title: String, detail: String, action: String, run: () -> Void)) -> some View {
+    /// Agneta Dev: a request developer tools answered in the last ten minutes, said where the user looks.
+    private var recentToolAnswer: (title: String, detail: String, action: String, run: () -> Void)? {
+        guard let answer = model.toolAnswers.first, answer.when > Date().addingTimeInterval(-600) else { return nil }
+        let title = answer.allowed ? "Approved by developer tools" : "Declined by developer tools"
+        let detail = answer.summary.replacingOccurrences(of: title + ": ", with: "")
+        return (title, detail, "Settings", { open { WindowPresenter.shared.showSettings(model, section: .developer) } })
+    }
+
+    private func notice(
+        _ message: (title: String, detail: String, action: String, run: () -> Void),
+        icon: String = "arrow.down.circle.fill"
+    ) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "arrow.down.circle.fill").font(.system(size: 20)).foregroundStyle(Palette.accent)
+            Image(systemName: icon).font(.system(size: 20)).foregroundStyle(Palette.accent)
             VStack(alignment: .leading, spacing: 1) {
                 Text(message.title).font(.system(size: 13, weight: .semibold))
                 Text(message.detail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(

@@ -54,7 +54,7 @@ import Testing
         let log = OperationalLog(folder: root.appending(path: "Logs", directoryHint: .isDirectory))
         log.log("start", ["port": 1])
         log.error("server-unavailable", ["port": 2])
-        let server = DiagnosticsMCP(traces: traces, root: root, token: "agd_test", log: log)
+        let server = DiagnosticsMCP(traces: traces, root: root, tokens: ["agd_test"], log: log)
         try await server.start(port: port)
         defer { server.stop() }
 
@@ -148,7 +148,7 @@ import Testing
         let traces = Traces(folder: root.appending(path: "Traces", directoryHint: .isDirectory))
 
         // A release build: no control, no tools.
-        let release = DiagnosticsMCP(traces: traces, root: root, token: "agd_test")
+        let release = DiagnosticsMCP(traces: traces, root: root, tokens: ["agd_test"])
         try await release.start(port: 47482)
         defer { release.stop() }
         let releaseTools = try await Self.post(47482, ["jsonrpc": "2.0", "id": 1, "method": "tools/list"])
@@ -166,7 +166,8 @@ import Testing
             providers: [ProviderFacts(id: "acct-1", label: "Work", kind: "claude")], engines: .all,
             sandbox: .developer, remember: true, asked: asked)
         desk.waiting = [request]
-        let server = DiagnosticsMCP(traces: traces, root: root, token: "agd_test", grantControl: desk.control)
+        let server = DiagnosticsMCP(
+            traces: traces, root: root, tokens: ["agd_test", "agd_dev_tools"], grantControl: desk.control)
         server.now = { asked.addingTimeInterval(42) }
         try await server.start(port: 47483)
         defer { server.stop() }
@@ -186,6 +187,13 @@ import Testing
             Data(try await Self.call(47483, "list_requests", ["json": true]).text.utf8))
         #expect(requests.arrayValue?.first?["waitedSeconds"]?.intValue == 42)
         #expect(requests.arrayValue?.first?["ticked"]?["remember"]?.boolValue == true)
+
+        // agneta-diag's grant commands, with the developer tools' token beside the user's.
+        let url = URL(string: "http://127.0.0.1:47483/mcp")!
+        let viaCommand = try await GrantCommand.call(
+            GrantCommand.parse("requests", []), url: url, token: "agd_dev_tools")
+        #expect(!viaCommand.isError && viaCommand.text.contains("code 123456"))
+        #expect(try await GrantCommand.call(GrantCommand.parse("grants", []), url: url, token: "agd_wrong").isError)
 
         // The setting off: refused, saying how to turn it on, and the host was never asked.
         let refused = try await Self.call(47483, "answer_request", ["id": "a1b2", "allow": true])

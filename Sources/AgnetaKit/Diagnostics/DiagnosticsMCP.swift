@@ -19,16 +19,18 @@ public final class DiagnosticsMCP: @unchecked Sendable {
     public let grantControl: GrantControl?
     /// The clock requests' waiting time is measured by (tests set it).
     var now: @Sendable () -> Date = { Date() }
-    private let tokenHash: Data
+    /// The tokens it accepts: the user's from Settings, and in Agneta Dev its developer tools' (DeveloperToolsToken).
+    private let tokenHashes: [Data]
     private var server: LocalHTTPServer?
 
-    public init(traces: Traces, root: URL, token: String, log: OperationalLog? = nil, grantControl: GrantControl? = nil)
-    {
+    public init(
+        traces: Traces, root: URL, tokens: [String], log: OperationalLog? = nil, grantControl: GrantControl? = nil
+    ) {
         self.traces = traces
         self.root = root
         self.log = log
         self.grantControl = grantControl
-        tokenHash = Data(SHA256.hash(data: Data(token.utf8)))
+        tokenHashes = tokens.map { Data(SHA256.hash(data: Data($0.utf8))) }
     }
 
     public func start(port: UInt16) async throws {
@@ -46,7 +48,8 @@ public final class DiagnosticsMCP: @unchecked Sendable {
     func handle(_ request: LocalHTTPServer.Request) async -> LocalHTTPServer.Response {
         guard request.path.split(separator: "?").first == "/mcp" else { return .init(status: 404) }
         guard request.method == "POST" else { return .init(status: 405, headers: ["Allow": "POST"]) }
-        guard MCPHTTP.authorized(request.headers["authorization"], tokenHash: tokenHash) else {
+        guard tokenHashes.contains(where: { MCPHTTP.authorized(request.headers["authorization"], tokenHash: $0) })
+        else {
             return .init(
                 status: 401, headers: ["Content-Type": "application/json", "WWW-Authenticate": "Bearer"],
                 body: Data(#"{"error":"Create a diagnostics token in Agneta's Settings → Advanced"}"#.utf8))
