@@ -90,7 +90,7 @@ Rules the format keeps:
 
 Streamable HTTP (JSON responses) at `http://127.0.0.1:47323/mcp`, two above the apps' port (development builds: 47333), on a listener of its own.
 
-- **Off until the user creates a token** under Settings → Advanced → Diagnostics, which can also copy a ready-made `claude mcp add` command and replace or revoke the token. Every request needs `Authorization: Bearer <token>`. The token is kept in the Keychain.
+- **Off until the user creates a token** under Settings → Advanced → Diagnostics, which can also copy a ready-made `claude mcp add` command and replace or revoke the token. Every request needs `Authorization: Bearer <token>`. The token is kept in the Keychain. Agneta Dev also serves developer tools on this Mac with a token of its own, written to its data folder ([below](#developer-tools-on-this-mac-development-builds-only)).
 - **Browser requests** (any request with an `Origin` header) are refused.
 - At most 16 connections, each closed after 10 seconds, with request bodies up to 1 MB.
 
@@ -119,10 +119,24 @@ Agneta Dev's server has three more tools, so a developer's tools (an agent build
 | `list_requests(json?)` | Approval requests waiting, oldest first: id, kind (`pairing` or `more-access`), app, verified, the code the window shows when the app can't be verified, what it asks for (more access: what it adds), what the window has ticked (providers, engines, mode, and what `remember` defaults to), seconds waited |
 | `answer_request(id, allow, remember?, json?)` | Answers a waiting request, named by its id or any unique prefix, as its window would: `allow: false` is Don't Allow; `allow: true` gives what the window shows ticked. `remember` defaults to Always Allow for a pairing and to the app's own for more access (which can't change it). Returns what the app got |
 
-- **Reads always work** with the diagnostics token.
+- **Reads always work** with a diagnostics token: the one you create in Settings → Advanced, or Agneta Dev's own for developer tools (below).
 - **Answers need the developer's approval:** Settings → Developer, **Let developer tools answer approval requests**, off by default. Turning it on is a standing approval; while it's off, `answer_request` is refused, saying so. A request whose window has no provider ticked can't be allowed, as the window's Allow is disabled.
 - **An answer is the window's own:** it goes through the queue the window's buttons answer, so the window closes and the next request shows, as when you click. Agneta's log records each (`approved-by-developer-tools` or `declined-by-developer-tools`, with the request, app, accounts, engines and mode; `developer-tools-answer-refused` with its reason), and Settings → Developer lists the last ten under the setting.
 - With `json: true`, `list_grants` and `list_requests` are the facts a harness asserts on ("this app's grant has these folders", "nothing waits").
+- The same three are `agneta-diag grants`, `requests` and `answer` (below), for a script without an MCP client.
+
+### Developer tools on this Mac (development builds only)
+
+Agneta Dev serves the diagnostics server whether or not you created a token, with a token of its own for developer tools on this Mac (a coding agent, a script), so nobody copies a token by hand. It writes it, and the server's address, to its data folder, readable only by your account (files 0600 in a 0700 folder):
+
+```text
+~/Library/Application Support/com.objectivecoder.agneta.dev/developer-tools/diagnostics-token   # the token, one line
+~/Library/Application Support/com.objectivecoder.agneta.dev/developer-tools/diagnostics-url     # http://127.0.0.1:47333/mcp
+```
+
+(Under `AGNETA_HOME`, in that folder's `developer-tools`, with the instance's own port.) The token is kept across launches and works beside yours; making a new token in Settings → Advanced, turning yours off, or **New Developer Tools Token** there replaces it, and the old one stops working. A tool reads the file at each call: `Authorization: Bearer $(cat …/diagnostics-token)`.
+
+Threat model: anything running as your user account can already read Agneta Dev's data folder, traces and database included, so the file gives it nothing new to read; answering requests still needs the Settings → Developer setting. Tasks can't read it (Agneta's data is outside every session's reach, developer access included, and Agneta's ports are closed to engines), and the released Agneta never writes one.
 
 ## `agneta-diag`
 
@@ -136,7 +150,12 @@ agneta-diag [--home <dir>] summary <task>
 agneta-diag [--home <dir>] export <task> --out <file> [--redact-content]
 agneta-diag [--home <dir>] log [--lines <n>] [--errors]
 agneta-diag [--home <dir>] denials <task>
+agneta-diag [--home <dir>] grants [--json]
+agneta-diag [--home <dir>] requests [--json]
+agneta-diag [--home <dir>] answer <request id> allow|deny [--remember|--once] [--json]
 ```
+
+`grants`, `requests` and `answer` ask the running Agneta Dev, through its diagnostics server with its developer-tools token (above): they are `list_grants`, `list_requests` and `answer_request`, with the same text or JSON, and `answer` obeys the Settings → Developer setting as the tool does. `--remember` is Always Allow and `--once` Allow Once; without either, the window's own choice. Their home defaults to Agneta Dev's data folder. They exit 1, saying why, when the token file is missing (Agneta Dev hasn't run), the app doesn't answer, or the server refused.
 
 - The data folder defaults to `$AGNETA_HOME`, else Agneta's Application Support folder (the release build's when it exists, else the development build's).
 - Tasks can be named by any unique id prefix.
@@ -148,7 +167,7 @@ Settings → Activity shows each task's summary and timeline, and exports the sa
 
 ## Agneta's operational log
 
-`~/Library/Logs/Agneta/agneta.jsonl` (development builds: `Logs/Agneta Dev`): JSON lines of what Agneta itself did, such as starts, pairing, tasks, limits (`app-limit-reached`, `app-limits-changed`), sign-in and reset, and in Agneta Dev each developer script grant: `script-grant-accepted` (its id, name, checkout, script, pid, mode, folders, expiry), `script-grant-refused` (with the one-sentence reason; at most 10 a minute) and `script-grant-ended` (process exited, revoked, expired or checkout removed), never its token. Agneta Dev also records each approval request developer tools answered (`approved-by-developer-tools`, `declined-by-developer-tools`, `developer-tools-answer-refused`) and the setting that allows it (`developer-tools-answers`). Ids, names, counts and timing only, never prompts, tool content, tokens or keys; values are masked again on write. Rotated by size and kept 7 days.
+`~/Library/Logs/Agneta/agneta.jsonl` (development builds: `Logs/Agneta Dev`): JSON lines of what Agneta itself did, such as starts, pairing, tasks, limits (`app-limit-reached`, `app-limits-changed`), sign-in and reset, and in Agneta Dev each developer script grant: `script-grant-accepted` (its id, name, checkout, script, pid, mode, folders, expiry), `script-grant-refused` (with the one-sentence reason; at most 10 a minute) and `script-grant-ended` (process exited, revoked, expired or checkout removed), never its token. Agneta Dev also records each approval request developer tools answered (`approved-by-developer-tools`, `declined-by-developer-tools`, `developer-tools-answer-refused`) and the setting that allows it (`developer-tools-answers`), its developer-tools token replaced (`developer-tools-token-replaced`) or not written (`developer-tools-token-not-written`, with the reason), and whether the diagnostics server serves your token, developer tools' or both (`diagnostics-on`, `user`, `developerTools`). Ids, names, counts and timing only, never prompts, tool content, tokens or keys; values are masked again on write. Rotated by size and kept 7 days.
 
 ## Retention
 

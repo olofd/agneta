@@ -6,7 +6,7 @@ Notable changes to Agneta, newest first. Versions follow [semantic versioning](h
 
 **For you**
 
-- **Developer tools can answer approval requests in Agneta Dev.** With a diagnostics token, Agneta Dev's diagnostics server lists every grant (`list_grants`) and the approval requests waiting (`list_requests`), and, once you turn on **Let developer tools answer approval requests** in Settings → Developer, answers one as its window would (`answer_request`): the window closes and the next request shows. Each answer is logged and the last ten are listed under the setting. The released Agneta has neither the tools nor the setting.
+- **Developer tools can see grants and answer approval requests in Agneta Dev.** Agneta Dev's diagnostics server lists every grant (`list_grants`) and the approval requests waiting (`list_requests`), and, once you turn on **Let developer tools answer approval requests** in Settings → Developer, answers one as its window would (`answer_request`): the window closes and the next request shows, and the menu says "Approved by developer tools". `agneta-diag grants`, `requests` and `answer` do the same from a shell. Agneta Dev serves developer tools on this Mac with a token of its own, written to its data folder for your account only, so no token is copied by hand. Each answer is logged and the last ten are listed under the setting. The released Agneta has none of this.
 
 ## 0.10.1 (2026-12-08)
 

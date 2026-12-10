@@ -362,7 +362,7 @@ It has these tools:
 - `model_calls`;
 - `read_trace` and `tail`;
 - `engine_log` and `agneta_log`;
-- in development builds only, `list_grants`, `list_requests` and `answer_request`, which answers an approval request as its window would once you turn on **Let developer tools answer approval requests** in Settings → Developer ([details](docs/DIAGNOSTICS.md#grants-and-approval-requests-development-builds-only)).
+- in development builds only, `list_grants`, `list_requests` and `answer_request`, which answers an approval request as its window would once you turn on **Let developer tools answer approval requests** in Settings → Developer ([details](docs/DIAGNOSTICS.md#grants-and-approval-requests-development-builds-only)). Agneta Dev serves them to developer tools on this Mac with a token of its own, in a file only your account can read ([details](docs/DIAGNOSTICS.md#developer-tools-on-this-mac-development-builds-only)), so nobody copies a token.
 
 It listens on loopback only, two ports above the apps' port (47323 for releases, 47333 for development builds), and refuses browsers.
 
@@ -375,6 +375,9 @@ agneta-diag show <task> --types tool-call,tool-result     # selected records, re
 agneta-diag tail -f <task>                                # follow a running task
 agneta-diag export <task> --out trace.jsonl --redact-content   # for a bug report: content, names and paths removed
 agneta-diag log --errors                                  # Agneta's own log
+agneta-diag grants --json                                 # Agneta Dev: every grant in force
+agneta-diag requests                                      # Agneta Dev: approval requests waiting
+agneta-diag answer <request> allow                        # Agneta Dev, with the Settings → Developer setting on
 ```
 
 A task can be named by any unique prefix of its id. The same summary and timeline are in Settings → Activity → Details.
