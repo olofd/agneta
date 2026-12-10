@@ -90,7 +90,7 @@ Rules the format keeps:
 
 Streamable HTTP (JSON responses) at `http://127.0.0.1:47323/mcp`, two above the apps' port (development builds: 47333), on a listener of its own.
 
-- **Off until the user creates a token** under Settings → Advanced → Diagnostics, which can also copy a ready-made `claude mcp add` command and replace or revoke the token. Every request needs `Authorization: Bearer <token>`. The token is kept in the Keychain. Agneta Dev also serves developer tools on this Mac with a token of its own, written to its data folder ([below](#developer-tools-on-this-mac-development-builds-only)).
+- **Off until the user creates a token** under Settings → Advanced → Diagnostics, which can also copy a ready-made `claude mcp add` command and replace or revoke the token. MCP clients use `Authorization: Bearer <token>`. The token is kept in the Keychain. Agneta Dev also serves developer tools on this Mac with a token of its own, written to its data folder ([below](#developer-tools-on-this-mac-development-builds-only)).
 - **Browser requests** (any request with an `Origin` header) are refused.
 - At most 16 connections, each closed after 10 seconds, with request bodies up to 1 MB.
 
@@ -121,7 +121,7 @@ Agneta Dev's server has three more tools, so a developer's tools (an agent build
 
 - **Reads always work** with a diagnostics token: the one you create in Settings → Advanced, or Agneta Dev's own for developer tools (below).
 - **Answers need the developer's approval:** Settings → Developer, **Let developer tools answer approval requests**, off by default. Turning it on is a standing approval; while it's off, `answer_request` is refused, saying so. A request whose window has no provider ticked can't be allowed, as the window's Allow is disabled.
-- **An answer is the window's own:** it goes through the queue the window's buttons answer, so the window closes and the next request shows, as when you click. Agneta's log records each (`approved-by-developer-tools` or `declined-by-developer-tools`, with the request, app, accounts, engines and mode; `developer-tools-answer-refused` with its reason), and Settings → Developer lists the last ten under the setting.
+- **An answer is the window's own:** it goes through the queue the window's buttons answer, so the window closes and the next request shows, as when you click. The reply and log record the decision sent to the router. Use `list_grants` to see effective access, which may change if a request is withdrawn or Settings changes. Agneta's log records each decision (`approved-by-developer-tools` or `declined-by-developer-tools`, with the request, app, accounts, engines and mode; `developer-tools-answer-refused` with its reason), and Settings → Developer lists the last ten under the setting.
 - With `json: true`, `list_grants` and `list_requests` are the facts a harness asserts on ("this app's grant has these folders", "nothing waits").
 - The same three are `agneta-diag grants`, `requests` and `answer` (below), for a script without an MCP client.
 
@@ -134,7 +134,7 @@ Agneta Dev serves the diagnostics server whether or not you created a token, wit
 ~/Library/Application Support/com.objectivecoder.agneta.dev/developer-tools/diagnostics-url     # http://127.0.0.1:47333/mcp
 ```
 
-(Under `AGNETA_HOME`, in that folder's `developer-tools`, with the instance's own port.) The token is kept across launches and works beside yours; making a new token in Settings → Advanced, turning yours off, or **New Developer Tools Token** there replaces it, and the old one stops working. A tool reads the file at each call: `Authorization: Bearer $(cat …/diagnostics-token)`.
+(Under `AGNETA_HOME`, in that folder's `developer-tools`, with the instance's own port.) The token is kept across launches and works beside yours; making a new token in Settings → Advanced, turning yours off, or **New Developer Tools Token** there replaces it, and the old one stops working. `agneta-diag` reads the files at each call, verifies the loopback listener and signs each request without sending the token. To configure a separate MCP client, use the saved address and set its Authorization header to the bearer token.
 
 Threat model: anything running as your user account can already read Agneta Dev's data folder, traces and database included, so the file gives it nothing new to read; answering requests still needs the Settings → Developer setting. Tasks can't read it (Agneta's data is outside every session's reach, developer access included, and Agneta's ports are closed to engines), and the released Agneta never writes one.
 

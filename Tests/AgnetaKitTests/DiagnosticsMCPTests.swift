@@ -4,6 +4,37 @@ import Testing
 
 @testable import AgnetaKit
 
+@Test func aStoppedListenerCannotStartLaterAndItsReplacementCanBind() async throws {
+    let abandoned = try LocalHTTPServer(port: 0) { _ in .init(status: 200) }
+    abandoned.stop()
+    await #expect(throws: CancellationError.self) { try await abandoned.start() }
+    await abandoned.waitUntilStopped()
+
+    let listener = try LocalHTTPServer(port: 0) { _ in .init(status: 200) }
+    try await listener.start()
+    let port = listener.port
+    listener.stop()
+    await listener.waitUntilStopped()
+    #expect(!listener.isListening)
+    let replacement = try LocalHTTPServer(port: port) { _ in .init(status: 200) }
+    defer { replacement.stop() }
+    try await replacement.start()
+    #expect(replacement.isListening)
+}
+
+@Test func grantCommandRequiresAListenerThatKnowsTheToken() async throws {
+    let listener = try LocalHTTPServer(port: 0) { request in
+        #expect(request.headers["authorization"] == nil)
+        #expect(request.body.isEmpty)
+        return .init(status: 200)
+    }
+    defer { listener.stop() }
+    try await listener.start()
+    let url = try #require(GrantCommand.endpoint("http://127.0.0.1:\(listener.port)/mcp"))
+    let result = try await GrantCommand.call(GrantCommand.parse("requests", []), url: url, token: "agd_dev_test")
+    #expect(result.isError)
+}
+
 @Suite(.serialized) struct DiagnosticsMCPTests {
     struct Reply { var status: Int; var body: JSONValue? }
 
@@ -167,7 +198,8 @@ import Testing
             sandbox: .developer, remember: true, asked: asked)
         desk.waiting = [request]
         let server = DiagnosticsMCP(
-            traces: traces, root: root, tokens: ["agd_test", "agd_dev_tools"], grantControl: desk.control)
+            traces: traces, root: root, tokens: ["agd_test"], grantControl: desk.control,
+            developerToolsToken: "agd_dev_tools")
         server.now = { asked.addingTimeInterval(42) }
         try await server.start(port: 47483)
         defer { server.stop() }
@@ -203,7 +235,8 @@ import Testing
         desk.allowed = true
         #expect(try await Self.call(47483, "answer_request", ["id": "FFFF", "allow": true]).isError)
         let answer = try await Self.call(47483, "answer_request", ["id": "a1b2", "allow": true])
-        #expect(!answer.isError && answer.text.hasPrefix("Approved by developer tools: Example App, Always Allow"))
+        #expect(!answer.isError && answer.text.hasPrefix("Developer tools approved the request from Example App"))
+        #expect(answer.text.contains("list_grants to check effective access"))
         #expect(desk.answered.count == 1 && desk.answered[0].0 == request.id && desk.answered[0].2 == nil)
         #expect(try await Self.call(47483, "list_requests", [:]).text == "No approval requests waiting.")
     }

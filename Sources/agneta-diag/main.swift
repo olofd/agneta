@@ -209,7 +209,9 @@ if GrantCommand.commands.contains(command) {
             "no developer-tools token in \(DeveloperToolsToken.tokenFile(root: root).path(percentEncoded: false)): Agneta Dev writes it while it runs (the released Agneta never does)"
         )
     }
-    let url = URL(string: access.url ?? "http://127.0.0.1:47333/mcp")!
+    guard let address = access.url, let url = GrantCommand.endpoint(address) else {
+        fail("invalid or missing Agneta Dev diagnostics address: restart Agneta Dev")
+    }
     do {
         let (text, isError) = try await GrantCommand.call(call, url: url, token: access.token)
         if isError { fail(text) }

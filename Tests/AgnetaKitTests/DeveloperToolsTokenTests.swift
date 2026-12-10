@@ -39,7 +39,8 @@ import Testing
         // Loosened permissions are put back.
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o755], ofItemAtPath: DeveloperToolsToken.folder(root: root).path)
-        _ = try DeveloperToolsToken.prepare(root: root, url: url, development: true)
+        #expect(DeveloperToolsToken.read(root: root) == nil)
+        #expect(try DeveloperToolsToken.prepare(root: root, url: url, development: true) != replaced)
         #expect(Self.mode(DeveloperToolsToken.folder(root: root)) == 0o700)
 
         // A release build in the same folder leaves nothing behind.
@@ -81,5 +82,27 @@ import Testing
             #expect(throws: GrantCommand.Usage.self) { try GrantCommand.parse("answer", bad) }
         }
         #expect(throws: GrantCommand.Usage.self) { try GrantCommand.parse("grants", ["extra"]) }
+    }
+
+    @Test func onlyTheCanonicalLoopbackEndpointIsAccepted() {
+        let valid = "http://127.0.0.1:47333/mcp"
+        #expect(GrantCommand.endpoint(valid)?.absoluteString == valid)
+        for invalid in [
+            "", "https://127.0.0.1:47333/mcp", "http://localhost:47333/mcp", "http://127.0.0.1:0/mcp",
+            "http://127.0.0.1:65536/mcp", "http://127.0.0.1:47333/mcp?other", "http://127.0.0.1:47333/",
+            "http://127.0.0.1/mcp", "http://127.0.0.1:47333/mcp#fragment"
+        ] {
+            #expect(GrantCommand.endpoint(invalid) == nil)
+        }
+    }
+
+    @Test func aGrantCommandProofIsBoundToOneBodyAndOneUse() throws {
+        let auth = GrantCommandAuth(token: "test")
+        let nonce = try #require(auth.issue())
+        let payload = Data("request".utf8)
+        let proof = GrantCommandAuth.sign("call", nonce, body: payload, key: auth.key)
+        #expect(!auth.consume(nonce, proof: proof, body: Data("different request".utf8)))
+        #expect(auth.consume(nonce, proof: proof, body: payload))
+        #expect(!auth.consume(nonce, proof: proof, body: payload))
     }
 }

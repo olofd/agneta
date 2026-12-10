@@ -191,7 +191,7 @@ public struct RequestAnswer: Sendable, Equatable {
     public var kind: WaitingRequest.Kind
     public var app: String
     public var allowed: Bool
-    /// When allowed: kept across launches (Always Allow), the providers, engines and mode given.
+    /// When allowed: the decision's Remember choice, providers, engines and sandbox, as sent to the router.
     public var remember: Bool
     public var providers: [ProviderFacts]
     public var engines: EngineAllowance
@@ -211,18 +211,18 @@ public struct RequestAnswer: Sendable, Equatable {
         self.sandbox = sandbox
     }
 
-    /// One line, for the log's reader, the tool's answer and Settings: "Approved by developer tools: …".
+    /// One line for the approval history. The router still needs to apply the decision to the current grant.
     public var summary: String {
-        guard allowed else { return "Declined by developer tools: \(app)" }
+        guard allowed else { return "Developer tools declined the request from \(app)." }
         let how = kind == .moreAccess ? "more access" : remember ? "Always Allow" : "Allow Once"
         return
-            "Approved by developer tools: \(app), \(how), providers \(GrantWords.providers(providers)), engines \(engines.words), \(sandbox.title.lowercased())"
+            "Developer tools approved the request from \(app) (\(how), providers \(GrantWords.providers(providers)), engines \(engines.words), \(sandbox.title.lowercased()))."
     }
 
     var json: JSONValue {
         [
             "id": .string(id.uuidString), "kind": .string(kind.rawValue), "app": .string(app),
-            "allowed": .bool(allowed),
+            "allowed": .bool(allowed), "decisionRecorded": true,
             "remember": allowed ? .bool(remember) : .null,
             "providers": .array(providers.map(\.json)), "engines": allowed ? engines.namesJSON : .null,
             "sandbox": allowed ? .string(sandbox.rawValue) : .null, "summary": .string(summary)

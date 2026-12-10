@@ -94,6 +94,10 @@ final class AppModel {
     private var database: AgnetaDatabase? { runtime?.database }
     private var traces: Traces? { runtime?.traces }
     private var diagnostics: DiagnosticsMCP?
+    private var diagnosticsGeneration = UUID()
+    private var diagnosticsChange: _Concurrency.Task<Void, Never>?
+    private var stoppingDiagnostics = false
+    private var replaceDeveloperTokenOnStart = false
     /// Agneta Dev's developer checkouts, whose scripts get access without asking, and the script grants live now
     /// (Settings → Developer). Empty in the released Agneta, which never offers them.
     private(set) var developerCheckouts: [DeveloperCheckout] = []
@@ -235,7 +239,7 @@ final class AppModel {
         }
         guard self.runtime === runtime else { return }
         // The user's token, if they made one; in Agneta Dev the server also runs for developer tools, with its own.
-        await startDiagnostics(keychain.get(Self.diagnosticsAccount))
+        await configureDiagnostics(keychain.get(Self.diagnosticsAccount)).value
     }
 
     /// Opens the connection apps use, served by `router`.
@@ -289,7 +293,8 @@ final class AppModel {
     /// was called from one: a menu action, Sparkle), and there no main-actor work can run until it's answered.
     func beginStopping() -> @Sendable () async -> Void {
         log.log("stop", ["runningTasks": .int(Int64(tasks.count))])
-        diagnostics?.stop()
+        stoppingDiagnostics = true
+        closeDiagnosticsListener()
         server?.stop()
         let runtime = runtime, log = log
         return {
@@ -665,14 +670,26 @@ final class AppModel {
     /// What the diagnostics server's grant tools read and answer through (DiagnosticsMCP, GrantControl): in Agneta Dev
     /// only. An answer goes through the approval queue the window's buttons use, so the window closes and the next
     /// request shows as when the user clicks.
-    private var grantControl: GrantControl? {
+    private func grantControl(generation: UUID) -> GrantControl? {
         guard isDevelopment else { return nil }
         return GrantControl(
-            grants: { @MainActor [weak self] in await self?.grantFacts() ?? [] },
-            requests: { @MainActor [weak self] in self?.waitingRequests() ?? [] },
-            answersAllowed: { @MainActor [weak self] in self?.toolsAnswerRequests == true },
+            grants: { @MainActor [weak self] in
+                guard let self, self.diagnosticsGeneration == generation else { return [] }
+                return await self.grantFacts()
+            },
+            requests: { @MainActor [weak self] in
+                guard let self, self.diagnosticsGeneration == generation else { return [] }
+                return self.waitingRequests()
+            },
+            answersAllowed: { @MainActor [weak self] in
+                guard let self, self.diagnosticsGeneration == generation else { return false }
+                return self.toolsAnswerRequests
+            },
             answer: { @MainActor [weak self] id, allow, remember in
-                self?.answerFromTools(id, allow: allow, remember: remember) ?? .failure(.init("Agneta is stopping."))
+                guard let self, self.diagnosticsGeneration == generation else {
+                    return .failure(.init("Agneta's diagnostics credentials changed. Try again."))
+                }
+                return self.answerFromTools(id, allow: allow, remember: remember)
             })
     }
 
@@ -1050,62 +1067,91 @@ final class AppModel {
     /// Lets diagnostic tools (Claude Code, scripts) read task traces over MCP with a new token. In Agneta Dev, the
     /// developer tools' token is replaced with it.
     func allowDiagnostics() async {
+        guard !resetting, !stoppingDiagnostics else { return }
         let token = "agd_" + SecureRandom.token().replacingOccurrences(of: "=", with: "")
         do { try keychain.set(token, for: Self.diagnosticsAccount) } catch {
             diagnosticsProblem = "Agneta couldn't store the token in the Keychain."
             return
         }
-        await startDiagnostics(token, replacingDeveloperToolsToken: true)
+        await configureDiagnostics(token, replacingDeveloperToolsToken: true).value
     }
 
     /// Revokes the user's token. Agneta Dev keeps serving developer tools, with a new token of their own.
     func stopDiagnostics() {
+        guard !resetting, !stoppingDiagnostics else { return }
         log.log("diagnostics-off")
-        diagnostics?.stop()
-        diagnostics = nil
-        diagnosticsToken = nil
         keychain.delete(Self.diagnosticsAccount)
-        if isDevelopment { _Concurrency.Task { await startDiagnostics(nil, replacingDeveloperToolsToken: true) } }
+        configureDiagnostics(nil, replacingDeveloperToolsToken: true)
     }
 
     /// Agneta Dev: a new token for developer tools on this Mac; the old one stops working.
     func replaceDeveloperToolsToken() {
-        _Concurrency.Task { await startDiagnostics(diagnosticsToken, replacingDeveloperToolsToken: true) }
+        guard isDevelopment, !resetting, !stoppingDiagnostics else { return }
+        configureDiagnostics(diagnosticsToken, replacingDeveloperToolsToken: true)
     }
 
-    /// (Re)starts the diagnostics server with the user's token, if any, and in Agneta Dev the developer tools' token,
-    /// written for them first (DeveloperToolsToken). With neither, it stays off.
-    private func startDiagnostics(_ token: String?, replacingDeveloperToolsToken replace: Bool = false) async {
-        diagnostics?.stop()
+    /// Invalidates requests immediately, including ones whose answer is already queued on the main actor.
+    @discardableResult
+    private func closeDiagnosticsListener() -> _Concurrency.Task<Void, Never> {
+        diagnosticsGeneration = UUID()
+        let retiring = diagnostics, previous = diagnosticsChange
+        retiring?.stop()
         diagnostics = nil
+        let drain = _Concurrency.Task {
+            await previous?.value
+            await retiring?.waitUntilStopped()
+        }
+        diagnosticsChange = drain
+        return drain
+    }
+
+    @discardableResult
+    private func configureDiagnostics(_ token: String?, replacingDeveloperToolsToken replace: Bool = false)
+        -> _Concurrency.Task<Void, Never>
+    {
+        let drain = closeDiagnosticsListener()
+        let generation = diagnosticsGeneration
+        replaceDeveloperTokenOnStart = replaceDeveloperTokenOnStart || replace
+        diagnosticsToken = token
+        diagnosticsProblem = nil
+        let change = _Concurrency.Task {
+            await drain.value
+            guard diagnosticsGeneration == generation, !resetting, !stoppingDiagnostics else { return }
+            await startDiagnostics(token, generation: generation)
+        }
+        diagnosticsChange = change
+        return change
+    }
+
+    private func startDiagnostics(_ token: String?, generation: UUID) async {
         guard let traces, portProblem == nil else { return }
-        var tokens = token.map { [$0] } ?? []
+        let developer: String?
         do {
-            if let developer = try DeveloperToolsToken.prepare(
+            let replace = replaceDeveloperTokenOnStart
+            developer = try DeveloperToolsToken.prepare(
                 root: store.root, url: diagnosticsURL, development: isDevelopment, replace: replace)
-            {
-                tokens.append(developer)
-                if replace { log.log("developer-tools-token-replaced") }
-            }
+            replaceDeveloperTokenOnStart = false
+            if developer != nil, replace { log.log("developer-tools-token-replaced") }
         } catch {
+            developer = nil
             log.error("developer-tools-token-not-written", ["reason": .string("\(error)")])
         }
-        guard !tokens.isEmpty else { return }
+        guard token != nil || developer != nil else { return }
         let server = DiagnosticsMCP(
-            traces: traces, root: store.root, tokens: tokens, log: log, grantControl: grantControl)
+            traces: traces, root: store.root, tokens: token.map { [$0] } ?? [], log: log,
+            grantControl: grantControl(generation: generation), developerToolsToken: developer)
+        diagnostics = server
         do {
             try await server.start(port: diagnosticsPort)
-            diagnostics = server
-            diagnosticsToken = token
-            diagnosticsProblem = nil
+            guard diagnosticsGeneration == generation else { return }
             log.log(
                 "diagnostics-on",
                 [
                     "port": .int(Int64(diagnosticsPort)), "user": .bool(token != nil),
-                    "developerTools": .bool(tokens.count > (token == nil ? 0 : 1))
+                    "developerTools": .bool(developer != nil)
                 ])
         } catch {
-            diagnosticsToken = token
+            guard diagnosticsGeneration == generation else { return }
             diagnosticsProblem = "Port \(diagnosticsPort) is in use, so diagnostic tools can't connect."
         }
     }
@@ -1141,12 +1187,13 @@ final class AppModel {
             resetting = false
             return
         }
-        diagnostics?.stop()
-        diagnostics = nil
+        let diagnosticsStopped = closeDiagnosticsListener()
         diagnosticsToken = nil
+        replaceDeveloperTokenOnStart = false
         server?.stop()
         server = nil
         await runtime?.shutdown()
+        await diagnosticsStopped.value
         runtime = nil
         accounts = []; grants = [:]; tasks = []; history = []; needsSignIn = []; conversationsLeft = nil
         approvals.refuseAll()

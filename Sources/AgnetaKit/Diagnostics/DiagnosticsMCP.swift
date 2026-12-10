@@ -21,39 +21,87 @@ public final class DiagnosticsMCP: @unchecked Sendable {
     var now: @Sendable () -> Date = { Date() }
     /// The tokens it accepts: the user's from Settings, and in Agneta Dev its developer tools' (DeveloperToolsToken).
     private let tokenHashes: [Data]
+    private let commandAuth: GrantCommandAuth?
+    private let lock = NSLock()
+    private var stopped = false
     private var server: LocalHTTPServer?
 
     public init(
-        traces: Traces, root: URL, tokens: [String], log: OperationalLog? = nil, grantControl: GrantControl? = nil
+        traces: Traces, root: URL, tokens: [String], log: OperationalLog? = nil, grantControl: GrantControl? = nil,
+        developerToolsToken: String? = nil
     ) {
         self.traces = traces
         self.root = root
         self.log = log
         self.grantControl = grantControl
-        tokenHashes = tokens.map { Data(SHA256.hash(data: Data($0.utf8))) }
+        tokenHashes = (tokens + (developerToolsToken.map { [$0] } ?? [])).map { Data(SHA256.hash(data: Data($0.utf8))) }
+        commandAuth = developerToolsToken.map { GrantCommandAuth(token: $0) }
     }
 
     public func start(port: UInt16) async throws {
         let server = try LocalHTTPServer(port: port) { [weak self] request in
             await self?.handle(request) ?? .init(status: 404)
         }
+        try lock.withLock {
+            guard !stopped, self.server == nil else { throw CancellationError() }
+            self.server = server
+        }
         try await server.start()
-        self.server = server
+        guard lock.withLock({ !stopped }) else { throw CancellationError() }
     }
 
-    public func stop() { server?.stop() }
+    public func stop() {
+        let current = lock.withLock {
+            stopped = true
+            return server
+        }
+        current?.stop()
+    }
+
+    public func waitUntilStopped() async {
+        let current = lock.withLock { server }
+        await current?.waitUntilStopped()
+    }
 
     // MARK: HTTP and JSON-RPC
 
     func handle(_ request: LocalHTTPServer.Request) async -> LocalHTTPServer.Response {
+        guard lock.withLock({ !stopped }) else { return .init(status: 404) }
         guard request.path.split(separator: "?").first == "/mcp" else { return .init(status: 404) }
         guard request.method == "POST" else { return .init(status: 405, headers: ["Allow": "POST"]) }
+        if let nonce = request.headers[GrantCommandAuth.challenge] {
+            guard let commandAuth, request.path == "/mcp", UUID(uuidString: nonce) != nil else {
+                return .init(status: 401)
+            }
+            let proof = request.headers[GrantCommandAuth.proof]
+            if request.body.isEmpty {
+                guard GrantCommandAuth.valid(proof, "challenge", nonce, key: commandAuth.key),
+                    let challenge = commandAuth.issue()
+                else { return .init(status: 401) }
+                return .init(
+                    status: 200,
+                    headers: [
+                        GrantCommandAuth.challenge: challenge,
+                        GrantCommandAuth.proof: GrantCommandAuth.sign(
+                            "hello", nonce, body: Data(challenge.utf8), key: commandAuth.key)
+                    ])
+            }
+            guard commandAuth.consume(nonce, proof: proof, body: request.body) else { return .init(status: 401) }
+            var response = await respond(request)
+            response.headers[GrantCommandAuth.proof] = GrantCommandAuth.sign(
+                "reply", nonce, body: response.body, key: commandAuth.key)
+            return response
+        }
         guard tokenHashes.contains(where: { MCPHTTP.authorized(request.headers["authorization"], tokenHash: $0) })
         else {
             return .init(
                 status: 401, headers: ["Content-Type": "application/json", "WWW-Authenticate": "Bearer"],
                 body: Data(#"{"error":"Create a diagnostics token in Agneta's Settings → Advanced"}"#.utf8))
         }
+        return await respond(request)
+    }
+
+    private func respond(_ request: LocalHTTPServer.Request) async -> LocalHTTPServer.Response {
         return await MCPHTTP.respond(
             request,
             server: MCPHTTP.Server(
@@ -261,7 +309,9 @@ public final class DiagnosticsMCP: @unchecked Sendable {
                         : "\(prefix) matches \(matches.count) requests; give more of the id.")
             }
             switch await control.answer(matches[0].id, allow, arguments["remember"]?.boolValue) {
-            case .success(let answer): return json ? Self.encode(answer.json) : answer.summary
+            case .success(let answer):
+                if json { return Self.encode(answer.json) }
+                return answer.summary + (answer.allowed ? " Use list_grants to check effective access." : "")
             case .failure(let refusal): throw RPCError(code: RPCError.invalidRequest, message: refusal.reason)
             }
         }

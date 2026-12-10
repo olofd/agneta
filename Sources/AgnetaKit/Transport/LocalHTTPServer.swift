@@ -49,13 +49,20 @@ public final class LocalHTTPServer: @unchecked Sendable {
     public func start() async throws {
         let started = OnceFlag()
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            lock.lock()
+            defer { lock.unlock() }
+            guard !stopped, !starting else {
+                continuation.resume(throwing: CancellationError())
+                return
+            }
+            starting = true
             listener.stateUpdateHandler = { [weak self] state in
                 switch state {
                 case .ready:
                     if let self {
                         self.lock.withLock {
                             if let given = self.listener.port?.rawValue { self.bound = given }
-                            self.listening = true
+                            self.listening = !self.stopped
                         }
                     }
                     if started.take() { continuation.resume() }
@@ -68,7 +75,7 @@ public final class LocalHTTPServer: @unchecked Sendable {
                     self?.listener.cancel()
                     if started.take() { continuation.resume(throwing: error) }
                 case .cancelled:
-                    self?.lock.withLock { self?.listening = false }
+                    self?.didCancel()
                     if started.take() { continuation.resume(throwing: CancellationError()) }
                 default: break
                 }
@@ -80,13 +87,38 @@ public final class LocalHTTPServer: @unchecked Sendable {
 
     /// Stops listening and closes every connection, requests being answered included.
     public func stop() {
-        listener.cancel()
         for connection in lock.withLock({ () -> [NWConnection] in
+            stopped = true
+            listening = false
             defer { connections = [:] }
             return Array(connections.values)
         }) {
             connection.cancel()
         }
+        listener.cancel()
+    }
+
+    /// Once the port is free for a replacement listener. Call after stopping.
+    func waitUntilStopped() async {
+        await withCheckedContinuation { continuation in
+            lock.withLock {
+                if starting && !cancelled {
+                    stopWaiters.append(continuation)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
+    private func didCancel() {
+        let waiters = lock.withLock {
+            listening = false
+            cancelled = true
+            defer { stopWaiters.removeAll() }
+            return stopWaiters
+        }
+        for waiter in waiters { waiter.resume() }
     }
 
     /// Whether it's listening: false before it starts, and after it stops or its listener fails.
@@ -103,6 +135,10 @@ public final class LocalHTTPServer: @unchecked Sendable {
     private let lock = NSLock()
     private var open = 0
     private var listening = false
+    private var starting = false
+    private var stopped = false
+    private var cancelled = false
+    private var stopWaiters: [CheckedContinuation<Void, Never>] = []
     private var connections: [ObjectIdentifier: NWConnection] = [:]
     /// Connections being served now.
     var openConnections: Int { lock.withLock { open } }
