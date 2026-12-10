@@ -282,12 +282,24 @@ public actor EngineSupervisor: EngineSource {
         }
         keepLogin(account)
         // A session gets its own engine when the engine is configured per process, when it may use built-in
-        // tools (the sandbox profile is per process), and on the Claude Code route (it reads its working folder).
+        // tools, when it needs a path pattern applied to its process profile, and on the Claude Code route.
         // A resumed session returns to its earlier engine home, where the engine keeps its sessions.
         let resumable = resume.flatMap { $0.hasPrefix(account + "/") && !$0.contains("..") ? $0 : nil }
+        if !policy.deniedPatterns.isEmpty {
+            guard configuration.confine else {
+                throw PolicyRejection(field: "deniedPatterns", reason: "this engine is running without a sandbox")
+                    .rpcError
+            }
+            if let resumable, EngineKeys.isShared(resumable) {
+                throw PolicyRejection(
+                    field: "deniedPatterns", reason: "a task stored in a shared engine needs a new session to use them"
+                ).rpcError
+            }
+        }
         let dedicated =
             resumable.map { !EngineKeys.isShared($0) }
-            ?? (adapter.capabilities.processPerSession || policy.tools != .appOnly || provider.kind == .claudeCode)
+            ?? (adapter.capabilities.processPerSession || policy.tools != .appOnly || provider.kind == .claudeCode
+                || !policy.deniedPatterns.isEmpty)
         // A shared engine's key names its engine: two engines on one account never share a process.
         let key =
             dedicated

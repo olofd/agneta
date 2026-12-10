@@ -82,6 +82,8 @@ public struct Policy: Codable, Sendable, Equatable {
     public var writable: [String]?
     public var readOnly: [String]?
     public var denied: [String]?
+    /// Path patterns in the macOS sandbox's syntax. Requires the policy.deniedPatterns feature.
+    public var deniedPatterns: [String]?
     public var toolEnvironment: [String: String]?
     public var toolPorts: [Int]?
     public var toolSockets: [String]?
@@ -92,12 +94,12 @@ public struct Policy: Codable, Sendable, Equatable {
         approval: Approval? = nil, readable: [String]? = nil, writable: [String]? = nil,
         readOnly: [String]? = nil, denied: [String]? = nil, toolEnvironment: [String: String]? = nil,
         toolPorts: [Int]? = nil, toolSockets: [String]? = nil, limits: PolicyLimits? = nil,
-        builtins: [BuiltinGroup]? = nil
+        builtins: [BuiltinGroup]? = nil, deniedPatterns: [String]? = nil
     ) {
         self.tools = tools; self.sandbox = sandbox; self.network = network; self.approval = approval
         self.readable = readable; self.writable = writable; self.readOnly = readOnly; self.denied = denied
         self.toolEnvironment = toolEnvironment; self.toolPorts = toolPorts; self.toolSockets = toolSockets
-        self.limits = limits; self.builtins = builtins
+        self.limits = limits; self.builtins = builtins; self.deniedPatterns = deniedPatterns
     }
 }
 

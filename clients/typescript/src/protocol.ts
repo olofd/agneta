@@ -281,7 +281,8 @@ export interface Policy {
   denied?: string[];
   /**
    * Paths neither readable nor writable by sandbox regular expression, made later ones included (an app's documents by
-   * their extension). The session's own folders stay allowed inside a match. Offered when `initialize` lists
+   * their extension). The session's folders, build caches and required engine paths keep their usual sandbox
+   * permissions. Offered when `initialize` lists
    * `policy.deniedPatterns`.
    */
   deniedPatterns?: string[];

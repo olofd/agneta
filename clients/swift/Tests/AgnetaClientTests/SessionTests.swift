@@ -30,7 +30,7 @@ import Testing
         options.account = "p1"; options.engine = "goose"; options.instructions = "Help"; options.appTools = .always
         options.policy = Policy(
             tools: .workspace, sandbox: .contained, network: "none", approval: .neverAsk,
-            readOnly: ["/tmp/workspace/fixed"], toolPorts: [5000], builtins: [.read])
+            readOnly: ["/tmp/workspace/fixed"], toolPorts: [5000], builtins: [.read], deniedPatterns: [#"\.example(/|$)"#])
         let session = try await client.newSession(options)
         let turn = try session.prompt("Hi")
         #expect(throws: AgnetaError.self) { try session.prompt("busy") }
@@ -45,6 +45,7 @@ import Testing
         #expect(first == second); #expect(first.count == 7)
         let params = host.transport.calls("session/new")[0]["params"]!
         #expect(params["_meta"]?["agneta/policy"]?["builtins"] == ["read"])
+        #expect(params["_meta"]?["agneta/policy"]?["deniedPatterns"] == [.string(#"\.example(/|$)"#)])
         #expect(params["_meta"]?["agneta/appTools"] == ["load": "always"])
         await expectKind(.noTurnRunning) { try await turn.steer("ended") }
     }

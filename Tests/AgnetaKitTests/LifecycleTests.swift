@@ -271,6 +271,42 @@ struct SharedProbeAdapter: EngineAdapter {
     }
 }
 
+@Test func anAppOnlySessionWithPathPatternsHasItsOwnEngine() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+        path: "agneta-patterns-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory
+    ).realFileURL
+    defer { try? FileManager.default.removeItem(at: root) }
+    let workspace = root.appending(path: "work", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+    let agneta = root.appending(path: "agneta", directoryHint: .isDirectory)
+    let context = PolicyContext(userHome: FileManager.default.homeDirectoryForCurrentUser, agnetaRoots: [agneta])
+    let policy = try SessionPolicy.parse(
+        ["tools": "app-only"], cwd: workspace.path(percentEncoded: false), context: context)
+    var patterned = policy
+    patterned.deniedPatterns = [#"\.example(/|$)"#]
+    let supervisor = EngineSupervisor(
+        .init(shellTool: URL(filePath: "/usr/bin/true"), root: agneta),
+        accounts: ["a": ProviderSetup(kind: .openAI, model: "custom", apiKey: "k")])
+    let adapter = SharedProbeAdapter()
+    let shared = try await supervisor.open(
+        account: "a", engine: adapter, policy: policy, mcpPorts: [], key: nil, session: nil)
+    #expect(!shared.dedicated)
+    let dedicated = try await supervisor.open(
+        account: "a", engine: adapter, policy: patterned, mcpPorts: [], key: nil, session: nil)
+    #expect(dedicated.dedicated && dedicated.pid != shared.pid)
+    do {
+        let unexpected = try await supervisor.open(
+            account: "a", engine: adapter, policy: patterned, mcpPorts: [], key: shared.key, session: nil)
+        await supervisor.release(unexpected)
+        Issue.record("A stored shared session accepted a per-process policy")
+    } catch let error as RPCError {
+        #expect(error.data?["agneta"]?["unenforceable"] == ["deniedPatterns"])
+    }
+    await supervisor.release(dedicated)
+    await supervisor.release(shared)
+    await supervisor.stopAll()
+}
+
 /// A shared engine is handed on only while it can answer: one whose connection closed while its process lives on
 /// (it closed its output) is replaced. And one being stopped still holds the account's state, so its successor starts
 /// only once it's gone: never two processes on one home (Goose's database), however slowly the first stops.

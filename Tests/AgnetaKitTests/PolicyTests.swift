@@ -69,7 +69,9 @@ import Testing
         if let pattern, let back, let denied {
             #expect(pattern.lowerBound < back.lowerBound && back.lowerBound < denied.lowerBound)
         }
-        for bad: JSONValue in [["a\"b"], [""], "x", ["a\nb"]] {
+        for bad: JSONValue in [
+            ["a\"b"], [""], "x", ["a\nb"], ["a\u{0}b"], ["a\\"], [.string(String(repeating: "å", count: 257))]
+        ] {
             #expect(throws: PolicyRejection.self) {
                 _ = try SessionPolicy.parse(["deniedPatterns": bad], cwd: workspace, context: context)
             }

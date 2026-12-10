@@ -66,8 +66,8 @@ public struct SessionPolicy: Sendable, Equatable {
     /// Never readable or writable, even inside allowed folders.
     public var denied: [URL]
     /// Families of places never readable or writable, by sandbox regular expression, including places made after the
-    /// session opened or never named to Agneta (an app's documents by their extension). The session's own workspace and
-    /// its readable, read-only and writable folders stay allowed inside them; `denied` still applies there.
+    /// session opened or never named to Agneta (an app's documents by their extension). The session keeps its own
+    /// folders, build caches and the paths the engine needs to run; exact denials still apply as in the sandbox profile.
     public var deniedPatterns: [String] = []
     public var network: Network
     /// Loopback ports and Unix sockets shell commands may reach even under `network: none`.
@@ -323,12 +323,16 @@ extension SessionPolicy {
         }
         let deniedPatterns = try (value["deniedPatterns"]?.arrayValue ?? []).map { item -> String in
             // Written into the profile between `#"` and `"`: a quote or a line break would end it.
-            guard let pattern = item.stringValue, !pattern.isEmpty, pattern.count <= 512,
-                !pattern.contains("\""), !pattern.contains(where: \.isNewline)
+            guard let pattern = item.stringValue, !pattern.isEmpty, pattern.utf8.count <= 512,
+                !pattern.utf8.contains(0x22), !pattern.utf8.contains(0),
+                !pattern.unicodeScalars.contains(where: CharacterSet.newlines.contains),
+                pattern.utf8.reversed().prefix(while: { $0 == 0x5C }).count.isMultiple(of: 2)
             else {
                 throw PolicyRejection(
                     field: "deniedPatterns",
-                    reason: "must be non-empty regular expressions without quotes or line breaks")
+                    reason:
+                        "must be non-empty regular expressions, up to 512 bytes, without quotes, line breaks, NUL or a dangling escape"
+                )
             }
             return pattern
         }
