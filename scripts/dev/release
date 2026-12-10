@@ -120,8 +120,16 @@ if [[ -n "$identity" ]]; then
   for item in "$sparkle/Versions/B/Autoupdate" "$sparkle/Versions/B/Updater.app" "$sparkle"; do sign "$item"; done
   # The sandboxed test client keeps its own entitlements (App Sandbox, network client).
   sign --preserve-metadata=entitlements "$app/Contents/Resources/AgnetaTestClient.app"
+  sign "$app"
+  signed_entitlements=$(codesign -d --entitlements - "$app" 2>/dev/null)
+  if [[ "$signed_entitlements" == *com.apple.security.cs.disable-library-validation* ]]; then
+    echo "The Developer ID app must keep library validation enabled." >&2
+    exit 1
+  fi
+else
+  # Adding release resources changes the outer seal even when the code stays ad hoc.
+  sign --entitlements "$entitlements/agneta-ad-hoc.plist" "$app"
 fi
-sign "$app"
 codesign --verify --deep --strict "$app"
 
 if [[ -n "$identity" ]]; then

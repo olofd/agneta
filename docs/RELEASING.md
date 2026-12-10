@@ -53,6 +53,8 @@ Status: done (2026-11-18).
 
 Status: built and run without a Developer ID (2026-11-18): the version, the DMG, the zip, the sums and the smoke test of the DMG all pass with ad hoc signing, and Node and OpenCode run under their entitlements. The first dry run on GitHub (0.1.0-rc.1, 2026-11-18) signed both architectures with the Developer ID, Apple notarized the app and the DMG, Gatekeeper accepted the DMG and the downloaded app, and the smoke test passed on both: DMGs of 156 MB (Apple silicon) and 180 MB (Intel).
 
+Local ad hoc builds relax library validation for the main app so it can load Sparkle without a Team ID. A Developer ID release signs both with the same team and verifies that the app keeps library validation enabled.
+
 ### 2. The release workflow (`.github/workflows/release.yml`)
 
 - Starts on a `v*` tag, or by hand as a dry run that builds and signs but only keeps the files as a workflow artifact.
