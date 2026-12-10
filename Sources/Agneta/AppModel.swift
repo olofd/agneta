@@ -100,6 +100,11 @@ final class AppModel {
     private(set) var scriptGrants: [ScriptGrant] = []
     /// Why the last checkout or folder couldn't be added, until the next try.
     private(set) var checkoutProblem: String?
+    /// Agneta Dev: the developer lets developer tools answer approval requests (Settings → Developer). Turning it on is
+    /// their standing approval; off, the diagnostics server's answer_request is refused. Never in the released Agneta.
+    private(set) var toolsAnswerRequests = false
+    /// The last ten requests developer tools answered, newest first (Settings → Developer).
+    private(set) var toolAnswers: [ToolAnswer] = []
     /// The token diagnostic tools use, while they're allowed (Settings → Advanced).
     private(set) var diagnosticsToken: String?
     private(set) var diagnosticsProblem: String?
@@ -216,6 +221,7 @@ final class AppModel {
         if isDevelopment {
             developerCheckouts = await runtime.developerCheckouts()
             await runtime.offerScriptGrants()
+            loadToolAnswers(database)
         }
 
         // A Reset while this launch waited (on a download, say) shut this runtime down and starts its own: serving
@@ -626,6 +632,129 @@ final class AppModel {
         }
     }
 
+    // MARK: Grant control for developer tools (Agneta Dev)
+
+    /// A request developer tools answered, as Settings → Developer lists it.
+    struct ToolAnswer: Codable, Equatable, Identifiable {
+        var id: UUID
+        var when: Date
+        var allowed: Bool
+        var summary: String
+    }
+
+    static let toolsAnswerRequestsKey = "developer.toolsAnswerRequests"
+    static let toolAnswersKey = "developer.toolAnswers"
+
+    private func loadToolAnswers(_ database: AgnetaDatabase) {
+        toolsAnswerRequests = (try? database.setting(Self.toolsAnswerRequestsKey)) == "on"
+        toolAnswers =
+            ((try? database.setting(Self.toolAnswersKey)) ?? nil).flatMap {
+                try? JSONDecoder().decode([ToolAnswer].self, from: Data($0.utf8))
+            } ?? []
+    }
+
+    /// Settings → Developer, "Let developer tools answer approval requests".
+    func setToolsAnswerRequests(_ on: Bool) {
+        guard isDevelopment else { return }
+        toolsAnswerRequests = on
+        try? database?.set(on ? "on" : nil, for: Self.toolsAnswerRequestsKey)
+        log.log("developer-tools-answers", ["on": .bool(on)])
+    }
+
+    /// What the diagnostics server's grant tools read and answer through (DiagnosticsMCP, GrantControl): in Agneta Dev
+    /// only. An answer goes through the approval queue the window's buttons use, so the window closes and the next
+    /// request shows as when the user clicks.
+    private var grantControl: GrantControl? {
+        guard isDevelopment else { return nil }
+        return GrantControl(
+            grants: { @MainActor [weak self] in await self?.grantFacts() ?? [] },
+            requests: { @MainActor [weak self] in self?.waitingRequests() ?? [] },
+            answersAllowed: { @MainActor [weak self] in self?.toolsAnswerRequests == true },
+            answer: { @MainActor [weak self] id, allow, remember in
+                self?.answerFromTools(id, allow: allow, remember: remember) ?? .failure(.init("Agneta is stopping."))
+            })
+    }
+
+    private func provider(_ id: String) -> ProviderFacts {
+        let account = account(id)
+        return ProviderFacts(id: id, label: account?.label ?? id, kind: account?.kind.rawValue)
+    }
+
+    private func grantFacts() async -> [GrantFacts] {
+        guard let runtime else { return [] }
+        return await runtime.grantsInForce().map { GrantFacts($0, provider: provider) }
+    }
+
+    private func waitingRequests() -> [WaitingRequest] {
+        approvals.waiting.map { request in
+            var asks: [String]
+            if let more = request.more {
+                asks = more
+            } else {
+                asks = ["tools \(request.tools.rawValue)"]
+                if !request.folders.isEmpty {
+                    asks.append(
+                        "folders \(request.folders.map { $0.path(percentEncoded: false) }.joined(separator: ", "))")
+                }
+                if let kinds = request.kinds {
+                    asks.append("providers \(kinds.map(\.rawValue).joined(separator: ", "))")
+                }
+                if request.namedEngines { asks.append("engines \(request.engines.sorted().joined(separator: ", "))") }
+                asks.append(request.sandboxFixed ? "contained only" : "up to \(request.sandbox.title.lowercased())")
+            }
+            return WaitingRequest(
+                id: request.id, kind: request.more == nil ? .pairing : .moreAccess, app: request.app,
+                identifier: request.verified ? request.identifier : nil, verified: request.verified,
+                code: request.verified ? nil : request.code, asks: asks,
+                providers: accounts.map(\.id).filter(request.allowed.contains).map(provider),
+                engines: library.allowance(request.engines), sandbox: request.sandbox,
+                remember: Approvals.defaultRemember(request), asked: request.asked)
+        }
+    }
+
+    /// Developer tools answer a waiting request (answer_request): refused while the setting is off; otherwise as its
+    /// window would, logged, and listed in Settings → Developer.
+    private func answerFromTools(_ id: UUID, allow: Bool, remember: Bool?) -> Result<
+        RequestAnswer, GrantControl.Refusal
+    > {
+        guard isDevelopment, toolsAnswerRequests else { return .failure(GrantControl.off) }
+        guard let request = approvals.waiting.first(where: { $0.id == id }) else {
+            return .failure(
+                .init("No approval request \(id.uuidString) is waiting: it was answered, withdrawn or timed out."))
+        }
+        let kind: WaitingRequest.Kind = request.more == nil ? .pairing : .moreAccess
+        let answered: RequestAnswer
+        switch approvals.answer(id, allow: allow, remember: remember) {
+        case .failure(let refusal):
+            log.log(
+                "developer-tools-answer-refused",
+                ["request": .string(id.uuidString), "app": .string(request.app), "reason": .string(refusal.reason)])
+            return .failure(refusal)
+        case .success(nil):
+            answered = RequestAnswer(id: id, kind: kind, app: request.app, allowed: false)
+        case .success(let answer?):
+            answered = RequestAnswer(
+                id: id, kind: kind, app: request.app, allowed: true, remember: answer.remember,
+                providers: answer.accounts.map(provider), engines: answer.engines, sandbox: answer.sandbox)
+        }
+        log.log(
+            answered.allowed ? "approved-by-developer-tools" : "declined-by-developer-tools",
+            [
+                "request": .string(id.uuidString), "kind": .string(kind.rawValue), "app": .string(request.app),
+                "verified": .bool(request.verified),
+                "remember": answered.allowed ? .bool(answered.remember) : .null,
+                "accounts": .array(answered.providers.map { .string($0.id) }),
+                "engines": answered.allowed ? .string(answered.engines.words) : .null,
+                "sandbox": answered.allowed ? .string(answered.sandbox.rawValue) : .null
+            ])
+        toolAnswers = Array(
+            ([ToolAnswer(id: id, when: Date(), allowed: answered.allowed, summary: answered.summary)] + toolAnswers)
+                .prefix(10))
+        let text = (try? JSONEncoder().encode(toolAnswers)).map { String(decoding: $0, as: UTF8.self) }
+        try? database?.set(text, for: Self.toolAnswersKey)
+        return .success(answered)
+    }
+
     private var policyContext: PolicyContext {
         PolicyContext(
             userHome: FileManager.default.homeDirectoryForCurrentUser, agnetaRoots: [store.root],
@@ -935,7 +1064,8 @@ final class AppModel {
 
     private func startDiagnostics(_ token: String) async {
         guard let traces, portProblem == nil else { return }
-        let server = DiagnosticsMCP(traces: traces, root: store.root, token: token, log: log)
+        let server = DiagnosticsMCP(
+            traces: traces, root: store.root, token: token, log: log, grantControl: grantControl)
         do {
             try await server.start(port: diagnosticsPort)
             diagnostics = server

@@ -74,6 +74,85 @@ import Testing
         #expect(await answer == nil)
     }
 
+    /// Developer tools (Agneta Dev) answer a request as its window would, through the same queue: the answer is what the
+    /// window's button gives from what it shows ticked, a request waiting behind the shown one can be answered without
+    /// touching the window, and answering the shown one closes it and shows the next.
+    @Test func developerToolsAnswerAsTheWindowWould() async throws {
+        // The window's Always Allow on a request, and the tools' Allow (remember unsaid) on the same request.
+        func ticked(_ approvals: Approvals, _ pairing: Router.PairingRequest) -> Task<Router.PairingAnswer?, Never> {
+            Task { await approvals.ask(pairing, allowed: ["c", "a"], engines: ["goose"]) }
+        }
+        var pairing = Router.PairingRequest(app: "Same", tools: .workspace)
+        pairing.sandbox = .contained
+        let byWindow = desk(Window()), byTools = desk(Window())
+        let windowAnswer = ticked(byWindow, pairing), toolsAnswer = ticked(byTools, pairing)
+        for _ in 0..<100 where byWindow.current == nil || byTools.current == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        byWindow.answer(remember: true)
+        let given = byTools.answer(pairing.id, allow: true, remember: nil)
+        let window = await windowAnswer.value, tools = await toolsAnswer.value
+        #expect(
+            window
+                == Router.PairingAnswer(
+                    accounts: ["a", "c"], engines: .only(["goose"]), remember: true, sandbox: .contained))
+        #expect(tools == window && (try? given.get()) == window)
+
+        // A request waiting behind the shown one: answered by id, the shown one stays on screen.
+        let screen = Window(), approvals = desk(screen)
+        let shown = Router.PairingRequest(app: "Shown"), behind = Router.PairingRequest(app: "Behind")
+        let shownAnswer = Task { await approvals.ask(shown, allowed: ["a"], engines: ["goose"]) }
+        for _ in 0..<100 where approvals.current == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let behindAnswer = Task { await approvals.ask(behind, allowed: ["b"], engines: ["goose"]) }
+        for _ in 0..<100 where approvals.waiting.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(approvals.waiting.map(\.app) == ["Shown", "Behind"])
+        #expect(approvals.answer(behind.id, allow: false, remember: nil).map { $0 == nil } == .success(true))
+        #expect(await behindAnswer.value == nil)
+        #expect(approvals.current?.id == shown.id && screen.closed == 0)
+
+        // The shown one: its window closes, as when the user clicks.
+        _ = approvals.answer(shown.id, allow: true, remember: false)
+        #expect(
+            await shownAnswer.value == Router.PairingAnswer(accounts: ["a"], engines: .only(["goose"]), remember: false)
+        )
+        #expect(screen.closed == 1 && approvals.current == nil)
+
+        // Answered already, or never asked: refused, saying so.
+        if case .failure(let refusal) = approvals.answer(shown.id, allow: true, remember: nil) {
+            #expect(refusal.reason.contains("is waiting"))
+        } else {
+            Issue.record("an answered request was answered again")
+        }
+    }
+
+    /// More access: remember defaults to the access's own (the window's one Allow) and can't be changed; a request with
+    /// no provider ticked can't be allowed, as the window's Allow is disabled.
+    @Test func developerToolsKeepTheWindowsLimits() async throws {
+        let approvals = desk(Window())
+        var more = Router.PairingRequest(app: "Grown")
+        more.current = Router.Grant(app: "Grown", accounts: ["b"], remembered: false)
+        more.adds = ["workspace tools"]
+        let moreAnswer = Task { await approvals.ask(more, allowed: ["b"], engines: ["goose"]) }
+        for _ in 0..<100 where approvals.current == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(Approvals.defaultRemember(try #require(approvals.current)) == false)
+        if case .success = approvals.answer(more.id, allow: true, remember: true) {
+            Issue.record("more access changed what's remembered")
+        }
+        _ = approvals.answer(more.id, allow: true, remember: nil)
+        #expect(await moreAnswer.value?.remember == false)
+
+        let none = Router.PairingRequest(app: "Empty")
+        let noneAnswer = Task { await approvals.ask(none, allowed: [], engines: ["goose"]) }
+        for _ in 0..<100 where approvals.current == nil { try await Task.sleep(for: .milliseconds(10)) }
+        if case .failure(let refusal) = approvals.answer(none.id, allow: true, remember: nil) {
+            #expect(refusal.reason.contains("no provider"))
+        } else {
+            Issue.record("allowed with no provider ticked")
+        }
+        _ = approvals.answer(none.id, allow: false, remember: nil)
+        #expect(await noneAnswer.value == nil)
+    }
+
     /// One connected while an app waits for that kind is ticked, even with a choice made: it's what the app asked for.
     @Test func aProviderOfTheAskedKindIsTicked() async throws {
         let window = Window(), approvals = desk(window)

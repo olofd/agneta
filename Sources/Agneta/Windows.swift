@@ -1676,6 +1676,25 @@ struct SettingsView: View {
             Text("Live script grants")
         }
         .onAppear { model.refreshScriptGrants() }
+        Section {
+            Toggle(
+                "Let developer tools answer approval requests",
+                isOn: Binding(get: { model.toolsAnswerRequests }, set: { model.setToolsAnswerRequests($0) })
+            ).tint(Palette.fill)
+            ForEach(model.toolAnswers) { answer in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(answer.summary).font(.system(size: 12)).lineLimit(2).textSelection(.enabled)
+                    Text(answer.when.formatted(date: .abbreviated, time: .shortened)).font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Developer tools")
+        } footer: {
+            Text(
+                "With a diagnostics token (Settings → Advanced), tools such as Claude Code can list grants and waiting approval requests. With this on, they can also answer a request as its window would, from what it shows ticked: turning it on is your approval. Each answer is logged and listed here."
+            )
+        }
     }
 
     /// A folder the user picks.

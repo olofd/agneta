@@ -1,6 +1,7 @@
 // Apps asking for access, as the approval window shows them: one at a time, each answered exactly once (by the user,
 // by closing its window, by its app going away, after five minutes, or by Reset), in AgnetaKit's ApprovalQueue. The
-// five minutes start again, and the app hears so, while the user connects a provider from the window.
+// five minutes start again, and the app hears so, while the user connects a provider from the window. In Agneta Dev,
+// developer tools may answer too (`answer(_:allow:remember:)`), through the same settle as the window's buttons.
 import AgnetaKit
 import Foundation
 import Observation
@@ -35,6 +36,8 @@ final class Approvals {
         /// access is kept across launches (the answer keeps that as it is).
         var more: [String]? = nil
         var remembered = false
+        /// When the app asked.
+        var asked = Date()
     }
 
     /// A request nobody answers is refused after this long: a window nobody saw shouldn't keep its app waiting. It
@@ -118,13 +121,49 @@ final class Approvals {
     /// Allow. `id` is the request the window showed: a click landing just as another took its place answers nothing.
     func answer(remember: Bool?, for id: UUID? = nil) {
         guard let pending = current, id == nil || pending.id == id else { return }
-        let allowed = order().filter(pending.allowed.contains)
-        settle(
-            pending.id,
-            with: remember.map {
-                Router.PairingAnswer(
-                    accounts: allowed, engines: allowance(pending.engines), remember: $0, sandbox: pending.sandbox)
-            })
+        settle(pending.id, with: remember.map { pairingAnswer(pending, remember: $0) })
+    }
+
+    /// What Allow gives for a request: what its window has ticked.
+    private func pairingAnswer(_ request: Request, remember: Bool) -> Router.PairingAnswer {
+        Router.PairingAnswer(
+            accounts: order().filter(request.allowed.contains), engines: allowance(request.engines), remember: remember,
+            sandbox: request.sandbox)
+    }
+
+    /// Every request waiting, oldest first (the one shown first), as its window shows it or will.
+    var waiting: [Request] { queue.all.map(\.request) }
+
+    /// What `remember` is when nobody says: Always Allow for an app asking to pair, and for one asking for more, its
+    /// access as remembered as it was (its window's one Allow).
+    static func defaultRemember(_ request: Request) -> Bool { request.more == nil ? true : request.remembered }
+
+    /// Developer tools' answer (Agneta Dev, with the developer's setting on; the caller checks it): request `id`, shown
+    /// or waiting, answered as its window's buttons would, from what it shows ticked. The answer given (nil for Don't
+    /// Allow), or why there was none.
+    func answer(_ id: UUID, allow: Bool, remember: Bool?) -> Result<Router.PairingAnswer?, GrantControl.Refusal> {
+        guard let request = queue.request(id) else {
+            return .failure(
+                .init("No approval request \(id.uuidString) is waiting: it was answered, withdrawn or timed out."))
+        }
+        guard allow else {
+            settle(id, with: nil)
+            return .success(nil)
+        }
+        if request.more != nil, let remember, remember != request.remembered {
+            return .failure(
+                .init(
+                    "More access keeps \(request.app)'s access \(request.remembered ? "remembered" : "for this connection only") as it is, so remember can't change it."
+                ))
+        }
+        let answer = pairingAnswer(request, remember: remember ?? Self.defaultRemember(request))
+        guard !answer.accounts.isEmpty else {
+            return .failure(
+                .init(
+                    "The window for \(request.app) has no provider ticked, so it can't be allowed: connect one first."))
+        }
+        settle(id, with: answer)
+        return .success(answer)
     }
 
     /// Answers a request, shown or waiting; nil is Don't Allow. Answering one already answered does nothing.
