@@ -171,8 +171,9 @@ private func temporaryFolder() throws -> URL {
     /// A recorded engine still alive is stopped with its group; a record whose start time
     /// doesn't match (a reused pid) is left alone.
     @Test func reapsOnlyTheRecordedProcess() async throws {
-        let sleeper = try ChildProcess(executable: "/bin/sleep", arguments: ["30"], environment: [:])
-        let other = try ChildProcess(executable: "/bin/sleep", arguments: ["30"], environment: [:])
+        // The children wait for their input pipes, even if a loaded runner pauses the test for a while.
+        let sleeper = try ChildProcess(executable: "/bin/cat", arguments: [], environment: [:])
+        let other = try ChildProcess(executable: "/bin/cat", arguments: [], environment: [:])
         // Through ChildProcess, which signals a group only while its leader is unreaped: the sleeper is reaped by the
         // time this runs, and its number may already lead another test's process group.
         defer { other.signalGroup(SIGKILL); sleeper.signalGroup(SIGKILL) }
@@ -188,7 +189,7 @@ private func temporaryFolder() throws -> URL {
         let stopped = await EngineReaper.reap(records)
         #expect(stopped == [sleeper.pid])
         #expect(await sleeper.waitForExit() != 0)
-        #expect(kill(other.pid, 0) == 0) // still running
+        #expect(!other.hasExited)
     }
 
     @Test func ledgerRecordsAndForgetsEngines() throws {

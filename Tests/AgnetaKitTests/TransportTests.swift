@@ -38,21 +38,20 @@ import Testing
         #expect(await child.waitForExit() == 0)
     }
 
-    @Test func stopEndsTheWholeGroup() async throws {
+    @Test(.timeLimit(.minutes(2))) func stopEndsTheWholeGroup() async throws {
         // The shell starts a grandchild that would outlive a plain kill of the leader.
         let child = try ChildProcess(
-            executable: "/bin/sh", arguments: ["-c", "sleep 60 & echo $!; wait"], environment: [:])
+            executable: "/bin/sh", arguments: ["-c", "sleep 300 & echo $!; wait"], environment: [:])
+        defer { child.signalGroup(SIGKILL) }
         var grandchild: pid_t = 0
         for try await line in LineStream.lines(from: child.stdout) {
             grandchild = pid_t(String(decoding: line, as: UTF8.self))!
             break
         }
         #expect(kill(grandchild, 0) == 0)
-        let started = ContinuousClock.now
         await child.stop(grace: .milliseconds(200))
-        // It doesn't wait for the grandchild's minute (a loaded CI runner took 4.5 s, so the bound is loose).
-        #expect(ContinuousClock.now - started < .seconds(20))
-        try await Task.sleep(for: .milliseconds(100))
+        // Launchd reaps an orphan asynchronously. The test deadline is shorter than its natural lifetime.
+        for _ in 0..<50 where kill(grandchild, 0) == 0 { try await Task.sleep(for: .milliseconds(20)) }
         #expect(kill(grandchild, 0) != 0)
     }
 }

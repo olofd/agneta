@@ -525,10 +525,15 @@ extension ToolBrokerTests {
     // arrive within it.
     let drip = try connect()
     defer { close(drip) }
+    let dripWriter = dup(drip)
+    try #require(dripWriter >= 0)
+    defer { _ = shutdown(drip, SHUT_RDWR) }
     Thread {
+        // Keep the sender's descriptor open until this thread exits. Otherwise it can write to a reused descriptor.
+        defer { close(dripWriter) }
         let byte: [UInt8] = [UInt8(ascii: "x")]
         for _ in 0..<15 {
-            if byte.withUnsafeBytes({ write(drip, $0.baseAddress, 1) }) != 1 { return }
+            if byte.withUnsafeBytes({ write(dripWriter, $0.baseAddress, 1) }) != 1 { return }
             Thread.sleep(forTimeInterval: 2)
         }
     }.start()
