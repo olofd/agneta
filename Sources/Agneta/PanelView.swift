@@ -128,9 +128,10 @@ struct PanelView: View {
     /// Agneta Dev: a request developer tools answered in the last ten minutes, said where the user looks.
     private var recentToolAnswer: (title: String, detail: String, action: String, run: () -> Void)? {
         guard let answer = model.toolAnswers.first, answer.when > Date().addingTimeInterval(-600) else { return nil }
-        let title = answer.allowed ? "Approved by developer tools" : "Declined by developer tools"
-        let detail = answer.summary.replacingOccurrences(of: title + ": ", with: "")
-        return (title, detail, "Settings", { open { WindowPresenter.shared.showSettings(model, section: .developer) } })
+        return (
+            "Approval request answered", answer.summary, "Settings",
+            { open { WindowPresenter.shared.showSettings(model, section: .developer) } }
+        )
     }
 
     private func notice(
