@@ -2,11 +2,15 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
-## Unreleased
+## 0.11.0 (2026-12-10)
 
 **For you**
 
-- **Developer tools can see grants and answer approval requests in Agneta Dev.** Agneta Dev's diagnostics server lists every grant (`list_grants`) and the approval requests waiting (`list_requests`), and, once you turn on **Let developer tools answer approval requests** in Settings → Developer, answers one as its window would (`answer_request`): the window closes and the next request shows, and the menu says "Approved by developer tools". `agneta-diag grants`, `requests` and `answer` do the same from a shell. Agneta Dev serves developer tools on this Mac with a token of its own, written to its data folder for your account only, so no token is copied by hand. Each answer is logged and the last ten are listed under the setting. The released Agneta has none of this.
+- **Developer tools can see grants and answer approval requests in Agneta Dev.** Agneta Dev's diagnostics server lists every grant (`list_grants`) and the approval requests waiting (`list_requests`), and, once you turn on **Let developer tools answer approval requests** in Settings → Developer, answers one as its window would (`answer_request`): the window closes and the next request shows, and Settings records the decision. `agneta-diag grants`, `requests` and `answer` do the same from a shell. Agneta Dev serves developer tools on this Mac with a token of its own, written to its data folder for your account only, so no token is copied by hand. The CLI verifies Agneta Dev's listener without sending the token. Each answer is logged and the last ten are listed under the setting. The released Agneta has none of this.
+
+**For apps**
+
+- `agneta/policy` accepts `deniedPatterns` for filesystem access. Apps can keep matching paths, such as other project packages, out of a session even when they are created later. Check `policy.deniedPatterns` in `initialize` before sending the field. The Swift client and TypeScript client 0.4.0 expose the field. [App protocol](https://github.com/olofd/agneta/blob/v0.11.0/docs/APP_PROTOCOL.md#agnetapolicy)
 
 ## 0.10.1 (2026-12-08)
 
