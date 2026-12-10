@@ -109,6 +109,21 @@ Tools return compact text by default, and JSON with `json: true`. A task can be 
 
 Every token sees every task. Limiting a token to chosen apps isn't supported yet.
 
+### Grants and approval requests (development builds only)
+
+Agneta Dev's server has three more tools, so a developer's tools (an agent building an app against Agneta Dev) can see what apps were granted, assert on it, and answer approval requests without a click. The released Agneta has neither the tools nor the setting.
+
+| Tool | Returns |
+| --- | --- |
+| `list_grants(json?)` | Every grant in force (Always Allow, Allow Once and developer script grants): id, app, identifier, verified, remembered, tools, sandbox, folders, providers (id, label, kind), engines (`all` or their names), live connections; a script grant's id, name, checkout, script, pid, expiry and tasks. Never a token |
+| `list_requests(json?)` | Approval requests waiting, oldest first: id, kind (`pairing` or `more-access`), app, verified, the code the window shows when the app can't be verified, what it asks for (more access: what it adds), what the window has ticked (providers, engines, mode, and what `remember` defaults to), seconds waited |
+| `answer_request(id, allow, remember?, json?)` | Answers a waiting request, named by its id or any unique prefix, as its window would: `allow: false` is Don't Allow; `allow: true` gives what the window shows ticked. `remember` defaults to Always Allow for a pairing and to the app's own for more access (which can't change it). Returns what the app got |
+
+- **Reads always work** with the diagnostics token.
+- **Answers need the developer's approval:** Settings → Developer, **Let developer tools answer approval requests**, off by default. Turning it on is a standing approval; while it's off, `answer_request` is refused, saying so. A request whose window has no provider ticked can't be allowed, as the window's Allow is disabled.
+- **An answer is the window's own:** it goes through the queue the window's buttons answer, so the window closes and the next request shows, as when you click. Agneta's log records each (`approved-by-developer-tools` or `declined-by-developer-tools`, with the request, app, accounts, engines and mode; `developer-tools-answer-refused` with its reason), and Settings → Developer lists the last ten under the setting.
+- With `json: true`, `list_grants` and `list_requests` are the facts a harness asserts on ("this app's grant has these folders", "nothing waits").
+
 ## `agneta-diag`
 
 A command-line reader bundled in the app at `Contents/MacOS/agneta-diag`:
@@ -133,7 +148,7 @@ Settings → Activity shows each task's summary and timeline, and exports the sa
 
 ## Agneta's operational log
 
-`~/Library/Logs/Agneta/agneta.jsonl` (development builds: `Logs/Agneta Dev`): JSON lines of what Agneta itself did, such as starts, pairing, tasks, limits (`app-limit-reached`, `app-limits-changed`), sign-in and reset, and in Agneta Dev each developer script grant: `script-grant-accepted` (its id, name, checkout, script, pid, mode, folders, expiry), `script-grant-refused` (with the one-sentence reason; at most 10 a minute) and `script-grant-ended` (process exited, revoked, expired or checkout removed), never its token. Ids, names, counts and timing only, never prompts, tool content, tokens or keys; values are masked again on write. Rotated by size and kept 7 days.
+`~/Library/Logs/Agneta/agneta.jsonl` (development builds: `Logs/Agneta Dev`): JSON lines of what Agneta itself did, such as starts, pairing, tasks, limits (`app-limit-reached`, `app-limits-changed`), sign-in and reset, and in Agneta Dev each developer script grant: `script-grant-accepted` (its id, name, checkout, script, pid, mode, folders, expiry), `script-grant-refused` (with the one-sentence reason; at most 10 a minute) and `script-grant-ended` (process exited, revoked, expired or checkout removed), never its token. Agneta Dev also records each approval request developer tools answered (`approved-by-developer-tools`, `declined-by-developer-tools`, `developer-tools-answer-refused`) and the setting that allows it (`developer-tools-answers`). Ids, names, counts and timing only, never prompts, tool content, tokens or keys; values are masked again on write. Rotated by size and kept 7 days.
 
 ## Retention
 

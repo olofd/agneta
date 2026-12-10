@@ -2,6 +2,12 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
+## Unreleased
+
+**For you**
+
+- **Developer tools can answer approval requests in Agneta Dev.** With a diagnostics token, Agneta Dev's diagnostics server lists every grant (`list_grants`) and the approval requests waiting (`list_requests`), and, once you turn on **Let developer tools answer approval requests** in Settings → Developer, answers one as its window would (`answer_request`): the window closes and the next request shows. Each answer is logged and the last ten are listed under the setting. The released Agneta has neither the tools nor the setting.
+
 ## 0.10.1 (2026-12-08)
 
 **For you**

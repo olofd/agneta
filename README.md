@@ -361,7 +361,8 @@ It has these tools:
 - `tool_calls`, which can be filtered to errors, one tool or one turn;
 - `model_calls`;
 - `read_trace` and `tail`;
-- `engine_log` and `agneta_log`.
+- `engine_log` and `agneta_log`;
+- in development builds only, `list_grants`, `list_requests` and `answer_request`, which answers an approval request as its window would once you turn on **Let developer tools answer approval requests** in Settings → Developer ([details](docs/DIAGNOSTICS.md#grants-and-approval-requests-development-builds-only)).
 
 It listens on loopback only, two ports above the apps' port (47323 for releases, 47333 for development builds), and refuses browsers.
 
