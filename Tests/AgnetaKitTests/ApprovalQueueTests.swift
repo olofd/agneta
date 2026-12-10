@@ -53,6 +53,25 @@ import Testing
         #expect(answers.all == ["A: x", "C: refused", "B: refused"])
     }
 
+    /// Developer tools list the queue oldest first and answer any request in it by id, as the window answers the
+    /// shown one: answering the shown request by id shows the next; one waiting behind it leaves the shown one alone.
+    @Test func listsOldestFirstAndAnswersByID() {
+        var queue = ApprovalQueue<String, [String]>()
+        let answers = Answers()
+        let (a, b, c) = (UUID(), UUID(), UUID())
+        _ = queue.add(id: a, "A", answer: answers.record("A"))
+        _ = queue.add(id: b, "B", answer: answers.record("B"))
+        _ = queue.add(id: c, "C", answer: answers.record("C"))
+        #expect(queue.all.map(\.id) == [a, b, c] && queue.all.map(\.request) == ["A", "B", "C"])
+        #expect(queue.request(b) == "B" && queue.request(UUID()) == nil)
+        let waitingChangedShown = queue.answer(b, with: ["x"])
+        #expect(!waitingChangedShown && queue.current == "A" && queue.all.map(\.id) == [a, c])
+        let shownChanged = queue.answer(a, with: nil)
+        #expect(shownChanged && queue.current == "C" && queue.all.map(\.id) == [c])
+        #expect(queue.request(a) == nil && queue.request(b) == nil)
+        #expect(answers.all == ["B: x", "A: refused"])
+    }
+
     /// The user's edits to the shown request (which accounts) are kept until it's answered.
     @Test func editsToTheShownRequestStick() {
         var queue = ApprovalQueue<String, [String]>()

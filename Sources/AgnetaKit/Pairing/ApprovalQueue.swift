@@ -28,6 +28,16 @@ public struct ApprovalQueue<Request: Sendable, Value: Sendable>: Sendable {
     public var currentID: UUID? { shown?.id }
     public var count: Int { (shown == nil ? 0 : 1) + waiting.count }
 
+    /// Every request waiting for an answer, oldest first: the one shown, then those behind it in the order they came.
+    public var all: [(id: UUID, request: Request)] {
+        ((shown.map { [$0] } ?? []) + waiting).map { ($0.id, $0.request) }
+    }
+
+    /// Request `id`, shown or waiting; nil once it's answered.
+    public func request(_ id: UUID) -> Request? {
+        shown?.id == id ? shown?.request : waiting.first { $0.id == id }?.request
+    }
+
     /// Adds a request. True when it's now the one to show (nothing else was waiting for the user).
     public mutating func add(id: UUID, _ request: Request, answer: @escaping Answer) -> Bool {
         let entry = Entry(id: id, request: request, answer: answer)

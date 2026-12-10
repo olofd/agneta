@@ -3,7 +3,8 @@
 // developer, can ask "which tool calls failed in turn 12" without
 // parsing megabytes. Off until the user creates a token; every request needs
 // it. Tools read task traces and Agneta's history, and return compact text
-// unless asked for JSON.
+// unless asked for JSON. In Agneta Dev only, three more see grants and answer
+// approval requests (GrantControl), answering only with the developer's setting on.
 import CryptoKit
 import Foundation
 
@@ -13,13 +14,20 @@ public final class DiagnosticsMCP: @unchecked Sendable {
     public let root: URL
     /// Agneta's own operational log, for `agneta_log`.
     public let log: OperationalLog?
+    /// Grants and approval requests, for list_grants, list_requests and answer_request: development builds only, nil
+    /// in a release, which then neither lists nor answers those tools.
+    public let grantControl: GrantControl?
+    /// The clock requests' waiting time is measured by (tests set it).
+    var now: @Sendable () -> Date = { Date() }
     private let tokenHash: Data
     private var server: LocalHTTPServer?
 
-    public init(traces: Traces, root: URL, token: String, log: OperationalLog? = nil) {
+    public init(traces: Traces, root: URL, token: String, log: OperationalLog? = nil, grantControl: GrantControl? = nil)
+    {
         self.traces = traces
         self.root = root
         self.log = log
+        self.grantControl = grantControl
         tokenHash = Data(SHA256.hash(data: Data(token.utf8)))
     }
 
@@ -48,8 +56,12 @@ public final class DiagnosticsMCP: @unchecked Sendable {
             server: MCPHTTP.Server(
                 name: "agneta-diagnostics",
                 instructions:
-                    "Read Agneta's task traces: list_tasks, then task_summary, tool_calls, model_calls, read_trace or tail.",
-                tools: { Self.tools },
+                    "Read Agneta's task traces: list_tasks, then task_summary, tool_calls, model_calls, read_trace or tail."
+                    + (grantControl == nil
+                        ? ""
+                        : " See grants and approval requests with list_grants and list_requests; answer_request answers one when the developer allows it."),
+                tools: { [grantControl = self.grantControl] in Self.tools + (grantControl == nil ? [] : Self.grantTools)
+                },
                 call: { [weak self] name, arguments in
                     guard let self else { return ("Agneta is stopping", true) }
                     do {
@@ -120,6 +132,31 @@ public final class DiagnosticsMCP: @unchecked Sendable {
             ["lines": ["type": "integer"], "errors_only": ["type": "boolean"]])
     ]
 
+    /// Agneta Dev's grant tools (GrantControl), offered only with a control.
+    static let grantTools: [JSONValue] = [
+        tool(
+            "list_grants",
+            "Every grant in force: app, verified, remembered, tools, sandbox, folders, providers, engines, live connections; a script grant's checkout and process. Never a token.",
+            ["json": json]),
+        tool(
+            "list_requests",
+            "Approval requests waiting, oldest first: id, kind (pairing, more-access), app, verified, the code shown when it can't be verified, what it asks for or adds, what the window has ticked, seconds waited.",
+            ["json": json]),
+        tool(
+            "answer_request",
+            "Answers a waiting approval request as its window would, from what the window shows ticked. remember defaults to Always Allow for a pairing and to the grant's own for more access. Only when the developer turned on \"Let developer tools answer approval requests\" in Settings → Developer.",
+            [
+                "id": [
+                    "type": "string", "description": "The request's id from list_requests, or any unique prefix of it"
+                ],
+                "allow": ["type": "boolean", "description": "true to allow, false for Don't Allow"],
+                "remember": [
+                    "type": "boolean", "description": "Always Allow (true) or Allow Once (false), for a pairing"
+                ],
+                "json": json
+            ], required: ["id", "allow"])
+    ]
+
     func call(_ name: String, _ arguments: JSONValue) async throws -> String {
         let asJSON = arguments["json"]?.boolValue == true
         switch name {
@@ -174,6 +211,11 @@ public final class DiagnosticsMCP: @unchecked Sendable {
             let count = min(max(Int(arguments["lines"]?.intValue ?? 100), 1), 2000)
             return text.isEmpty
                 ? "The engine log is empty or gone." : traces.mask.mask(lines.suffix(count).joined(separator: "\n"))
+        case "list_grants", "list_requests", "answer_request":
+            guard let grantControl else {
+                throw RPCError(code: RPCError.methodNotFound, message: "Unknown tool \(name)")
+            }
+            return try await grants(name, arguments, grantControl, json: asJSON)
         case "agneta_log":
             guard let log else { return "Agneta's log isn't available here." }
             var lines = log.tail(min(max(Int(arguments["lines"]?.intValue ?? 100), 1), 5000))
@@ -181,6 +223,44 @@ public final class DiagnosticsMCP: @unchecked Sendable {
             return lines.isEmpty ? "Nothing logged yet." : lines.joined(separator: "\n")
         default:
             throw RPCError(code: RPCError.methodNotFound, message: "Unknown tool \(name)")
+        }
+    }
+
+    /// list_grants, list_requests and answer_request (GrantControl).
+    private func grants(_ name: String, _ arguments: JSONValue, _ control: GrantControl, json: Bool) async throws
+        -> String
+    {
+        switch name {
+        case "list_grants":
+            let grants = await control.grants()
+            if json { return Self.encode(.array(grants.map(\.json))) }
+            return grants.isEmpty ? "No grants." : grants.map(\.text).joined(separator: "\n")
+        case "list_requests":
+            let requests = await control.requests(), now = now()
+            if json { return Self.encode(.array(requests.map { $0.json(now) })) }
+            return requests.isEmpty
+                ? "No approval requests waiting." : requests.map { $0.text(now) }.joined(separator: "\n")
+        default:
+            guard await control.answersAllowed() else {
+                throw RPCError(code: RPCError.invalidRequest, message: GrantControl.off.reason)
+            }
+            guard let prefix = arguments["id"]?.stringValue?.uppercased(), !prefix.isEmpty,
+                let allow = arguments["allow"]?.boolValue
+            else {
+                throw RPCError(code: RPCError.invalidParams, message: "id and allow are required")
+            }
+            let matches = await control.requests().filter { $0.id.uuidString.hasPrefix(prefix) }
+            guard matches.count == 1 else {
+                throw RPCError(
+                    code: RPCError.invalidParams,
+                    message: matches.isEmpty
+                        ? "No approval request \(prefix) is waiting: it was answered, withdrawn or timed out."
+                        : "\(prefix) matches \(matches.count) requests; give more of the id.")
+            }
+            switch await control.answer(matches[0].id, allow, arguments["remember"]?.boolValue) {
+            case .success(let answer): return json ? Self.encode(answer.json) : answer.summary
+            case .failure(let refusal): throw RPCError(code: RPCError.invalidRequest, message: refusal.reason)
+            }
         }
     }
 

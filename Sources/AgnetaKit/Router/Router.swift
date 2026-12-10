@@ -468,6 +468,25 @@ public actor Router {
     /// Whether any connection still holds this grant.
     public func hasGrant(_ id: String) -> Bool { tokens.values.contains { $0.id == id } }
 
+    /// A grant in force, and how many app connections hold it now.
+    public struct GrantInForce: Sendable, Equatable {
+        public var grant: Grant
+        public var connections: Int
+    }
+
+    /// Every grant in force, oldest first: remembered, Allow Once and script grants alike (each script process's once),
+    /// with its live connections. For developer tools (`list_grants`); never a token.
+    public func grantsInForce() -> [GrantInForce] {
+        var seen: Set<String> = []
+        return tokens.values.sorted { ($0.created, $0.id) < ($1.created, $1.id) }.compactMap { grant in
+            guard seen.insert(grant.script?.id ?? grant.id).inserted else { return nil }
+            let connections = apps.values.filter { app in
+                !app.revoked && app.grant?.id == grant.id && app.grant?.script?.id == grant.script?.id
+            }.count
+            return GrantInForce(grant: grant, connections: connections)
+        }
+    }
+
     /// Changes which providers and engines an app may use, for every connection holding the grant, and saves it.
     /// Sessions that no longer fit (on a provider or engine taken away) stop; the app hears `agneta/accessChanged`.
     /// The app's Allow Once grants, which Settings doesn't list, are narrowed with it, never widened: they keep only what

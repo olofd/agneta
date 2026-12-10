@@ -752,6 +752,14 @@ actor FakeEngines: EngineSource {
         }
         _ = try await app.request(
             "initialize", ["protocolVersion": 1, "_meta": ["agneta": ["token": .string(second.token)]]])
+        // What developer tools list (list_grants): the renewed grant once, held by this connection alone (the one that
+        // paired has closed), and never the replaced one.
+        var inForce = await stack.router.grantsInForce()
+        for _ in 0..<100 where inForce.first?.connections != 1 {
+            try await Task.sleep(for: .milliseconds(10))
+            inForce = await stack.router.grantsInForce()
+        }
+        #expect(inForce.map(\.grant.id) == [renewed.id] && inForce.first?.connections == 1)
 
         // Allow Once is a grant of its own, for that connection, and says so.
         let once = try await pair()

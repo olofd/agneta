@@ -280,6 +280,9 @@ public actor AgnetaRuntime {
     /// The live script grants, for Settings.
     public func scriptGrants() async -> [ScriptGrant] { await router.scriptGrantList() }
 
+    /// Every grant in force with its live connections (developer tools' `list_grants`).
+    public func grantsInForce() async -> [Router.GrantInForce] { await router.grantsInForce() }
+
     /// Revoke in Settings: the grant ends, its tasks stop and its connections close.
     public func revokeScriptGrant(_ id: String) async {
         await router.endScriptGrant(id, .revoked)
