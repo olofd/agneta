@@ -539,9 +539,8 @@ struct ApprovalView: View {
                         Text("Don't Allow").frame(maxWidth: .infinity)
                     }
                     .glassButton().keyboardShortcut(.cancelAction)
-                    // Once: for this connection only, nothing kept. Return chooses it, and only for a verified app.
-                    // The highlighted button is the one Return chooses, as macOS has it: Allow Once for a verified app,
-                    // none for one Agneta can't verify, so nothing draws the eye to letting it in.
+                    // Verified first-time apps offer persistent access as the default action.
+                    // An app Agneta cannot verify has no default approval action.
                     // A provider that can't run yet (Codex not installed) may still be allowed: it runs once it can.
                     let nothing = approval.allowed.isEmpty
                     // More for an app that has access: one Allow, which keeps its access as remembered as it was.
@@ -560,15 +559,15 @@ struct ApprovalView: View {
                         } label: {
                             Text("Allow Once").frame(maxWidth: .infinity)
                         }
-                        .glassButton(prominent: approval.verified)
-                        .defaultAction(when: approval.verified)
+                        .glassButton()
                         .disabled(nothing)
                         Button {
                             model.approvals.answer(remember: true, for: approval.id)
                         } label: {
                             Text("Always Allow").frame(maxWidth: .infinity)
                         }
-                        .glassButton()
+                        .glassButton(prominent: approval.verified)
+                        .defaultAction(when: approval.verified)
                         .disabled(nothing)
                     }
                 }
