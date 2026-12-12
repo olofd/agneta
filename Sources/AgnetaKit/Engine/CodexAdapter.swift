@@ -335,8 +335,16 @@ public struct CodexAdapter: EngineAdapter {
         return name.hasPrefix("mcp__") ? name : "mcp__" + name
     }
 
-    /// Measured: an app's tool is `mcp.<server>.<tool>`; built-ins by their own name.
+    /// Current codex-acp marks an MCP call and supplies its identity separately from its arguments.
+    /// Older versions use `mcp.<server>.<tool>`. Never infer a server from a display label or an argument.
     public func toolIdentity(in update: JSONValue) -> (tool: String?, server: String?, message: String?) {
+        if update["_meta"]?["is_mcp_tool_call"]?.boolValue == true {
+            guard let input = update["rawInput"],
+                let server = input["server"]?.stringValue, !server.isEmpty,
+                let tool = input["tool"]?.stringValue, !tool.isEmpty
+            else { return (nil, nil, nil) }
+            return (tool, server, nil)
+        }
         guard
             let name = update["_meta"]?["codex"]?["toolName"]?.stringValue ?? update["name"]?.stringValue
                 ?? update["title"]?.stringValue

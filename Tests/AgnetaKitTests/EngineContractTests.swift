@@ -646,6 +646,63 @@ import Testing
 }
 
 extension RouterContractTests {
+    @Test func codexStructuredCallUsesTheMarkedServerAndMatchingApproval() async throws {
+        let stack = try await Stack.start(port: 47859)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Results")
+        let codex = CodexAdapter(
+            node: URL(filePath: "/usr/bin/false"), script: URL(filePath: "/x/index.js"), cli: EngineContractTests.cli)
+        await stack.router.add(
+            account: "native", label: "ChatGPT", runner: .native, kind: .chatGPT, billing: "subscription")
+        await stack.router.setCatalog(EngineCatalog(ready: [codex]))
+        let opened = try await app.request(
+            "session/new",
+            [
+                "cwd": .string(stack.root.appending(path: "work").path(percentEncoded: false)), "mcpServers": [],
+                "_meta": [
+                    "agneta/policy": ["tools": "app-only", "approval": "never-ask", "builtins": []],
+                    "agneta": ["account": "native"],
+                    "agneta/result": ["schemas": ["invoice": ResultContractTests.invoice]]
+                ]
+            ])
+        let session = try #require(opened["sessionId"]?.stringValue)
+        func check(
+            _ label: String, server: String = "agneta-result", marked: Bool = true, approval: Bool = true,
+            matching: Bool = true
+        ) async throws -> String? {
+            let spec: JSONValue = [
+                "announce": [
+                    "sessionUpdate": "tool_call", "toolCallId": .string(label), "kind": "execute",
+                    "status": "in_progress", "title": "agneta-result: submit_invoice",
+                    "_meta": ["is_mcp_tool_call": .bool(marked)],
+                    "rawInput": [
+                        "server": .string(server), "tool": "submit_invoice",
+                        "arguments": ["server": "agneta-result"]
+                    ]
+                ],
+                "toolCall": [
+                    "toolCallId": .string(matching ? label : "unknown"), "kind": "execute", "status": "pending"
+                ],
+                "_meta": ["is_mcp_tool_approval": .bool(approval)]
+            ]
+            let json = String(decoding: try JSONCoding.encode(spec), as: UTF8.self)
+            _ = try await app.prompt(session, "ask " + label + " " + json)
+            return await stack.engines.permissionAnswers[label]?["outcome"]?["optionId"]?.stringValue
+        }
+        #expect(try await check("declared") == "allow")
+        #expect(
+            app.updates(session).contains {
+                $0["toolCallId"] == "declared" && $0["_meta"]?["agneta"]?["result"]?["name"] == "invoice"
+            })
+        #expect(try await check("wrong-server", server: "other") == "reject")
+        #expect(try await check("unmarked", marked: false) == "reject")
+        #expect(try await check("no-approval-marker", approval: false) == "reject")
+        #expect(try await check("different-call", matching: false) == "reject")
+        #expect(app.permissionRequests == 0)
+    }
+
     /// The app's own tools are the app's to give on native runners, recognised only by what the adapter vouches for:
     /// Codex's own MCP approval marker (not a title the model could write), and Claude Code's tool names, but never
     /// an engine's internal server. A server named like one is refused before it can pass for it.
