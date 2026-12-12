@@ -68,6 +68,35 @@ import Testing
         #expect(try JSONCoding.decode(Data(#"{"\u0061":1,"b\"c":2}"#.utf8))["a"] == 1)
     }
 
+    @Test(.timeLimit(.minutes(1))) func approvalWaitsForEarlierUpdatesButDoesNotBlockLaterOnes() async throws {
+        let (lines, input) = AsyncThrowingStream<Data, Error>.makeStream()
+        let (events, record) = AsyncStream<String>.makeStream()
+        let (release, proceed) = AsyncStream<Void>.makeStream()
+        let peer = RPCPeer { _ in record.yield("answered") }
+        await peer.handle(notifications: { method, _ in
+            if method == "session/update" {
+                try? await Task.sleep(for: .milliseconds(50))
+                record.yield("announced")
+            } else {
+                proceed.finish()
+            }
+        })
+        await peer.handle(requests: { _, _ in
+            record.yield("asked")
+            for await _ in release {}
+            return .success(.null)
+        })
+        let running = Task { await peer.run(lines) }
+        input.yield(Data(#"{"jsonrpc":"2.0","method":"session/update"}"#.utf8))
+        input.yield(Data(#"{"jsonrpc":"2.0","id":1,"method":"session/request_permission"}"#.utf8))
+        var iterator = events.makeAsyncIterator()
+        #expect(await iterator.next() == "announced")
+        #expect(await iterator.next() == "asked")
+        input.yield(Data(#"{"jsonrpc":"2.0","method":"release"}"#.utf8))
+        #expect(await iterator.next() == "answered")
+        input.finish(); await running.value
+    }
+
     @Test func aRefusedFramesAnswerSaysWhy() async throws {
         let (lines, input) = AsyncThrowingStream<Data, Error>.makeStream()
         let (answers, output) = AsyncStream<Data>.makeStream()

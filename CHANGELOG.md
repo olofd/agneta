@@ -2,6 +2,10 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
+## Unreleased
+
+- Fixed a Codex adapter issue that could reject structured responses and app tools when an approval request identified the tool call only by ID.
+
 ## 0.11.0 (2026-12-10)
 
 **For you**

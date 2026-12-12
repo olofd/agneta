@@ -32,7 +32,7 @@ public actor RPCPeer {
     public typealias Tap = @Sendable (FrameDirection, Data) -> Void
 
     /// Notifications and responses are handled one at a time, in arrival order (one Task each could
-    /// reorder streamed chunks, and a turn's result could overtake its last updates). Requests start in order
+    /// reorder streamed chunks, and a turn's result could overtake its last updates). Requests are dispatched in order
     /// and run concurrently, since a handler may wait on another peer.
     private let inbox: AsyncStream<@Sendable () async -> Void>.Continuation
 
@@ -183,10 +183,16 @@ public actor RPCPeer {
             inbox.yield { await handler(method, params) }
         case .request(let id, let method, let params):
             let handler = onRequest
-            Task {
-                let result = await handler(method, params)
-                if let data = try? RPCMessage.response(id: id, result: result).encoded() {
-                    try? await self.transmit(data)
+            // A permission request can identify an MCP server only by a preceding tool call's ID.
+            // Wait for earlier notifications, then free the inbox immediately: handling the request
+            // can itself depend on a later response or notification on this connection.
+            inbox.yield {
+                Task {
+                    guard !(await self.isClosed) else { return }
+                    let result = await handler(method, params)
+                    if let data = try? RPCMessage.response(id: id, result: result).encoded() {
+                        try? await self.transmit(data)
+                    }
                 }
             }
         }
