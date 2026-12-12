@@ -120,7 +120,7 @@ import Testing
     }
 
     /// Calls arriving together: exactly one is accepted, and the reply carries that one.
-    @Test func parallelCallsAcceptExactlyOne() async throws {
+    @Test(.timeLimit(.minutes(1))) func parallelCallsAcceptExactlyOne() async throws {
         let stack = try await Stack.start(port: 47803)
         defer { stack.stop() }
         let app = AppClient(port: stack.port)
@@ -130,8 +130,16 @@ import Testing
             app, account: "brokered", meta: ["agneta/result": ["schema": C.invoice]])
         let server = try #require(
             await stack.engines.opening.last?.params["mcpServers"]?.arrayValue?.first { $0["name"] == "agneta-result" })
-        async let reply = prompt(app, session, Self.script([], then: "wait"), ["attempts": 10])
-        try await Task.sleep(for: .milliseconds(400))
+        // A busy runner can take longer to start the turn or deliver HTTP requests than a fixed sleep.
+        // Wait for the engine to receive the prompt, then hold its reply until every submission finishes.
+        let (ready, started) = AsyncStream<Void>.makeStream()
+        let (pending, submitted) = AsyncStream<Void>.makeStream()
+        await stack.engines.beforeResultReply {
+            started.finish()
+            for await _ in pending {}
+        }
+        async let reply = prompt(app, session, Self.script([]), ["attempts": 10])
+        for await _ in ready {}
         let values: [JSONValue] = (0..<12).map { i in
             i % 2 == 0 ? ["number": .string("N\(i)"), "total": .int(Int64(i))] : ["number": 1, "total": "x"]
         }
@@ -143,6 +151,7 @@ import Testing
             for await answer in group { all.append(answer) }
             return all
         }
+        submitted.finish()
         let accepted = answers.filter { $0.1?.isError == false }
         #expect(accepted.count == 1)
         let report = try await reply

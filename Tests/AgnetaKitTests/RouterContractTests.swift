@@ -104,6 +104,9 @@ actor FakeEngines: EngineSource {
     private(set) var opened = 0
     private(set) var released = 0
     func loading(takes delay: Duration) { loadDelay = delay }
+    /// A result turn can stay open while a test sends concurrent HTTP submissions.
+    private var onResult: (@Sendable () async -> Void)?
+    func beforeResultReply(_ action: @escaping @Sendable () async -> Void) { onResult = action }
     private var onOpen: (@Sendable () async -> Void)?
     func beforeOpeningReply(_ action: @escaping @Sendable () async -> Void) { onOpen = action }
     /// Whether engines export and import conversations (Goose's fork). Off by default: tests that need a fork to fail
@@ -273,6 +276,7 @@ actor FakeEngines: EngineSource {
                         await Self.callResultTool(server, tool: tool, arguments: call["arguments"] ?? [:]))
                     await update(["sessionUpdate": "tool_call_update", "toolCallId": callID, "status": "completed"])
                 }
+                await onResult?()
                 // What the engine does after the calls: never finish ("deaf"), take a while ("wait"), or fail ("error").
                 switch script["then"]?.stringValue {
                 case "deaf"?: try? await Task.sleep(for: .seconds(60))
