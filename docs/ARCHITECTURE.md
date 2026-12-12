@@ -229,7 +229,7 @@ Beside it, `… Workspaces/<grant>` holds each app's own workspace, and `… Wor
 
 ## The app
 
-A menu bar app (`LSUIElement`) with no Dock icon. Its own `NSStatusItem` and a borderless glass panel show the accounts, running tasks with Stop, and anything needing attention. Settings has panes for general settings, providers, engines (each kind of provider's default engine, and each engine's source, version, install and download), apps (each app's providers, its sandbox mode, its limits with its usage today, and under Advanced its engines), activity with task details, privacy and retention, advanced diagnostics, and about. Approval and sign-in open as their own windows. Reduce Motion and Reduce Transparency are respected, and every control is labelled for VoiceOver.
+A menu bar app (`LSUIElement`) with no Dock icon. AppKit runs the app and owns its windows. SwiftUI draws their content. Its own `NSStatusItem` and a borderless glass panel show the accounts, running tasks with Stop, and anything needing attention. Settings has panes for general settings, providers, engines (each kind of provider's default engine, and each engine's source, version, install and download), apps (each app's providers, its sandbox mode, its limits with its usage today, and under Advanced its engines), activity with task details, privacy and retention, advanced diagnostics, and about. Approval and sign-in open as their own windows. Reduce Motion and Reduce Transparency are respected, and every control is labelled for VoiceOver.
 
 Release builds update themselves with Sparkle, from the latest published GitHub release; development builds never do ([RELEASING.md](RELEASING.md#3-updates-in-the-app-sparkle-2)).
 
