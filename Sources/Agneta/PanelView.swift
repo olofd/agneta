@@ -13,15 +13,13 @@ struct PanelView: View {
     @State private var confirmStop: AppModel.Task?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            header
-            // Size the first frame from the cards. A post-appearance measurement first showed an empty viewport.
+        PanelHeightLimit(height: max(202, maxPanelHeight - 36)) {
+            // Choose the entire panel at once. With ViewThatFits between the header and footer,
+            // macOS can reserve space for those siblings without drawing them in the glass panel.
             ViewThatFits(in: .vertical) {
-                cards.fixedSize(horizontal: false, vertical: true)
-                ScrollView { cards }.frame(height: viewport)
+                sections { cards.fixedSize(horizontal: false, vertical: true) }
+                sections { ScrollView { cards }.frame(height: viewport) }
             }
-            .frame(maxHeight: viewport)
-            footer
         }
         .padding(14)
         .frame(width: 360)
@@ -42,6 +40,14 @@ struct PanelView: View {
             if let task = confirmStop {
                 Text("It has run for \(task.started.elapsed). \(task.stopWarning ?? "The app keeps the work so far.")")
             }
+        }
+    }
+
+    private func sections<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            content()
+            footer
         }
     }
 
@@ -292,6 +298,23 @@ struct PanelView: View {
             }
         }
         .glassButton().controlSize(.regular).labelStyle(.titleAndIcon)
+    }
+}
+
+/// Gives ViewThatFits a finite height even when NSHostingView asks for its ideal size.
+private struct PanelHeightLimit: Layout {
+    var height: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[0].sizeThatFits(limited(proposal))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: limited(proposal))
+    }
+
+    private func limited(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: proposal.width, height: min(proposal.height ?? height, height))
     }
 }
 
