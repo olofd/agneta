@@ -288,18 +288,30 @@ final class AppModel {
         }
     }
 
+    /// Reserve the host synchronously, including the time before an asynchronous write or logout starts.
+    private(set) var maintenanceCount = 0
+
+    func performMaintenance(_ work: @escaping @MainActor () async -> Void) {
+        maintenanceCount += 1
+        _Concurrency.Task {
+            defer { maintenanceCount -= 1 }
+            await work()
+        }
+    }
+
     /// Only the launching process can opt in. A URL or a later client cannot change an existing app's lifetime.
     let backgroundLaunch = CommandLine.arguments.dropFirst().contains("--agneta-background")
 
     /// A departing app can express a preference. Decide once, after its sessions have ended, without interrupting
     /// another client, a window the user is working in, or maintenance. No deferred quit if the host is busy.
-    private func considerQuitting() {
-        guard backgroundLaunch, !stoppingDiagnostics, !resetting, tasks.isEmpty, approvals.current == nil,
+    private func considerQuitting(after departure: UUID) {
+        guard backgroundLaunch, maintenanceCount == 0, !stoppingDiagnostics, !resetting, tasks.isEmpty,
+            approvals.current == nil,
             signIn.state == nil, library.downloads.isEmpty, updates.waitingToInstall == nil,
             NSApp.modalWindow == nil,
             !NSApp.windows.contains(where: {
                 ($0.isVisible || $0.isMiniaturized) && ($0 is GlassPanel || $0.styleMask.contains(.titled))
-            }), server?.stopIfIdle() == true
+            }), server?.stopIfIdle(after: departure) == true
         else { return }
         log.log("idle-quit")
         NSApp.terminate(nil)
@@ -358,7 +370,9 @@ final class AppModel {
             ["account": .string(account.id), "model": .bool(chosen.model != nil), "effort": .bool(chosen.effort != nil)]
         )
         guard let runtime else { return }
-        _Concurrency.Task { await runtime.setDefaults(account: account.id, model: chosen.model, effort: chosen.effort) }
+        performMaintenance {
+            await runtime.setDefaults(account: account.id, model: chosen.model, effort: chosen.effort)
+        }
     }
 
     /// The config options an engine last offered on an account (its models and efforts), kept between launches so
@@ -398,7 +412,7 @@ final class AppModel {
 
     private func save(_ account: AccountRecord) {
         try? database?.save(account)
-        _Concurrency.Task { await configure(account) }
+        performMaintenance { [self] in await configure(account) }
     }
 
     /// Tells the supervisor and router how to serve an account: its engine and its provider.
@@ -514,8 +528,8 @@ final class AppModel {
             log.log("task-ended", ["task": .string(id), "ending": .string(ending.rawValue)])
         case .planUsage(let account, let limits):
             planUsage[account] = PlanUsage.describe(limits)
-        case .quitIfIdle:
-            considerQuitting()
+        case .quitIfIdle(let departure):
+            considerQuitting(after: departure)
         case .pairingWithdrawn(let request):
             approvals.settle(request, with: nil)
         case .needsSignIn(let account):
@@ -646,7 +660,7 @@ final class AppModel {
     /// Revoke: the grant's token stops working, its tasks stop and its connections close.
     func revokeScriptGrant(_ id: String) {
         guard let runtime else { return }
-        _Concurrency.Task {
+        performMaintenance { [self] in
             await runtime.revokeScriptGrant(id)
             scriptGrants = await runtime.scriptGrants()
         }
@@ -655,7 +669,7 @@ final class AppModel {
     private func saveCheckouts(_ checkouts: [DeveloperCheckout]) {
         developerCheckouts = checkouts
         guard let runtime else { return }
-        _Concurrency.Task {
+        performMaintenance { [self] in
             await runtime.setDeveloperCheckouts(checkouts)
             scriptGrants = await runtime.scriptGrants()
         }
@@ -867,7 +881,7 @@ final class AppModel {
             grants[hash]?.sandbox = sandbox
         }
         let log = log
-        _Concurrency.Task {
+        performMaintenance {
             do {
                 try await runtime.setAccess(grant: grant.id, accounts: accountIDs, engines: allowance, sandbox: sandbox)
             } catch {
@@ -889,7 +903,7 @@ final class AppModel {
                 "newTasks": .bool(limits.newTasks != nil)
             ])
         let log = log
-        _Concurrency.Task {
+        performMaintenance { [self] in
             do { try await runtime.setLimits(grant: grant.id, limits: limits) } catch {
                 log.error("app-limits-not-saved", ["grant": .string(grant.id), "reason": .string("\(error)")])
             }
@@ -915,7 +929,7 @@ final class AppModel {
         grants = grants.filter { $0.value.id != grantID }
         guard let runtime else { return }
         let log = log
-        _Concurrency.Task {
+        performMaintenance { [self] in
             do { try await runtime.revoke(grant: grantID) } catch {
                 log.error("revoke-not-saved", ["grant": .string(grantID), "reason": .string("\(error)")])
                 grants.merge(removed) { current, _ in current }
@@ -955,7 +969,7 @@ final class AppModel {
                 guard let self, !accounts.contains(where: { $0.id == id }) else { return }
                 // A login it saved before it ended (Codex's, then a failed status check) goes with the provider's own
                 // logout, which needs the folder: then the folder.
-                _Concurrency.Task {
+                performMaintenance { [self] in
                     let leftovers = await self.signOutOfPlans(homes: [home])
                     self.leftoverSignIns += leftovers.filter { $0.reason == .logoutFailed }
                     try? FileManager.default.removeItem(at: home)
@@ -1068,7 +1082,7 @@ final class AppModel {
         keychain.delete(account.id)
         guard let runtime else { return }
         let home = store.home(of: account)
-        _Concurrency.Task {
+        performMaintenance { [self] in
             await runtime.remove(account: account.id)
             let leftovers = await self.signOutOfPlans(homes: [home])
             self.leftoverSignIns += leftovers
@@ -1085,19 +1099,19 @@ final class AppModel {
 
     func clearHistory() {
         guard let runtime else { return }
-        _Concurrency.Task { await runtime.clearHistory() }
+        performMaintenance { await runtime.clearHistory() }
     }
 
     func retryForgetting() {
         conversationsLeft = nil
         guard let runtime else { return }
-        _Concurrency.Task { await runtime.retryForgetting() }
+        performMaintenance { await runtime.retryForgetting() }
     }
 
     func setHistoryDays(_ days: Int) {
         historyDays = days
         guard let runtime else { return }
-        _Concurrency.Task { await runtime.setHistoryDays(days) }
+        performMaintenance { await runtime.setHistoryDays(days) }
     }
 
     // MARK: Diagnostics for tools

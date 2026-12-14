@@ -435,7 +435,10 @@ export class AgnetaClient extends Emitter<ClientEvents> {
     }
     stopIfAborted(signal);
     const background = options.launch === 'background' && !this.#flow?.updateAsked;
-    if (!await this.openAgneta(background ? { launch: 'background', ...(signal ? { signal } : {}) } : {})) throw notRunning;
+    const opened = await abortable(this.openAgneta(background
+      ? { launch: 'background', ...(signal ? { signal } : {}) } : {}), signal);
+    stopIfAborted(signal);
+    if (!opened) throw notRunning;
     return this.waitForAgneta({ opened: true, ...(signal ? { signal } : {}) });
   }
 
@@ -1392,8 +1395,8 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
 
 /** A client, connected: `await connect({ name: 'My App' })`. */
 export async function connect(options: AgnetaClientOptions & ConnectOptions): Promise<AgnetaClient> {
-  const { pair, setup, scope, guide, onProgress, signal, ...clientOptions } = options;
+  const { pair, setup, scope, guide, launch, onProgress, signal, ...clientOptions } = options;
   const client = new AgnetaClient({ ...clientOptions, ...(scope ? { scope } : {}) });
-  await client.connect({ ...(pair ? { pair } : {}), ...(setup ? { setup } : {}), ...(guide ? { guide } : {}), ...(onProgress ? { onProgress } : {}), ...(signal ? { signal } : {}) });
+  await client.connect({ ...(pair ? { pair } : {}), ...(setup ? { setup } : {}), ...(guide ? { guide } : {}), ...(launch ? { launch } : {}), ...(onProgress ? { onProgress } : {}), ...(signal ? { signal } : {}) });
   return client;
 }

@@ -80,3 +80,19 @@ test('token stores replace symlinks, tighten permissions and support concurrent 
   for (const path of [plain, encrypted]) assert.equal((await stat(path)).mode & 0o777, 0o600);
   assert.deepEqual((await readdir(folder)).sort(), ['encrypted', 'other', 'plain']);
 });
+
+test('a matching plist alone cannot authorize unattended release launch', { skip: !mac && 'macOS only' }, async (t) => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const root = await mkdtemp(join(tmpdir(), 'agneta-unsigned-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, 'Agneta.app');
+  await mkdir(join(path, 'Contents'), { recursive: true });
+  await writeFile(join(path, 'Contents', 'Info.plist'),
+    '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.objectivecoder.agneta</string></dict></plist>');
+  assert.equal((await readBundle(path)).identifier, 'com.objectivecoder.agneta');
+  const env = nodeEnvironment();
+  env.findHandler = async () => ({ path });
+  assert.equal(await env.openInBackground('release'), false);
+});

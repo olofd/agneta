@@ -35,6 +35,8 @@ An app can tell whether Agneta is running, installed but not running, or not ins
 
 Use the [Swift](../clients/swift/README.md#background-launch-and-departure) or [TypeScript](../clients/typescript/README.md#background-launch-and-departure) client. On app startup, restore only a saved connection with a token. Choose background launch, disable pairing and let the guide approve only opening. A missing grant needs an explicit setup action. Connection alone starts no inference.
 
+The built-in macOS environments check the release bundle’s code signature against Agneta’s Developer ID before background launch. Development builds are locally signed. Only select Dev on a trusted development Mac. Custom environments must perform their own trust checks.
+
 For a custom client, open the verified installed bundle through LaunchServices with activation disabled and the single argument `--agneta-background`. Send no presentation URL. Only a new process takes the argument. An existing process keeps its original lifetime. A background start suppresses the initial panel and Welcome window. Setup, sign-in and approval can still require attention.
 
 When your app exits, finish work and close secondary connections first. On your last paired connection, check `initialize` for the `agneta/leave` extension. If present, you may send

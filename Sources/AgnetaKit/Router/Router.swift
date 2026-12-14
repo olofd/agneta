@@ -123,7 +123,7 @@ public actor Router {
         /// The app behind a pairing request still waiting for the user went away: stop asking.
         case pairingWithdrawn(UUID)
         /// The last client left and invited a background host to quit if idle.
-        case quitIfIdle
+        case quitIfIdle(UUID)
         /// A task asked for an engine that isn't here yet but can be downloaded (or failed to): the host downloads it.
         case engineWanted(String)
         /// What an engine offered on an account when a session opened (its config options: models, efforts), for

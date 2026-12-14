@@ -1,4 +1,5 @@
 import AppKit
+import Security
 import Foundation
 
 public enum AgnetaPresence: Sendable, Equatable {
@@ -75,8 +76,22 @@ public struct ConnectProgress: Sendable, Equatable {
     public func openInBackground(_ build: AgnetaBuild) async -> Bool {
         await launch(build, background: true)
     }
+    // Check the release publisher before unattended launch. Dev builds are signed locally.
+    nonisolated static func signedRelease(_ url: URL) -> Bool {
+        let rule = #"anchor apple generic and identifier "com.objectivecoder.agneta" and certificate leaf[subject.OU] = "5BEG6QJ94B" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#
+        var code: SecStaticCode?
+        var requirement: SecRequirement?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code,
+            SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess, let requirement
+        else { return false }
+        return SecStaticCodeCheckValidity(code, [], requirement) == errSecSuccess
+    }
     private func launch(_ build: AgnetaBuild, background: Bool) async -> Bool {
         guard !Task.isCancelled, let installed = candidates(build).first(where: { !onImage($0) }) else { return false }
+        if background, build == .release {
+            let valid = await Task.detached { Self.signedRelease(installed) }.value
+            guard valid, !Task.isCancelled else { return false }
+        }
         // Open the verified bundle, rather than allowing an unrelated app to claim the URL scheme.
         let configuration = NSWorkspace.OpenConfiguration()
         if background {

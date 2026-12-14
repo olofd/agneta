@@ -139,6 +139,12 @@ async function openInBackground(this: AgnetaEnvironment, build: Build, signal?: 
     || placement(handler.path, this.home, handler.readOnly) === 'diskImage') return false;
   const bundle = await readBundle(handler.path);
   if (signal?.aborted || bundle?.identifier !== target.bundleIdentifier) return false;
+  if (build === 'release') {
+    // Match the publisher as well as the bundle name before unattended launch. Dev is locally built.
+    const requirement = 'anchor apple generic and identifier "com.objectivecoder.agneta" and certificate leaf[subject.OU] = "5BEG6QJ94B" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists';
+    if (await run('/usr/bin/codesign', ['--verify', '-R=' + requirement, handler.path], 15_000) === null) return false;
+  }
+  if (signal?.aborted) return false;
   return (await run('/usr/bin/open', ['-g', '-a', handler.path, '--args', '--agneta-background'], 15_000)) !== null;
 }
 

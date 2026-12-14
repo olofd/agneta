@@ -656,7 +656,9 @@ public enum ClientEvent: Sendable, Equatable {
                     confirm: "Open", connect: connect)
                 try ensure(epoch)
                 if outdated { flow?.updateAsked = true }
-                guard await openAgneta(launch: outdated ? .foreground : connect.launch) else { throw error }
+                let opened = await openAgneta(launch: outdated ? .foreground : connect.launch)
+                try Task.checkCancellation()
+                guard opened else { throw error }
             default: throw error
             }
             try ensure(epoch)

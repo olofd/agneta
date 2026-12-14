@@ -42,6 +42,8 @@ public final class WebSocketServer: @unchecked Sendable {
             (messages, input) = AsyncThrowingStream<Data, Error>.makeStream()
         }
 
+        func beginDeparture() -> Bool { admissions.beginDeparture(id) }
+
         func start() {
             connection.stateUpdateHandler = { [weak self] state in
                 switch state {
@@ -126,20 +128,39 @@ public final class WebSocketServer: @unchecked Sendable {
     /// Includes handshakes and queued connections. Closing admission and checking for idle are one operation,
     /// so a second app cannot be admitted between deciding to quit and cancelling the listener.
     final class Admissions: Sendable {
-        private let clients = OSAllocatedUnfairLock(initialState: Set<UUID>?.some([]))
+        private struct State {
+            var clients: Set<UUID> = []
+            var departure: UUID?
+            var closed = false
+        }
+        private let state = OSAllocatedUnfairLock(initialState: State())
 
         func admit(_ id: UUID) -> Bool {
-            clients.withLock { $0?.insert(id).inserted == true }
+            state.withLock {
+                guard !$0.closed else { return false }
+                $0.departure = nil
+                return $0.clients.insert(id).inserted
+            }
+        }
+
+        // Capture eligibility before the router awaits engine cleanup. Even a brief intervening handshake
+        // cancels it, including one that leaves again before the main actor handles the event.
+        func beginDeparture(_ id: UUID) -> Bool {
+            state.withLock {
+                guard $0.clients == [id] else { return false }
+                $0.departure = id
+                return true
+            }
         }
 
         func remove(_ id: UUID) {
-            clients.withLock { _ = $0?.remove(id) }
+            state.withLock { _ = $0.clients.remove(id) }
         }
 
-        func closeIfIdle() -> Bool {
-            clients.withLock {
-                guard $0?.isEmpty == true else { return false }
-                $0 = nil
+        func closeIfIdle(after id: UUID) -> Bool {
+            state.withLock {
+                guard !$0.closed, $0.departure == id, $0.clients.isEmpty else { return false }
+                $0.closed = true
                 return true
             }
         }
@@ -207,8 +228,8 @@ public final class WebSocketServer: @unchecked Sendable {
     }
 
     /// Stop only if there are no other apps, including ones still connecting.
-    public func stopIfIdle() -> Bool {
-        guard admissions.closeIfIdle() else { return false }
+    public func stopIfIdle(after departure: UUID) -> Bool {
+        guard admissions.closeIfIdle(after: departure) else { return false }
         stop()
         return true
     }

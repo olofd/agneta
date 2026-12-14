@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import test from 'node:test';
 import {
   AbortedError, AgnetaClient, Connection, DeclinedError, NetworkBlockedError, NotInstalledError, NotRunningError, OutdatedError,
-  compareVersions, installPage, installPageURL, memoryTokenStore, placement, probeAgneta
+  compareVersions, connect, installPage, installPageURL, memoryTokenStore, placement, probeAgneta
 } from '../dist/index.js';
 import { agnetaLike, catalogReport, standIn } from './stand-in.mjs';
 
@@ -395,4 +395,16 @@ test('background launch requires the guide and a saved token for quiet restore, 
   await app.openAgneta();
   assert.deepEqual(env.opened, ['agneta://open']);
   app.close();
+});
+
+test('the connect helper forwards launch and cancellation during launch stops the wait', async () => {
+  const port = await freePort();
+  const controller = new AbortController();
+  const env = environment({ handler: installed, onOpen: () => false });
+  env.openInBackground = async () => { controller.abort(); return false; };
+  await assert.rejects(connect({
+    name: 'Example', port, environment: env, openURL: 'agneta://open', bundleIdentifier: agnetaID,
+    launch: 'background', guide: () => true, signal: controller.signal
+  }), AbortedError);
+  assert.deepEqual(env.opened, []);
 });

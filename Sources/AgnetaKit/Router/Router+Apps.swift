@@ -45,10 +45,12 @@ extension Router {
         }
         await peer.run(messages)
         relay.cancel()
-        let requested = apps[id]?.quitIfIdle == true && apps[id]?.grant != nil && apps[id]?.revoked == false
+        let requested =
+            apps.count == 1 && apps[id]?.quitIfIdle == true && apps[id]?.grant != nil
+            && apps[id]?.revoked == false && connection.beginDeparture()
         await disconnect(id)
         connection.close()
-        if requested, !shutDown, apps.isEmpty, sessions.isEmpty { onEvent(.quitIfIdle) }
+        if requested, !shutDown, apps.isEmpty, sessions.isEmpty { onEvent(.quitIfIdle(id)) }
     }
 
     /// What of a pairing ask the grant doesn't give, each with why: a provider kind not connected or not ticked, an

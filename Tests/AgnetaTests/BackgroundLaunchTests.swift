@@ -4,6 +4,15 @@ import Testing
 @testable import Agneta
 
 @MainActor @Suite struct BackgroundLaunchTests {
+    @Test func maintenanceReservesTheHostBeforeScheduling() async {
+        let model = AppModel()
+        model.performMaintenance { await Task.yield() }
+        model.performMaintenance { await Task.yield() }
+        #expect(model.maintenanceCount == 2)
+        for _ in 0..<100 where model.maintenanceCount != 0 { await Task.yield() }
+        #expect(model.maintenanceCount == 0)
+    }
+
     @Test func panelFitsItsContentBeforeTheFirstWindowFrame() {
         _ = NSApplication.shared
         let model = AppModel()

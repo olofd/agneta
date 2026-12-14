@@ -4,6 +4,10 @@ import Testing
 @testable import AgnetaClient
 
 @Suite @MainActor struct ClientTests {
+    @Test func backgroundReleaseRejectsUnrelatedSigner() {
+        #expect(!MacEnvironment.signedRelease(URL(fileURLWithPath: "/usr/bin/true")))
+    }
+
     @Test func launchAndLeave() async throws {
         for supported in [false, true] {
             let host = StandIn(), environment = FakeEnvironment()
