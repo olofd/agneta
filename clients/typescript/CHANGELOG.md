@@ -2,6 +2,11 @@
 
 Notable changes to `@agneta-ai/client`, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, a minor version may change the API, and each change says how. Agneta's own changes are in [its changelog](https://github.com/olofd/agneta/blob/main/CHANGELOG.md).
 
+## 0.6.0 (2026-12-14)
+
+- Choose `launch: 'background'` in `connect` or `client.openAgneta` to start Agneta without showing its panel. A guided connection still needs permission to open Agneta. The Node and Electron environments verify the release signature before background launch.
+- Call `await client.leave({ ifIdle: 'quit' })` on shutdown to let Agneta 0.13.0 or later quit if idle. Older versions disconnect normally. See [background launch and departure](https://github.com/olofd/agneta/blob/v0.13.0/docs/APP_PROTOCOL.md#background-launch-and-departure).
+
 ## 0.5.0 (2026-12-14)
 
 - Added `image`, `transcript`, `videoFrame`, `artworkFrom`, `imageDataURL` and the Node helper `readImageFile`. Sessions expose media capabilities, turns collect artwork, and prompt replies report media delivery. Oversized requests fail locally.

@@ -2,10 +2,18 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
-## Unreleased
+## 0.13.0 (2026-12-14)
 
-- Swift and TypeScript apps can start Agneta in the background without opening its panel and ask it to quit if idle when they leave. A manually opened Agneta stays running.
-- The menu sizes its cards before showing the first frame.
+**For you**
+
+- Apps you’ve set up can start Agneta in the background without showing its menu or taking focus. You’ll still see requests that need your attention, such as sign-in and approval.
+- When the last connected app quits, it can ask Agneta to quit too. Agneta stays open if you started it yourself, if you’re using a window or if work is still in progress.
+- Opening the menu now shows the cards at the right size from the first frame.
+
+**For apps**
+
+- The Swift client and [TypeScript client 0.6.0](https://www.npmjs.com/package/@agneta-ai/client/v/0.6.0) support background launch through `connect` and `openAgneta`. The built-in macOS environments check the release signature before starting Agneta in the background.
+- Use [`agneta/leave`](https://github.com/olofd/agneta/blob/v0.13.0/docs/APP_PROTOCOL.md#background-launch-and-departure) to request an idle quit when your app exits. Both clients disconnect normally from older hosts.
 
 ## 0.12.0 (2026-12-14)
 
