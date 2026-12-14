@@ -10,6 +10,20 @@ import Testing
 @testable import AgnetaKit
 
 @Suite(.serialized) struct TimingTests {
+    /// The token challenge has a 15-second deadline. Parallel CI load can delay even loopback beyond it.
+    @Test func grantCommandRequiresAListenerThatKnowsTheToken() async throws {
+        let listener = try LocalHTTPServer(port: 0) { request in
+            #expect(request.headers["authorization"] == nil)
+            #expect(request.body.isEmpty)
+            return .init(status: 200)
+        }
+        defer { listener.stop() }
+        try await listener.start()
+        let url = try #require(GrantCommand.endpoint("http://127.0.0.1:\(listener.port)/mcp"))
+        let result = try await GrantCommand.call(GrantCommand.parse("requests", []), url: url, token: "agd_dev_test")
+        #expect(result.isError)
+    }
+
     /// A long line arriving in small chunks is scanned once: each push looks only at the bytes it brought.
     /// (Rescanning the whole buffer per 64 KB chunk took 32 MB to ~9 s, quadratic in the line's length.) Judged by
     /// growth, not a wall clock, so a slow machine can't fail it: eight times the line takes about eight times as

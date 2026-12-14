@@ -22,19 +22,6 @@ import Testing
     #expect(replacement.isListening)
 }
 
-@Test func grantCommandRequiresAListenerThatKnowsTheToken() async throws {
-    let listener = try LocalHTTPServer(port: 0) { request in
-        #expect(request.headers["authorization"] == nil)
-        #expect(request.body.isEmpty)
-        return .init(status: 200)
-    }
-    defer { listener.stop() }
-    try await listener.start()
-    let url = try #require(GrantCommand.endpoint("http://127.0.0.1:\(listener.port)/mcp"))
-    let result = try await GrantCommand.call(GrantCommand.parse("requests", []), url: url, token: "agd_dev_test")
-    #expect(result.isError)
-}
-
 @Suite(.serialized) struct DiagnosticsMCPTests {
     struct Reply { var status: Int; var body: JSONValue? }
 

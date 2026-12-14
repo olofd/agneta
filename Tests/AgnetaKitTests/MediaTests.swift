@@ -8,7 +8,9 @@ import Testing
 struct MediaTests {
     @Test(arguments: AppScenarioTests.engines)
     func mediaReachesTheModelButBytesStayOutOfTraces(account: String) async throws {
-        let stack = try await RouterIntegrationTests.Stack.start(port: 48261, modelPort: 48262)
+        // Network.framework can still hold the previous listener's port while stop completes.
+        let port: UInt16 = account == "dev" ? 48261 : 48263
+        let stack = try await RouterIntegrationTests.Stack.start(port: port, modelPort: Int(port) + 1)
         do {
             let client = AppClient(port: stack.port)
             defer { client.close() }
