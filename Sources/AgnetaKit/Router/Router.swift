@@ -151,6 +151,8 @@ public actor Router {
         public var peer: PeerIdentity?
         /// When the app can't be verified: the six-digit code it has been sent (`agneta/pairingCode`), for the user to compare.
         public var code: String?
+        /// Always Allow would rotate a remembered token for this app.
+        public var replaces = false
         /// The most built-in tools the app asks for.
         public var tools: SessionPolicy.Tools = .appOnly
         /// The folders of the user's the app asks to work in (its own workspace comes on top).
@@ -393,6 +395,12 @@ public actor Router {
     var shutDown = false
     /// Pairing requests waiting for the user, by app connection.
     var pairing: [UUID: UUID] = [:]
+    struct SigningIdentity: Hashable {
+        let identifier: String
+        let team: String?
+    }
+    /// Held through approval and saving, including across actor suspensions.
+    var pairingIdentities: Set<SigningIdentity> = []
     /// "Allow Once" grants' token hashes, by the connection that paired: they end with it.
     var onceTokens: [UUID: String] = [:]
     /// The checkouts whose scripts get a grant without asking (ScriptGrants); nil where it isn't offered (the released

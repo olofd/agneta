@@ -327,7 +327,17 @@ extension Router {
                 return .failure(RPCError(code: RPCError.internalError, message: "The app disconnected"))
             }
             // Verified means a checkable signature: Apple-issued certificate and team, not just valid.
-            let verified = peer?.trusted == true && peer?.identifier != nil
+            let identity =
+                peer?.trusted == true
+                ? peer?.identifier.map { SigningIdentity(identifier: $0, team: peer?.team) } : nil
+            let verified = identity != nil
+            // Two connections must never both present a first-time default for the same verified app.
+            if let identity, !pairingIdentities.insert(identity).inserted {
+                return .failure(
+                    RPCError(
+                        code: RPCError.invalidRequest, message: "This app is already pairing on another connection"))
+            }
+            defer { if let identity { pairingIdentities.remove(identity) } }
             // An app Agneta can't verify shows a code; the approval window shows the same one.
             var code: String?
             if !verified {
@@ -341,6 +351,11 @@ extension Router {
             }
             var request = PairingRequest(
                 id: requestID, app: name, peer: peer, code: code, tools: scope.tools, folders: scope.folders)
+            request.replaces = tokens.values.contains {
+                $0.saved
+                    && Self.sameApp(
+                        $0, app: name, identifier: identity?.identifier, team: identity?.team, verified: verified)
+            }
             request.sandbox = scope.sandbox ?? .default
             request.sandboxAsked = scope.sandbox
             request.providers = scope.providers
@@ -354,7 +369,7 @@ extension Router {
                 return .failure(RPCError(code: RPCError.internalError, message: "The app disconnected"))
             }
             let token = Self.newToken(), hash = Self.hash(token)
-            let identifier = verified ? peer?.identifier : nil, team = verified ? peer?.team : nil
+            let identifier = identity?.identifier, team = identity?.team
             // "Always Allow" for an app that has it already replaces its access rather than adding to it, and its old
             // token stops working. A verified app keeps its grant (its workspace, and its tasks to resume) with what was
             // just allowed. An unverified app is only a name, which another program could give: its new grant starts

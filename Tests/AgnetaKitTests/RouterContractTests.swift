@@ -2093,6 +2093,48 @@ actor FakeEngines: EngineSource {
         #expect(FileManager.default.fileExists(atPath: other.path(percentEncoded: false)), "another app's went too")
     }
 
+    @Test func verifiedPairingIsExclusiveThroughCommitPerSigningIdentity() async throws {
+        let asked = Recorder(), saving = Recorder(), teams = Recorder()
+        let (resume, gate) = AsyncStream<Void>.makeStream()
+        let stack = try await Stack.start(
+            port: 47999,
+            commit: { _, grant, _ in
+                if grant.app == "First" {
+                    saving.add(grant.app)
+                    for await _ in resume {}
+                }
+            },
+            approve: { request in
+                asked.add("\(request.app):\(request.replaces)")
+                return Router.PairingAnswer(accounts: ["brokered"], remember: true)
+            },
+            identity: { _, _ in
+                PeerIdentity(
+                    pid: 1, path: nil, identifier: "com.example.app", team: teams.all.last ?? "TEAM1",
+                    valid: true, trusted: true)
+            })
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port), other = AppClient(port: stack.port)
+        defer { app.close(); other.close() }
+        async let first = app.request("agneta/pair", ["name": "First"])
+        defer { gate.finish() }
+        for _ in 0..<500 where saving.all.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(!saving.all.isEmpty)
+        do {
+            _ = try await other.request("agneta/pair", ["name": "Renamed"])
+            Issue.record("Two first-time approvals for one signing identity")
+        } catch let error as RPCError {
+            #expect(error.code == RPCError.invalidRequest)
+        }
+        teams.add("TEAM2")
+        _ = try await other.request("agneta/pair", ["name": "Other"])
+        gate.finish()
+        _ = try await first
+        teams.add("TEAM1")
+        _ = try await app.request("agneta/pair", ["name": "Again"])
+        #expect(asked.all == ["First:false", "Other:false", "Again:true"])
+    }
+
     /// One pairing request waits for the user per connection: a second sent at once is refused, so a connection can't
     /// pile windows up on the user, and its disconnect withdraws the one there is. A connection that pairs Allow Once
     /// twice keeps only the second grant: the first isn't kept on, unseen, with its usage.

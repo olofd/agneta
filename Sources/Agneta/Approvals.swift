@@ -71,7 +71,7 @@ final class Approvals {
     var waits: @MainActor (UUID, Int) -> Void = { _, _ in }
 
     /// Asks the user, and waits for the answer: nil for Don't Allow.
-    func ask(_ pairing: Router.PairingRequest, allowed: Set<String>, engines: Set<String>, replaces: Bool = false) async
+    func ask(_ pairing: Router.PairingRequest, allowed: Set<String>, engines: Set<String>) async
         -> Router.PairingAnswer?
     {
         await withCheckedContinuation { continuation in
@@ -79,7 +79,7 @@ final class Approvals {
                 id: pairing.id, app: pairing.app, identifier: pairing.peer?.identifier, verified: pairing.code == nil,
                 code: pairing.code ?? "", allowed: allowed, engines: engines, tools: pairing.tools,
                 folders: pairing.folders,
-                replaces: replaces, sandbox: pairing.sandbox, kinds: pairing.providers,
+                replaces: pairing.replaces, sandbox: pairing.sandbox, kinds: pairing.providers,
                 namedEngines: pairing.engines != nil,
                 sandboxFixed: pairing.sandboxAsked == .contained,
                 more: pairing.current == nil ? nil : pairing.adds, remembered: pairing.current?.remembered ?? false)

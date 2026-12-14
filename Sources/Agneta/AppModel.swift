@@ -816,12 +816,6 @@ final class AppModel {
                 }
             return await approvals.ask(pairing, allowed: had.union(added), engines: engines)
         }
-        let verified = pairing.code == nil
-        let replaces = grants.values.contains {
-            Router.sameApp(
-                $0, app: pairing.app, identifier: verified ? pairing.peer?.identifier : nil,
-                team: verified ? pairing.peer?.team : nil, verified: verified)
-        }
         let usable = accounts.filter { !$0.paused }
         let allowed: [AccountRecord]
         if let kinds = pairing.providers {
@@ -833,8 +827,7 @@ final class AppModel {
         }
         return await approvals.ask(
             pairing, allowed: Set(allowed.map(\.id)),
-            engines: Set(pairing.engines ?? Array(library.catalog.entries.keys)),
-            replaces: replaces)
+            engines: Set(pairing.engines ?? Array(library.catalog.entries.keys)))
     }
 
     /// An app asked Agneta to help the user connect a provider (`agneta/setup`).
