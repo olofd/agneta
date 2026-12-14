@@ -458,6 +458,7 @@ actor FakeEngines: EngineSource {
         let router: Router
         let server: WebSocketServer
         let port: UInt16
+        let completed = OSAllocatedUnfairLock(initialState: 0)
 
         /// `approve` replaces the default (allow both accounts at once).
         /// `appWorkspaces`: give each paired app a workspace of its own, as the app does. `commit` saves grants.
@@ -492,9 +493,17 @@ actor FakeEngines: EngineSource {
             await router.setCatalog(EngineCatalog(ready: [GooseAdapter(executable: URL(filePath: "/usr/bin/false"))]))
             let server = try WebSocketServer(port: port)
             try await server.start()
-            Task { for await connection in server.connections { Task { await router.serve(connection) } } }
+            let stack = Stack(root: root, engines: engines, traces: traces, router: router, server: server, port: port)
+            Task { [completed = stack.completed] in
+                for await connection in server.connections {
+                    Task {
+                        await router.serve(connection)
+                        completed.withLock { $0 += 1 }
+                    }
+                }
+            }
             AppClient.register(scope: root.appending(path: "work", directoryHint: .isDirectory), port: port)
-            return Stack(root: root, engines: engines, traces: traces, router: router, server: server, port: port)
+            return stack
         }
 
         /// `sandbox`: the app's ask, or nil for the grant's (full power by default).
@@ -1740,10 +1749,12 @@ actor FakeEngines: EngineSource {
         }
         #expect(await stack.router.apps.isEmpty)
         await stack.engines.crash()
-        for _ in 0..<200 {
-            if await stack.router.sessions.isEmpty { break }
+        // The last session disappears before cleanup finishes and the router decides whether to request a quit.
+        for _ in 0..<800 {
+            if stack.completed.withLock({ $0 }) == 2 { break }
             try await Task.sleep(for: .milliseconds(10))
         }
+        try #require(stack.completed.withLock { $0 } == 2)
         #expect(await stack.router.sessions.isEmpty)
         #expect(requests.withLock { $0 } == 0)
     }
