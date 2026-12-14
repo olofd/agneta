@@ -2,6 +2,10 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
+## 0.13.1 (2026-12-14)
+
+- Fixed an issue where Agneta’s menu bar panel could show only the Providers card. The status, menu, Settings, and Activity are visible again, including when the panel needs to scroll.
+
 ## 0.13.0 (2026-12-14)
 
 **For you**
