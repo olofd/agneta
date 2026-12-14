@@ -550,8 +550,8 @@ struct ApprovalView: View {
                         } label: {
                             Text("Allow").frame(maxWidth: .infinity)
                         }
-                        .glassButton(prominent: approval.verified)
-                        .defaultAction(when: approval.verified)
+                        .glassButton(prominent: approval.hasDefaultApproval)
+                        .defaultAction(when: approval.hasDefaultApproval)
                         .disabled(nothing)
                     } else {
                         Button {
@@ -566,8 +566,8 @@ struct ApprovalView: View {
                         } label: {
                             Text("Always Allow").frame(maxWidth: .infinity)
                         }
-                        .glassButton(prominent: approval.verified)
-                        .defaultAction(when: approval.verified)
+                        .glassButton(prominent: approval.hasDefaultApproval)
+                        .defaultAction(when: approval.hasDefaultApproval)
                         .disabled(nothing)
                     }
                 }
@@ -2014,7 +2014,7 @@ private struct ReplaceKeySheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Replace API key for \(account.label)").font(.headline)
             Text(
-                "New sessions will use this key. Existing sessions may need to be reopened. App access stays the same."
+                "Close open sessions on this provider first. New sessions will use the replacement key. App access stays the same."
             )
             .fixedSize(horizontal: false, vertical: true)
             SecureField("New API key", text: $key)

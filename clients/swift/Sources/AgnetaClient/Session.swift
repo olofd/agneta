@@ -182,7 +182,11 @@ public struct TurnResult: Sendable, Equatable {
             return
         }
         if case .update(let update) = event {
-            artwork.append(contentsOf: update.artwork)
+            for image in update.artwork {
+                if !artwork.contains(where: { $0.toolCallID == image.toolCallID && $0.data == image.data }) {
+                    artwork.append(image)
+                }
+            }
             if update.kind == "agent_message_chunk" { text += update.text ?? "" }
             if update.kind == "agent_thought_chunk" { thought += update.text ?? "" }
             if ["tool_call", "tool_call_update"].contains(update.kind), let id = update.toolCallID,

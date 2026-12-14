@@ -118,6 +118,19 @@ public actor EngineSupervisor: EngineSource {
     private var stoppedAll = false
     private var starting: [String: Task<EngineLease, Error>] = [:]
     private var holders: [String: Int] = [:]
+    private var opening: [String: Int] = [:]
+    private var rotating: Set<String> = []
+
+    /// Hold off new leases between writing a replacement key and renewing the provider.
+    /// A busy account keeps its original key until its clients close their sessions.
+    public func beginKeyReplacement(account: String) -> Bool {
+        guard !stoppedAll, accounts[account] != nil, opening[account] == nil,
+            !holders.contains(where: { $0.key.hasPrefix(account + "/") && $0.value > 0 })
+        else { return false }
+        return rotating.insert(account).inserted
+    }
+
+    public func endKeyReplacement(account: String) { rotating.remove(account) }
     /// Each account's setup generation, bumped by `renew`: a shared engine from an earlier one stops once nothing holds it.
     private var generations: [String: Int] = [:]
     private var broker: ToolBroker?
@@ -271,6 +284,14 @@ public actor EngineSupervisor: EngineSource {
     ) async throws -> EngineLease {
         guard accounts[account] != nil else {
             throw RPCError(code: RPCError.invalidParams, message: "Unknown account \(account)")
+        }
+        guard !rotating.contains(account) else {
+            throw RPCError(code: RPCError.internalError, message: "The API key is being replaced. Try again shortly.")
+        }
+        opening[account, default: 0] += 1
+        defer {
+            opening[account, default: 1] -= 1
+            if opening[account] == 0 { opening[account] = nil }
         }
         // A Claude plan's login made current before an engine needs it, outside the sandbox: an engine can't save a
         // renewed one. One that can't be renewed is the user's to sign in again (-32000: the router names the account).

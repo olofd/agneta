@@ -180,6 +180,9 @@ public struct RuntimeInstaller: Sendable {
         guard let contents = RuntimeTree.treeHash(prepared) else {
             throw InstallError("it couldn't be read after unpacking")
         }
+        if let pin = asset.installedSHA256, RuntimeTree.treeHash(prepared, signedNode: true) != pin {
+            throw InstallError("the installed runtime didn't match its signed content pin")
+        }
         try asset.sha256.write(to: prepared.appending(path: ".sha256"), atomically: true, encoding: .utf8)
         try contents.write(to: prepared.appending(path: ".content-sha256"), atomically: true, encoding: .utf8)
         // Cancelled (Reset) while unpacking: nothing is published.
@@ -230,8 +233,8 @@ public struct RuntimeInstaller: Sendable {
             archive == asset.sha256 || asset.installedSHA256 != nil,
             RuntimeTree.treeHash(folder) == recorded
         else { return false }
-        if archive == asset.sha256 { return true }
-        guard let pin = asset.installedSHA256 else { return false }
+        // Both local markers can change. A release carrying a content pin always enforces it.
+        guard let pin = asset.installedSHA256 else { return archive == asset.sha256 }
         return RuntimeTree.treeHash(folder, signedNode: true) == pin
     }
 

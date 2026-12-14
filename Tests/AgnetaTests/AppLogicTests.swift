@@ -22,6 +22,24 @@ import Testing
         return approvals
     }
 
+    @Test func onlyVerifiedApprovalsWithoutReplacementHaveADefault() {
+        var request = Approvals.Request(
+            id: UUID(), app: "Example", verified: true, code: "", allowed: ["a"], engines: ["goose"])
+        #expect(request.hasDefaultApproval)
+        request.replaces = true
+        #expect(!request.hasDefaultApproval)
+        request.replaces = false
+        request.more = ["another folder"]
+        #expect(request.hasDefaultApproval)
+        request.verified = false
+        #expect(!request.hasDefaultApproval)
+        request.more = nil
+        #expect(!request.hasDefaultApproval)
+        request.verified = true
+        request.allowed = []
+        #expect(!request.hasDefaultApproval)
+    }
+
     @Test func answersInOrderOneAtATime() async throws {
         let window = Window(), approvals = desk(window)
         let first = Router.PairingRequest(app: "First"), second = Router.PairingRequest(app: "Second")

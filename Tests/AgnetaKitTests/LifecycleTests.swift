@@ -235,7 +235,20 @@ struct SharedProbeAdapter: EngineAdapter {
         #expect(await supervisor.processCount == 0)
         let third = try await open()
         #expect(third.pid != second.pid)
+        let fourth = try await open()
+        #expect(fourth.pid == third.pid)
+        #expect(await !supervisor.beginKeyReplacement(account: "a"))
         await supervisor.release(third)
+        #expect(await !supervisor.beginKeyReplacement(account: "a"))
+        await supervisor.release(fourth)
+        try #require(await supervisor.beginKeyReplacement(account: "a"))
+        #expect(await !supervisor.beginKeyReplacement(account: "a"))
+        await #expect(throws: RPCError.self) { try await open() }
+        await supervisor.add(account: "a", provider: ProviderSetup(kind: .openAI, apiKey: "replacement"))
+        await supervisor.endKeyReplacement(account: "a")
+        let replacement = try await open()
+        #expect(replacement.pid != third.pid)
+        await supervisor.release(replacement)
         await supervisor.stopAll()
     }
 }
@@ -263,6 +276,7 @@ struct SharedProbeAdapter: EngineAdapter {
                 session: nil)
         }
         try await Task.sleep(for: .milliseconds(300))
+        #expect(await !supervisor.beginKeyReplacement(account: "a"))
         if everything { await supervisor.stopAll() } else { await supervisor.remove(account: "a") }
         let lease = try? await opening.value
         #expect(lease == nil, "an engine started for \(everything ? "a stopped Agneta" : "a removed account")")

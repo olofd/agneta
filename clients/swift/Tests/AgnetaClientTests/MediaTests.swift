@@ -118,6 +118,37 @@ import Testing
         #expect(issue.media?.index == 1 && issue.media?.reason == "invalidImage")
     }
 
+    @Test func repeatedToolArtworkIsAccumulatedOncePerCall() async throws {
+        let host = StandIn(), client = try host.client()
+        defer { client.close() }
+        let image = try ContentBlock.image(png)
+        let other = try ContentBlock.image(png + Data([0]))
+        host.overrides = { method, message, socket in
+            guard method == "session/prompt" else { return false }
+            let id = message["params"]!["sessionId"]!.string!
+            for (kind, tool, block) in [
+                ("tool_call", "first", image), ("tool_call_update", "first", image),
+                ("tool_call_update", "first", other), ("tool_call", "second", image)
+            ] {
+                socket.update(
+                    id,
+                    [
+                        "sessionUpdate": .string(kind), "toolCallId": .string(tool),
+                        "content": [["type": "content", "content": block.raw]]
+                    ])
+            }
+            socket.reply(message, result: ["stopReason": "end_turn"])
+            return true
+        }
+        _ = try await client.connect()
+        let turn = try await client.newSession().prompt("draw")
+        let result = try await turn.result
+        #expect(result.artwork.map(\.toolCallID) == ["first", "first", "second"])
+        #expect(result.artwork.map(\.data) == [png, png + Data([0]), png])
+        #expect(turn.artwork == result.artwork)
+        #expect(turn.history.count == 4)
+    }
+
     @Test func outgoingFrameIsBounded() async throws {
         let host = StandIn(), client = try host.client()
         defer { client.close() }

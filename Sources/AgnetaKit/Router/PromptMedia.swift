@@ -50,9 +50,10 @@ struct PromptMedia {
                     unsupported: true)
             }
             if type == "resource" || type == "resource_link" {
-                let mime = (block["resource"] ?? block)["mimeType"]?.stringValue?.lowercased() ?? ""
-                if mime.hasPrefix("video/") || mime.hasPrefix("audio/")
-                    || mime.hasPrefix("image/")
+                let resource = block["resource"] ?? block
+                let mime = resource["mimeType"]?.stringValue?.lowercased() ?? ""
+                if mime.hasPrefix("video/") || mime.hasPrefix("audio/") || mime.hasPrefix("image/")
+                    || Self.isMediaURI(resource["uri"]) || Self.isMediaURI(block["uri"])
                 {
                     throw refuse(
                         "unsupported", "Use an inline image, transcript or sampled frames for media.", unsupported: true
@@ -113,6 +114,12 @@ struct PromptMedia {
             blocks.append(value)
             report.append(item)
         }
+    }
+
+    static func isMediaURI(_ value: JSONValue?) -> Bool {
+        guard let uri = value?.stringValue else { return false }
+        let prefix = uri.drop(while: { $0.isWhitespace }).prefix(11).lowercased()
+        return ["data:image/", "data:audio/", "data:video/"].contains(prefix)
     }
 
     private static func matches(_ data: Data, _ mime: String) -> Bool {

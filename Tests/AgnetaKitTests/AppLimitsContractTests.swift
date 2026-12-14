@@ -54,6 +54,64 @@ final class TestClock: @unchecked Sendable {
         }
     }
 
+    /// Forwarded media is reported even when a lingering engine must be cut off; a queued prompt never was sent.
+    @Test func mediaReceiptSurvivesForcedLimitAndCutoffButNotQueueCancellation() async throws {
+        let stack = try await Stack.start(
+            port: 48300, concurrency: .init(perAccount: 1, queue: 1, limitGrace: .milliseconds(300)))
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Media limits")
+        let transcript: JSONValue = [
+            "type": "text", "text": "A short transcript",
+            "_meta": ["agneta/media": ["source": "audio", "representation": "transcript"]]
+        ]
+        let expected: JSONValue = [["index": 1, "source": "audio", "representation": "transcript"]]
+        func send(_ session: String, _ text: String) async throws -> JSONValue {
+            try await app.request(
+                "session/prompt",
+                ["sessionId": .string(session), "prompt": [["type": "text", "text": .string(text)], transcript]])
+        }
+
+        let busy = try await stack.session(app, account: "brokered")
+        let waiting = try await stack.session(app, account: "brokered")
+        let first = Task { try await app.prompt(busy, "slow") }
+        try await Self.running(stack, busy)
+        let queued = Task { try await send(waiting, "hello") }
+        try await Self.until("the media turn to queue") {
+            app.notifications("agneta/queued").contains { $0["sessionId"]?.stringValue == waiting }
+        }
+        app.notify("session/cancel", ["sessionId": .string(waiting)])
+        let cancelled = try await queued.value
+        #expect(cancelled["stopReason"] == "cancelled")
+        #expect(cancelled["_meta"]?["agneta/media"] == nil)
+        app.notify("session/cancel", ["sessionId": .string(busy)])
+        _ = try await first.value
+
+        let created = try await app.request(
+            "session/new",
+            [
+                "cwd": .string(stack.root.appending(path: "work").path(percentEncoded: false)), "mcpServers": [],
+                "_meta": [
+                    SessionPolicy.key: ["tools": "app-only", "approval": "never-ask", "limits": ["maxSeconds": 1]],
+                    "agneta": ["account": "brokered"]
+                ]
+            ])
+        let limited = try #require(created["sessionId"]?.stringValue)
+        let stopped = try await send(limited, "deaf")
+        #expect(stopped["stopReason"] == "cancelled")
+        #expect(stopped["_meta"]?["agneta/limit"]?["sessionEnded"] == true)
+        #expect(stopped["_meta"]?["agneta/media"] == expected)
+
+        let cut = try await stack.session(app, account: "brokered")
+        let turn = Task { try await send(cut, "deaf") }
+        try await Self.until("the media turn to reach the engine") { await stack.router.inFlight[cut] != nil }
+        await stack.router.stop(cut)
+        let cutReply = try await turn.value
+        #expect(cutReply["stopReason"] == "cancelled")
+        #expect(cutReply["_meta"]?["agneta/media"] == expected)
+    }
+
     @Test func atOnceHoldsAnAppsTurnsAndNoOneElses() async throws {
         let stack = try await Stack.start(port: 47660)
         defer { stack.stop() }

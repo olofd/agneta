@@ -387,7 +387,7 @@ final class AppModel {
     /// Tells the supervisor and router how to serve an account: its engine and its provider.
     /// Reset may replace the router and supervisor while this waits (an adapter download), and the user may sign the
     /// account out: it stops at the first wait after either, so a deleted account is never added back.
-    private func configure(_ account: AccountRecord) async {
+    private func configure(_ account: AccountRecord, replacementKey: String? = nil) async {
         guard let runtime else { return }
         func current() -> Bool { self.runtime === runtime && accounts.contains { $0.id == account.id } }
         let home = store.home(of: account)
@@ -410,9 +410,11 @@ final class AppModel {
             runner = .native // Claude Code runs its own tools; Agneta gates each call
             billing = "subscription"
         case .anthropicKey:
-            provider = ProviderSetup(kind: .anthropic, model: account.model, apiKey: keychain.get(account.id))
+            provider = ProviderSetup(
+                kind: .anthropic, model: account.model, apiKey: replacementKey ?? keychain.get(account.id))
         case .openAIKey:
-            provider = ProviderSetup(kind: .openAI, model: account.model, apiKey: keychain.get(account.id))
+            provider = ProviderSetup(
+                kind: .openAI, model: account.model, apiKey: replacementKey ?? keychain.get(account.id))
         }
         guard current() else { return }
         for secret in provider.secrets { runtime.traces.mask.register(secret) }
@@ -987,15 +989,24 @@ final class AppModel {
 
     /// Keep the account ID, app grants and model choices when rotating a key.
     func replaceAPIKey(for id: String, key: String) async throws {
-        guard let record = accounts.first(where: { $0.id == id }),
+        guard let runtime else { throw ProviderError("Agneta isn't ready. Try again shortly.") }
+        guard await runtime.supervisor.beginKeyReplacement(account: id) else {
+            throw ProviderError("Close this provider’s open sessions before replacing its API key.")
+        }
+        guard self.runtime === runtime, let record = accounts.first(where: { $0.id == id }),
             record.kind == .openAIKey || record.kind == .anthropicKey
-        else { throw ProviderError("This API provider is no longer available.") }
+        else {
+            await runtime.supervisor.endKeyReplacement(account: id)
+            throw ProviderError("This API provider is no longer available.")
+        }
         do { try keychain.set(key, for: id) } catch {
+            await runtime.supervisor.endKeyReplacement(account: id)
             throw ProviderError("The key couldn't be updated in your Keychain (\(error.localizedDescription)).")
         }
         needsSignIn.remove(id)
         limited[id] = nil
-        await configure(record)
+        await configure(record, replacementKey: key)
+        await runtime.supervisor.endKeyReplacement(account: id)
     }
 
     /// Adds an API-key account. It names no engine: it runs on its provider's (Settings → Engines).

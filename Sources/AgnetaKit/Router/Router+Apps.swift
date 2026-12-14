@@ -653,6 +653,8 @@ extension Router {
             method == "session/prompt"
             ? Task { [weak self] in await self?.watch(id, generation: generation, limits: session.policy.limits) } : nil
         defer { watchdog?.cancel() }
+        // Only this path has forwarded the prompt; pre-admission cancellations must not claim delivery.
+        func reportingMedia(_ reply: JSONValue) -> JSONValue { media?.reporting(reply) ?? reply }
         let call = Task { try await session.lease.peer.request(engineMethod, engineParams) }
         if method == "session/prompt" { inFlight[id] = call }
         defer { if method == "session/prompt", inFlight[id] == call { inFlight[id] = nil } }
@@ -669,11 +671,12 @@ extension Router {
                 let wasCutOff = cutOff.remove(id) != nil
                 if let hit = enforcedLimits.removeValue(forKey: id) {
                     let report = closeResult(id, generation: generation, stopReason: "cancelled", stopped: true)
-                    return .success(Self.withResult(Self.enforced(hit, session: id), report))
+                    return .success(Self.withResult(reportingMedia(Self.enforced(hit, session: id)), report))
                 }
                 if wasCutOff {
                     let report = closeResult(id, generation: generation, stopReason: "cancelled", stopped: true)
-                    return .success(Self.withResult(["sessionId": .string(id), "stopReason": "cancelled"], report))
+                    return .success(
+                        Self.withResult(reportingMedia(["sessionId": .string(id), "stopReason": "cancelled"]), report))
                 }
                 // The session may have ended (or been reopened) while the engine worked: the result goes back, but
                 // the router's state and the record of turns belong to the session as it is now.
@@ -727,11 +730,12 @@ extension Router {
             let wasCutOff = method == "session/prompt" && cutOff.remove(id) != nil
             if method == "session/prompt", let hit = enforcedLimits.removeValue(forKey: id) {
                 let report = closeResult(id, generation: generation, stopReason: "cancelled", stopped: true)
-                return .success(Self.withResult(Self.enforced(hit, session: id), report))
+                return .success(Self.withResult(reportingMedia(Self.enforced(hit, session: id)), report))
             }
             if wasCutOff {
                 let report = closeResult(id, generation: generation, stopReason: "cancelled", stopped: true)
-                return .success(Self.withResult(["sessionId": .string(id), "stopReason": "cancelled"], report))
+                return .success(
+                    Self.withResult(reportingMedia(["sessionId": .string(id), "stopReason": "cancelled"]), report))
             }
             if method == "session/prompt", current(id, generation) {
                 sessions[id]?.activeRun = nil
@@ -772,12 +776,13 @@ extension Router {
             let wasCutOff = method == "session/prompt" && cutOff.remove(id) != nil
             if method == "session/prompt", let hit = enforcedLimits.removeValue(forKey: id) {
                 let report = closeResult(id, generation: generation, stopReason: "cancelled", stopped: true)
-                return .success(Self.withResult(Self.enforced(hit, session: id), report))
+                return .success(Self.withResult(reportingMedia(Self.enforced(hit, session: id)), report))
             }
             // Stopped by the user (or its account removed, or access narrowed): cancelled, as the protocol says.
             if wasCutOff {
                 let report = closeResult(id, generation: generation, stopReason: "cancelled", stopped: true)
-                return .success(Self.withResult(["sessionId": .string(id), "stopReason": "cancelled"], report))
+                return .success(
+                    Self.withResult(reportingMedia(["sessionId": .string(id), "stopReason": "cancelled"]), report))
             }
             if method == "session/prompt", current(id, generation) {
                 sessions[id]?.activeRun = nil

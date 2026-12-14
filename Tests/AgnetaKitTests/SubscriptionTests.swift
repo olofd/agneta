@@ -272,6 +272,8 @@ import Testing
         #expect(verified() == nil)
         try writeLock(pin)
         #expect(verified() == node)
+        try Data(String(repeating: "b", count: 64).utf8).write(to: folder.appending(path: ".sha256"))
+        #expect(verified() == node)
         try Data("new".utf8).write(to: script)
         #expect(verified() == nil)
         try record()
@@ -282,7 +284,10 @@ import Testing
         try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: script.path(percentEncoded: false))
         try record()
         #expect(verified() == nil)
+        try manager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: script.path(percentEncoded: false))
         try Data("not signed code".utf8).write(to: node)
+        try record()
+        #expect(verified() == nil)
         #expect(RuntimeTree.treeHash(folder, signedNode: true) == nil)
     }
 

@@ -29,6 +29,12 @@ struct MediaTests {
                 "_meta": ["agneta/media": ["source": "audio", "representation": "transcript"]]
             ]
             for (block, reason) in [
+                (
+                    [
+                        "type": "resource",
+                        "resource": ["uri": "data:audio/wav;base64,privateBytes", "blob": "privateBlob"]
+                    ], "unsupported"
+                ),
                 (image.setting("type", to: "audio"), "unsupported"),
                 (image.setting("type", to: "video"), "unsupported"),
                 (image.setting("data", to: "not base64"), "invalidImage"),
@@ -58,6 +64,7 @@ struct MediaTests {
             )
             #expect(!model.contains("never sent") && !model.contains("example.invalid"))
             let trace = try stack.traces.text(of: session)
+            #expect(!trace.contains("privateBytes") && !trace.contains("privateBlob"))
             #expect(trace.contains("[media omitted]") && !trace.contains(String(png.prefix(20))))
         } catch { await stack.stop(); throw error }
         await stack.stop()
@@ -86,6 +93,24 @@ struct MediaTests {
         #expect(rejection([image, transcript]) == "tooLarge")
         #expect(
             rejection([["type": "resource_link", "mimeType": "video/mp4", "uri": "file:///movie"]]) == "unsupported")
+    }
+
+    @Test func mediaResourceURIsCannotHideBehindOptionalMIME() {
+        for mime: JSONValue? in [nil, .null, "text/plain"] {
+            let resource: JSONValue = ["uri": "DaTa:AuDiO/wav;base64,privateBytes", "blob": "privateBlob"]
+            let payload = resource.setting("mimeType", to: mime)
+            for block: JSONValue in [
+                payload.setting("type", to: "resource_link"), ["type": "resource", "resource": payload]
+            ] {
+                do {
+                    _ = try PromptMedia([block], engine: "example", acceptsImages: true, steering: false)
+                    Issue.record("Accepted a media data URL")
+                } catch { #expect(error.data?["agneta"]?["media"]?["reason"] == "unsupported") }
+                let masked = SecretMask.mask(block, exact: [])
+                let value = masked["resource"] ?? masked
+                #expect(value["uri"] == "[media omitted]" && value["blob"] == "[media omitted]")
+            }
+        }
     }
 
     @Test func codexToolImagesBecomeInlineArtworkOnce() {

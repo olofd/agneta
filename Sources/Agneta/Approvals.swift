@@ -25,6 +25,8 @@ final class Approvals {
         var folders: [URL] = []
         /// The app has remembered access already, which Always Allow replaces (Router.sameApp).
         var replaces = false
+        /// Return must never replace a remembered grant or approve an unverified caller.
+        var hasDefaultApproval: Bool { verified && !replaces && !allowed.isEmpty }
         /// The most its tasks may do: where the app's own ask starts it (full power unless it asks for less).
         var sandbox: Sandbox = .default
         /// What the app asked for, which narrows the window: the provider kinds it named (nil: the user picks among

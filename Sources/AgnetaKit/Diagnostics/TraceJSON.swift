@@ -144,7 +144,10 @@ public final class SecretMask: @unchecked Sendable {
             for (key, field) in fields {
                 if generated && (key == "result" || key == "savedPath") {
                     masked[key] = .string("[media omitted]")
-                } else if (media && (key == "data" || key == "uri")) || (key == "blob" && fields["mimeType"] != nil) {
+                } else if (media && (key == "data" || key == "uri"))
+                    || (key == "blob" && (fields["uri"] != nil || fields["mimeType"] != nil))
+                    || (key == "uri" && PromptMedia.isMediaURI(field))
+                {
                     masked[key] = .string("[media omitted]")
                 } else if isSecretKey(key), case .string(let text) = field, !text.isEmpty {
                     masked[key] = .string(replacement)
