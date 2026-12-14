@@ -8,7 +8,6 @@
 // on the account then runs that same Claude Code: the Claude Code engine and
 // Goose's `claude-acp` provider, both through the pinned claude-agent-acp
 // adapter (downloaded on first use, below) with CLAUDE_CODE_EXECUTABLE.
-import CryptoKit
 import Foundation
 
 /// Why a pinned download couldn't be installed, in words for the person waiting on it ("… couldn't be downloaded:
@@ -27,6 +26,7 @@ public struct RuntimeInstaller: Sendable {
     /// `size`: the archive's size in bytes, when the lock records it (to say how big a download is before it starts).
     public struct Asset: Sendable {
         public var url: URL; public var sha256: String; public var version: String; public var size: Int?
+        var installedSHA256: String?
     }
 
     public let lockFile: URL
@@ -54,7 +54,9 @@ public struct RuntimeInstaller: Sendable {
             let url = asset["url"]?.stringValue.flatMap(URL.init(string:)),
             let sha = asset["sha256"]?.stringValue
         else { throw InstallError("it isn't pinned for this Mac (\(Self.architecture))") }
-        return Asset(url: url, sha256: sha, version: version, size: asset["size"]?.intValue.map(Int.init))
+        return Asset(
+            url: url, sha256: sha, version: version, size: asset["size"]?.intValue.map(Int.init),
+            installedSHA256: name == "codex-runtime" ? asset["installedSHA256"]?.stringValue : nil)
     }
 
     /// The installed executable, downloading and verifying it first if needed. One install per version runs at a
@@ -175,7 +177,7 @@ public struct RuntimeInstaller: Sendable {
         }
         // The markers go in before the folder is published: the archive's hash and the whole installed tree's, checked
         // on every later use.
-        guard let contents = Self.treeHash(prepared) else {
+        guard let contents = RuntimeTree.treeHash(prepared) else {
             throw InstallError("it couldn't be read after unpacking")
         }
         try asset.sha256.write(to: prepared.appending(path: ".sha256"), atomically: true, encoding: .utf8)
@@ -219,46 +221,21 @@ public struct RuntimeInstaller: Sendable {
         return found.deletingLastPathComponent()
     }
 
-    /// Installed, and still what was installed: the archive pin matches and everything installed with the program
-    /// (codex-acp's JavaScript beside Node, say) hashes as recorded, not only the program.
+    /// Repacking a release can change the archive hash without changing the installed runtime.
+    /// Always verify the original local digest. Only a second pin in the new app can authorize reuse.
     static func isInstalled(executable: URL, folder: URL, asset: Asset) -> Bool {
         guard FileManager.default.isExecutableFile(atPath: executable.path(percentEncoded: false)),
-            (try? String(contentsOf: folder.appending(path: ".sha256"), encoding: .utf8)) == asset.sha256,
-            let recorded = try? String(contentsOf: folder.appending(path: ".content-sha256"), encoding: .utf8)
+            let archive = try? String(contentsOf: folder.appending(path: ".sha256"), encoding: .utf8),
+            let recorded = try? String(contentsOf: folder.appending(path: ".content-sha256"), encoding: .utf8),
+            archive == asset.sha256 || asset.installedSHA256 != nil,
+            RuntimeTree.treeHash(folder) == recorded
         else { return false }
-        return treeHash(folder) == recorded
+        if archive == asset.sha256 { return true }
+        guard let pin = asset.installedSHA256 else { return false }
+        return RuntimeTree.treeHash(folder, signedNode: true) == pin
     }
 
-    /// One hash of a folder's whole tree, in path order: each file's path, permissions and content, and each symbolic
-    /// link's target (never followed). The markers at its top aren't part of it. Nil when something can't be read.
-    static func treeHash(_ folder: URL) -> String? {
-        let root = folder.standardizedFileURL.path(percentEncoded: false)
-        guard let walker = FileManager.default.enumerator(atPath: root) else { return nil }
-        var lines: [String] = []
-        while let relative = walker.nextObject() as? String {
-            guard relative != ".sha256", relative != ".content-sha256" else { continue }
-            let path = root + (root.hasSuffix("/") ? "" : "/") + relative
-            guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
-                let type = attributes[.type] as? FileAttributeType
-            else { return nil }
-            let mode = String((attributes[.posixPermissions] as? Int) ?? 0, radix: 8)
-            switch type {
-            case .typeSymbolicLink:
-                guard let target = try? FileManager.default.destinationOfSymbolicLink(atPath: path) else { return nil }
-                lines.append("\(relative)\u{0}link\u{0}\(target)")
-            case .typeRegular:
-                guard let data = try? Data(contentsOf: URL(filePath: path), options: .mappedIfSafe) else { return nil }
-                lines.append("\(relative)\u{0}\(mode)\u{0}\(sha256(data))")
-            case .typeDirectory:
-                lines.append("\(relative)\u{0}dir")
-            default:
-                return nil
-            }
-        }
-        return sha256(Data(lines.sorted().joined(separator: "\n").utf8))
-    }
-
-    static func sha256(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+    static func sha256(_ data: Data) -> String { RuntimeTree.sha256(data) }
 }
 
 /// A download that reports its bytes as they arrive. The async `URLSession.download(from:delegate:)` never calls a

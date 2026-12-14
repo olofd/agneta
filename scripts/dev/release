@@ -88,6 +88,9 @@ if [[ "$engines" == all ]]; then
   /usr/bin/ditto -x -k "$runtime_zip" "$check"
   [[ "$(env -i HOME="$check" "$check/codex-runtime/node" -e 'console.log([1, 2, 3].map(n => n * 2).join(","))')" == 2,4,6 ]] || { echo "Codex's runtime: Node doesn't run" >&2; exit 1; }
   env -i HOME="$check" "$check/codex-runtime/node" --check "$check/codex-runtime/codex-acp/dist/index.js" || { echo "Codex's runtime: codex-acp doesn't parse" >&2; exit 1; }
+  # Bind reuse of an already-installed runtime to its verified Node code and every adapter file.
+  xcrun swiftc -O -parse-as-library -D AGNETA_RUNTIME_PIN Sources/AgnetaKit/SignIn/RuntimeTree.swift -o "$check/runtime-pin"
+  runtime_pin=$("$check/runtime-pin" "$check/codex-runtime")
   rm -rf "$stage" "$check"
   runtime_version="node-$(/usr/bin/plutil -extract node.version raw -o - Engines/codex.lock)-codex-acp-$(/usr/bin/plutil -extract adapter.version raw -o - Engines/codex.lock)-$contents"
   runtime_sha=$(shasum -a 256 "$runtime_zip" | cut -d' ' -f1)
@@ -97,7 +100,7 @@ if [[ "$engines" == all ]]; then
   "engine": "codex-runtime",
   "version": "$runtime_version",
   "assets": {
-    "$arch": {"url": "https://github.com/olofd/agneta/releases/download/v$AGNETA_VERSION/$(basename "$runtime_zip")", "sha256": "$runtime_sha", "size": $runtime_size}
+    "$arch": {"url": "https://github.com/olofd/agneta/releases/download/v$AGNETA_VERSION/$(basename "$runtime_zip")", "sha256": "$runtime_sha", "installedSHA256": "$runtime_pin", "size": $runtime_size}
   }
 }
 LOCK

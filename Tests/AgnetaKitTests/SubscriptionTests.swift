@@ -226,6 +226,66 @@ import Testing
         #expect(here("unpinned/7") && !here(".staging-CD34"))
     }
 
+    @Test(.enabled(if: BuiltTools.shellBuilt)) func repackedRuntimeRequiresVerifiedInstalledContent() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let folder = root.appending(path: "codex-runtime/1")
+        let manager = FileManager.default
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let node = folder.appending(path: "node")
+        try manager.copyItem(at: BuiltTools.shell, to: node)
+        // The build tool may have left an Intel executable unsigned. Sign the test copy ad hoc.
+        let sign = Process()
+        sign.executableURL = URL(filePath: "/usr/bin/codesign")
+        sign.arguments = ["--force", "--sign", "-", node.path(percentEncoded: false)]
+        try sign.run()
+        sign.waitUntilExit()
+        try #require(sign.terminationStatus == 0)
+        let script = folder.appending(path: "adapter.js")
+        try Data("old".utf8).write(to: script)
+        try manager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: script.path(percentEncoded: false))
+        func record() throws {
+            let hash = try #require(RuntimeTree.treeHash(folder))
+            try Data(hash.utf8).write(to: folder.appending(path: ".content-sha256"))
+        }
+        try Data(String(repeating: "a", count: 64).utf8).write(to: folder.appending(path: ".sha256"))
+        try record()
+        let pin = try #require(RuntimeTree.treeHash(folder, signedNode: true))
+        let lock = root.appending(path: "runtime.lock")
+        let installer = RuntimeInstaller(lockFile: lock, runtimes: root)
+        func writeLock(_ expected: String?) throws {
+            let asset: JSONValue = [
+                "url": "https://example.invalid/runtime.zip", "sha256": .string(String(repeating: "b", count: 64))
+            ]
+            try JSONCoding.encode(
+                [
+                    "engine": "codex-runtime", "version": "1",
+                    "assets": .object([
+                        RuntimeInstaller.architecture: asset.setting(
+                            "installedSHA256", to: expected.map(JSONValue.string))
+                    ])
+                ] as JSONValue
+            ).write(to: lock)
+        }
+        func verified() -> URL? { installer.verified("codex-runtime", executable: "node") }
+        try writeLock(nil)
+        #expect(verified() == nil)
+        try writeLock(pin)
+        #expect(verified() == node)
+        try Data("new".utf8).write(to: script)
+        #expect(verified() == nil)
+        try record()
+        #expect(verified() == nil)
+        try Data("old".utf8).write(to: script)
+        try record()
+        #expect(verified() == node)
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: script.path(percentEncoded: false))
+        try record()
+        #expect(verified() == nil)
+        try Data("not signed code".utf8).write(to: node)
+        #expect(RuntimeTree.treeHash(folder, signedNode: true) == nil)
+    }
+
     /// Codex's runtime: a program (node) with a folder beside it (codex-acp), installed together under the lock's name.
     @Test func installsAProgramWithWhatSitsBesideIt() async throws {
         let root = FileManager.default.temporaryDirectory.appending(

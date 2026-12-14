@@ -475,6 +475,10 @@ import Testing
         // Without Agneta's (not downloaded yet), the user's newest supported one.
         #expect(EngineLibrary.preferred([old, users], chosen: nil) == users)
         #expect(EngineLibrary.preferred([old], chosen: nil) == nil)
+        #expect(EngineLibrary.chosenExternalCodex([users, old], chosen: users.id))
+        #expect(!EngineLibrary.chosenExternalCodex([users, old], chosen: old.id))
+        #expect(!EngineLibrary.chosenExternalCodex([users], chosen: nil))
+        #expect(!EngineLibrary.chosenExternalCodex([agneta], chosen: agneta.id))
     }
 
     /// A ChatGPT plan in use fetches Agneta's Codex even when nothing was installed before (not only on a pin change).
@@ -620,6 +624,15 @@ import Testing
         #expect(installed.path.path(percentEncoded: false).hasSuffix("codex-cli/0.172.0/bin/codex"))
         #expect(flow.attempt == attempt)
 
+        // A successful provider login is not success until the account can be saved.
+        var discarded = false
+        _ = flow.start(.chatGPT, home: home, account: "unsaved", discard: { discarded = true }) {
+            throw AppModel.ProviderError("The provider could not be saved.")
+        }
+        try await waitUntil { flow.state?.failed != nil }
+        #expect(flow.state?.failed == "The provider could not be saved.")
+        #expect(flow.state?.finished == false && discarded)
+
         // Normal Reset stops downloads and clears the cache before rechecking the CLI needed for logout.
         await library.findInstalls()
         #expect(!library.installs.isEmpty)
@@ -676,6 +689,52 @@ import Testing
         library.download("opencode", reason: "task")
         try await waitUntil { self.state(library) == "failed" }
         #expect(state(library) == "failed")
+    }
+
+    @Test func missingCodexCLIFailsOnceAndDoesNotFetchRuntime() async throws {
+        let (library, root) = try library()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let resources = root.appending(path: "Resources")
+        let bad = root.appending(path: "bad.zip")
+        try Data("bad".utf8).write(to: bad)
+        let asset: JSONValue = [
+            "url": .string(bad.absoluteString), "sha256": .string(String(repeating: "0", count: 64)), "size": 3
+        ]
+        for name in ["codex-cli", "codex-runtime"] {
+            try JSONCoding.encode(
+                ["engine": .string(name), "version": "1", "assets": .object([RuntimeInstaller.architecture: asset])]
+                    as JSONValue
+            ).write(to: resources.appending(path: "\(name).lock"))
+        }
+        library.refresh()
+        library.select("codex", for: .openAIKey)
+        try await waitUntil { library.downloads["codex-cli"]?.problem != nil }
+        #expect(library.downloads["codex-cli"]?.problem != nil)
+        #expect(library.downloads["codex"] == nil)
+        for _ in 0..<4 { library.refresh() }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(library.downloads["codex-cli"]?.problem != nil)
+        library.putAway("codex-cli")
+        for _ in 0..<4 { library.refresh() }
+        #expect(library.downloads.isEmpty)
+        let log = try String(contentsOf: root.appending(path: "agneta.jsonl"), encoding: .utf8)
+        #expect(log.components(separatedBy: "\"engine\":\"codex-cli\"").count == 3)
+    }
+
+    @Test func showcaseProvidersNeverDownloadRealPrograms() throws {
+        let (library, root) = try library()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let asset: JSONValue = ["url": "file:///missing.zip", "sha256": "unused"]
+        try JSONCoding.encode(
+            ["engine": "codex-cli", "version": "1", "assets": .object([RuntimeInstaller.architecture: asset])]
+                as JSONValue
+        ).write(to: root.appending(path: "Resources/codex-cli.lock"))
+        library.kindsInUse = { [.chatGPT] }
+        library.useSample()
+        library.refresh()
+        #expect(library.downloads["codex-cli"] == nil)
+        library.download("codex-cli", reason: "retry")
+        #expect(library.downloads["codex-cli"] == nil)
     }
 
     /// A failed download says why, in words: here the package didn't match its pin. Not Foundation's generic "The

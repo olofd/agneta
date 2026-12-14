@@ -10,7 +10,7 @@ final class StatusItemController: NSObject {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let model: AppModel
     private var panel: NSPanel?
-    private var host: NSView?
+    private var host: NSHostingView<PanelView>?
     private var outsideClicks: Any?
     private var escape: Any?
 
@@ -60,6 +60,7 @@ final class StatusItemController: NSObject {
         }
         let panel = self.panel ?? makePanel()
         self.panel = panel
+        host?.rootView = panelView()
         position(panel)
         panel.alphaValue = 0
         bringForward(panel, quiet: quiet)
@@ -101,11 +102,16 @@ final class StatusItemController: NSObject {
             }, completionHandler: { MainActor.assumeIsolated { panel.orderOut(nil) } })
     }
 
+    private func panelView() -> PanelView {
+        PanelView(
+            model: model, dismiss: { [weak self] in self?.close() },
+            resized: { [weak self] in self?.contentResized() },
+            maxPanelHeight: item.button?.window?.screen?.visibleFrame.height ?? NSScreen.main?.visibleFrame.height
+                ?? 800)
+    }
+
     private func makePanel() -> NSPanel {
-        let host = NSHostingView(
-            rootView: PanelView(
-                model: model, dismiss: { [weak self] in self?.close() },
-                resized: { [weak self] in self?.contentResized() }))
+        let host = NSHostingView(rootView: panelView())
         host.sizingOptions = [.intrinsicContentSize] // so fittingSize measures the SwiftUI content
         self.host = host
         let panel = GlassPanel(

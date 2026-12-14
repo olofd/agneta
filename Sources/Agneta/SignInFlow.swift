@@ -9,8 +9,9 @@ import Observation
 
 @MainActor @Observable
 final class SignInFlow {
-    private struct SetupError: Error, CustomStringConvertible {
+    private struct SetupError: LocalizedError {
         var description: String
+        var errorDescription: String? { description }
     }
 
     /// What the sign-in window shows.
@@ -51,7 +52,7 @@ final class SignInFlow {
     /// the window to name.
     func start(
         _ kind: AccountKind, home: URL, account: String, discard: (@MainActor () -> Void)? = nil,
-        again: (@MainActor () -> Void)? = nil, signedIn: @escaping @MainActor () async -> Void
+        again: (@MainActor () -> Void)? = nil, signedIn: @escaping @MainActor () async throws -> Void
     ) -> UUID {
         abandon()
         let attempt = UUID()
@@ -68,9 +69,10 @@ final class SignInFlow {
             do {
                 try await signIn(kind, home: home, attempt: attempt, progress: progress)
                 guard self.attempt == attempt, !_Concurrency.Task.isCancelled else { return }
-                log.log("signed-in", ["account": .string(account), "kind": .string(kind.rawValue)])
+                try await signedIn()
+                guard self.attempt == attempt, !_Concurrency.Task.isCancelled else { return }
                 self.discard = nil
-                await signedIn()
+                log.log("signed-in", ["account": .string(account), "kind": .string(kind.rawValue)])
                 state?.finished = true
                 state?.text = "\(kind.provider) is connected."
             } catch {
@@ -169,7 +171,7 @@ final class SignInFlow {
             state = nil
             return false
         }
-        state?.failed = "\(error)"
+        state?.failed = error.localizedDescription
         return true
     }
 

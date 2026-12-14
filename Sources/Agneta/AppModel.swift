@@ -498,9 +498,11 @@ final class AppModel {
         case .pairingWithdrawn(let request):
             approvals.settle(request, with: nil)
         case .needsSignIn(let account):
+            guard accounts.contains(where: { $0.id == account }) else { return }
             needsSignIn.insert(account)
             log.log("needs-sign-in", ["account": .string(account)])
         case .rateLimited(let account, let resetsAt, _):
+            guard accounts.contains(where: { $0.id == account }) else { return }
             limited[account] = resetsAt
             log.log(
                 "rate-limited",
@@ -959,9 +961,12 @@ final class AppModel {
                 await configure(current)
                 return
             }
+            guard let database else { throw ProviderError("Agneta's data isn't open. Try again.") }
+            do { try database.save(record) } catch {
+                throw ProviderError("Agneta couldn't save the provider (\(error.localizedDescription)). Try again.")
+            }
             added(record)
             needsSignIn.remove(record.id)
-            try? database?.save(record)
             await configure(record)
         }
         WindowPresenter.shared.showSignIn(self, attempt: attempt)
@@ -978,6 +983,19 @@ final class AppModel {
         leftoverSignIns += await signOutOfPlans(homes: abandoned).filter { $0.reason == .logoutFailed }
         for folder in abandoned { try? FileManager.default.removeItem(at: folder) }
         if !abandoned.isEmpty { log.log("abandoned-homes-removed", ["count": .int(Int64(abandoned.count))]) }
+    }
+
+    /// Keep the account ID, app grants and model choices when rotating a key.
+    func replaceAPIKey(for id: String, key: String) async throws {
+        guard let record = accounts.first(where: { $0.id == id }),
+            record.kind == .openAIKey || record.kind == .anthropicKey
+        else { throw ProviderError("This API provider is no longer available.") }
+        do { try keychain.set(key, for: id) } catch {
+            throw ProviderError("The key couldn't be updated in your Keychain (\(error.localizedDescription)).")
+        }
+        needsSignIn.remove(id)
+        limited[id] = nil
+        await configure(record)
     }
 
     /// Adds an API-key account. It names no engine: it runs on its provider's (Settings → Engines).
@@ -1020,6 +1038,9 @@ final class AppModel {
         // A sign-in again under way for it ends: it would sign in to a provider that's gone.
         if signIn.account == account.id { signIn.cancel() }
         accounts.removeAll { $0.id == account.id }
+        needsSignIn.remove(account.id)
+        limited[account.id] = nil
+        planUsage[account.id] = nil
         try? database?.deleteAccount(account.id)
         keychain.delete(account.id)
         guard let runtime else { return }
@@ -1379,6 +1400,13 @@ final class AppModel {
         }
         if let account = accounts.first(where: { needsSignIn.contains($0.id) }) {
             let kind = account.kind
+            if kind == .openAIKey || kind == .anthropicKey {
+                return (
+                    "Check the key for \(account.label)",
+                    "In Settings, open the provider’s options and choose Replace API Key.",
+                    "Settings", { WindowPresenter.shared.showSettings(self, section: .providers) }
+                )
+            }
             // The engine's own sign-in when the account runs on Codex; Agneta's otherwise.
             let action: () -> Void = { self.startSignIn(kind, again: account) }
             return (

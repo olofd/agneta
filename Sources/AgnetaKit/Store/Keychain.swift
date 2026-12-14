@@ -12,7 +12,11 @@ public struct Keychain: Sendable {
             kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
             kSecAttrAccount as String: account
         ]
-        SecItemDelete(query as CFDictionary)
+        // Preserve the previous value if updating an existing account fails.
+        let change = [kSecValueData as String: Data(secret.utf8)]
+        let updated = SecItemUpdate(query as CFDictionary, change as CFDictionary)
+        if updated == errSecSuccess { return }
+        guard updated == errSecItemNotFound else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(updated)) }
         var item = query
         item[kSecValueData as String] = Data(secret.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly

@@ -206,7 +206,14 @@ private struct Backdrop: View {
 extension WindowPresenter {
     /// The menu bar panel's content in a glass window of the same shape, for design review.
     func showPanelPreview(_ model: AppModel) {
-        let host = NSHostingView(rootView: PanelView(model: model).showcaseKey())
+        var panel = PanelView(model: model)
+        // Exercise short screens in design review without changing the display resolution.
+        if let height = ProcessInfo.processInfo.environment["AGNETA_SHOWCASE_HEIGHT"].flatMap(Double.init),
+            height >= 320
+        {
+            panel.maxPanelHeight = height
+        }
+        let host = NSHostingView(rootView: panel.showcaseKey())
         let size = host.fittingSize
         let window = GlassPanel(
             contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],

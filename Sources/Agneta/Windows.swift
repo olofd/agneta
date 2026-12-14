@@ -1061,6 +1061,7 @@ struct SettingsView: View {
     /// each time it's asked while open.
     var navigation: SettingsNavigation
     @State private var section: Pane = .providers
+    @State private var replacingKey: AccountRecord?
     @State private var keyKind: AccountKind = .anthropicKey
     @State private var key = ""
     @State private var keyError: String?
@@ -1094,6 +1095,7 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .navigationTitle(section.rawValue)
+            .sheet(item: $replacingKey) { ReplaceKeySheet(model: model, account: $0) }
             .sheet(item: $defaultsFor) { DefaultsSheet(model: model, account: $0) }
         }
         .frame(minWidth: 720, minHeight: 480)
@@ -1174,8 +1176,8 @@ struct SettingsView: View {
                         Text(account.label).font(.system(size: 13, weight: .semibold))
                         Text([account.kind.plan, account.email].compactMap { $0 }.joined(separator: " · "))
                             .font(.system(size: 12)).foregroundStyle(.secondary)
-                        if let engine = model.library.engine(for: account.kind),
-                            let download = model.library.downloads[engine]
+                        if let engine = model.library.chosenEngine(for: account.kind),
+                            let download = model.library.download(for: engine)
                         {
                             DownloadStatus(download: download) {
                                 model.library.download(download.engine, reason: "retry")
@@ -1183,12 +1185,24 @@ struct SettingsView: View {
                         }
                     }
                     Spacer()
-                    if account.paused { StatusPill(text: "Paused", color: .secondary) }
+                    if model.needsSignIn.contains(account.id) {
+                        StatusPill(
+                            text: account.kind == .openAIKey || account.kind == .anthropicKey
+                                ? "Check key" : "Sign in again",
+                            color: Palette.attention)
+                    } else if account.paused {
+                        StatusPill(text: "Paused", color: .secondary)
+                    }
                     // Its provider's default engine (Settings → Engines), for reference.
                     let engine = model.library.name(model.library.engine(for: account.kind))
                     Text(engine).font(.system(size: 12)).foregroundStyle(.secondary)
                         .help("Tasks run on \(engine) unless the app picks another; the default is set in Engines")
                     Menu {
+                        if account.kind == .anthropicKey || account.kind == .openAIKey {
+                            Button("Replace API Key…") { replacingKey = account }
+                        } else if model.needsSignIn.contains(account.id) {
+                            Button("Sign In Again…") { model.startSignIn(account.kind, again: account) }
+                        }
                         Button("Rename…") { askRename(account) }
                         Button(account.paused ? "Resume" : "Pause") { model.setPaused(account, !account.paused) }
                         Button("Model and Effort…") { defaultsFor = account }
@@ -1985,5 +1999,47 @@ struct DefaultsSheet: View {
         self.defaults = defaults
         self.key = key
         asked += 1
+    }
+}
+
+private struct ReplaceKeySheet: View {
+    let model: AppModel
+    let account: AccountRecord
+    @Environment(\.dismiss) private var dismiss
+    @State private var key = ""
+    @State private var saving = false
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Replace API key for \(account.label)").font(.headline)
+            Text(
+                "New sessions will use this key. Existing sessions may need to be reopened. App access stays the same."
+            )
+            .fixedSize(horizontal: false, vertical: true)
+            SecureField("New API key", text: $key)
+            if let problem { Text(problem).foregroundStyle(Palette.attention) }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Replace Key") {
+                    saving = true
+                    Task {
+                        do {
+                            try await model.replaceAPIKey(
+                                for: account.id, key: key.trimmingCharacters(in: .whitespacesAndNewlines))
+                            key = ""
+                            dismiss()
+                        } catch {
+                            problem = error.localizedDescription
+                            saving = false
+                        }
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).count < 20)
+            }
+        }
+        .padding(24).frame(width: 420).disabled(saving).interactiveDismissDisabled(saving)
     }
 }

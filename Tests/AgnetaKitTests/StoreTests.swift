@@ -215,6 +215,8 @@ private func temporaryFolder() throws -> URL {
         let keychain = Keychain(service: "com.objectivecoder.agneta.tests.\(UUID().uuidString)")
         try keychain.set("secret-1", for: "a")
         try keychain.set("secret-2", for: "b")
+        try keychain.set("replacement", for: "a")
+        #expect(keychain.get("a") == "replacement" && keychain.get("b") == "secret-2")
         defer { keychain.deleteAll() }
 
         let reset = Reset(root: root, folders: [root, caches], keychain: keychain)

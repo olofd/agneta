@@ -9,23 +9,34 @@ struct PanelView: View {
     var dismiss: () -> Void = {}
     /// Its size changed, so the panel around it can follow.
     var resized: () -> Void = {}
+    var maxPanelHeight: CGFloat = NSScreen.main?.visibleFrame.height ?? 800
     @State private var confirmStop: AppModel.Task?
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            GlassGroup(spacing: 12) {
-                VStack(spacing: 12) {
-                    if let problem = model.attentionMessage { attention(problem) }
-                    if let update = updateMessage { notice(update) }
-                    if let answer = recentToolAnswer { notice(answer, icon: "hammer.circle.fill") }
-                    ForEach(model.library.downloads.values.sorted { $0.engine < $1.engine }, id: \.engine) { download in
-                        downloadCard(download)
+            ScrollView {
+                GlassGroup(spacing: 12) {
+                    VStack(spacing: 12) {
+                        if let problem = model.attentionMessage { attention(problem) }
+                        if let update = updateMessage { notice(update) }
+                        if let answer = recentToolAnswer { notice(answer, icon: "hammer.circle.fill") }
+                        ForEach(model.library.downloads.values.sorted { $0.engine < $1.engine }, id: \.engine) {
+                            download in
+                            downloadCard(download)
+                        }
+                        if !model.tasks.isEmpty { tasksCard }
+                        accountsCard
                     }
-                    if !model.tasks.isEmpty { tasksCard }
-                    accountsCard
                 }
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.onAppear { contentHeight = proxy.size.height }
+                            .onChange(of: proxy.size.height) { _, height in contentHeight = height }
+                    })
             }
+            .frame(height: min(contentHeight, max(100, maxPanelHeight - 130)))
             footer
         }
         .padding(14)
@@ -344,7 +355,9 @@ struct AccountRow: View {
                 }
                 Spacer()
                 if needsSignIn {
-                    StatusPill(text: "Sign in again", color: Palette.attention)
+                    StatusPill(
+                        text: account.kind == .openAIKey || account.kind == .anthropicKey
+                            ? "Check key" : "Sign in again", color: Palette.attention)
                 } else if account.paused {
                     StatusPill(text: "Paused", color: .secondary)
                 } else if let limitedUntil, limitedUntil.map({ $0 > Date() }) ?? true {
@@ -365,7 +378,9 @@ struct AccountRow: View {
 
     /// The badge's words, as shown (nil when there's none).
     private var badge: String? {
-        if needsSignIn { return "Sign in again" }
+        if needsSignIn {
+            return account.kind == .openAIKey || account.kind == .anthropicKey ? "Check key" : "Sign in again"
+        }
         if account.paused { return "Paused" }
         if let limitedUntil, limitedUntil.map({ $0 > Date() }) ?? true {
             return limitedUntil.map { "Limit, resets \($0.formatted(date: .omitted, time: .shortened))" }

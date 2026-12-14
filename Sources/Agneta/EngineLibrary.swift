@@ -171,6 +171,7 @@ final class EngineLibrary {
     /// Failed downloads the user put away: not started again by themselves until a task asks for one, it's chosen as
     /// a default, or Try Again.
     private var putAway: Set<String> = []
+    private var requestedCodex = false
     /// When the catalog last followed a download's progress (twice a second at most).
     private var progressShown: [String: Date] = [:]
     /// Catalogs on their way to the runtime, newest kept, delivered in order.
@@ -240,6 +241,7 @@ final class EngineLibrary {
         downloads = [:]
         checked = [:]
         putAway = []
+        requestedCodex = false
         defaults = ProviderEngines()
         chosenPrograms = [:]
     }
@@ -271,11 +273,19 @@ final class EngineLibrary {
     func refresh() {
         catalog = makeCatalog()
         sink?.yield(catalog)
+        guard sample == nil else { return } // Sample accounts must never schedule real downloads.
+        // A task can request Codex even when another engine is the default. Finish both stages
+        // of that request without starting a second download if the first one failed.
+        if requestedCodex && program("codex") != nil {
+            requestedCodex = false
+            if missingDownload(for: "codex") == "codex" { download("codex", reason: "task") }
+        }
         for kind in kindsInUse() {
             if let engine = catalog.defaultEngine(for: kind), case .downloadable? = catalog.entries[engine]?.state,
-                !putAway.contains(engine)
+                let dependency = missingDownload(for: engine), downloads[dependency] == nil,
+                !putAway.contains(dependency)
             {
-                download(engine, reason: "default")
+                download(dependency, reason: "default")
             }
         }
         // Agneta's own Codex is every ChatGPT plan's Codex unless Settings names another (`program`): the version its
@@ -283,9 +293,28 @@ final class EngineLibrary {
         // or not the user has a Codex of their own, and again when a release pins another. Once: a failure stays
         // shown, for Try Again.
         if kindsInUse().contains(.chatGPT), supportsCodex, codexCLIDownload?.asset != nil,
-            verified("codex-cli") == nil, downloads["codex-cli"] == nil, !putAway.contains("codex-cli")
+            verified("codex-cli") == nil, downloads["codex-cli"] == nil, !putAway.contains("codex-cli"),
+            !hasChosenExternalCodex
         {
             download("codex-cli", reason: installedEarlierCodex ? "pin changed" : "default")
+        }
+    }
+
+    private var hasChosenExternalCodex: Bool {
+        Self.chosenExternalCodex(installs["codex"] ?? [], chosen: chosenPrograms["codex"])
+    }
+
+    static func chosenExternalCodex(_ installs: [InstalledCLI], chosen: String?) -> Bool {
+        guard let chosen else { return false }
+        return installs.contains { $0.id == chosen && $0.supported && $0.source != "agneta" }
+    }
+
+    private func missingDownload(for engine: String) -> String? {
+        guard let source = sources.first(where: { $0.id == engine }) else { return nil }
+        switch source.make(self) {
+        case .failure(.download): return engine
+        case .failure(.awaits(let dependency)): return dependency
+        default: return nil
         }
     }
 
@@ -336,10 +365,9 @@ final class EngineLibrary {
 
     /// A task asked for an engine that isn't ready: start what it waits for, Agneta's Codex included.
     func want(_ engine: String) {
-        if engine == "codex", program("codex") == nil, codexCLIDownload?.asset != nil {
-            download("codex-cli", reason: "task")
-        }
-        download(engine, reason: "task")
+        guard let dependency = missingDownload(for: engine) else { return }
+        if dependency == "codex-cli" { requestedCodex = true }
+        download(dependency, reason: "task")
     }
 
     // MARK: What the windows ask
@@ -421,7 +449,9 @@ final class EngineLibrary {
         defaults.selected[kind] = engine
         try? database?.set(engine, for: ProviderEngines.settingKey(kind))
         log.log("engine-selected", ["provider": .string(kind.rawValue), "engine": .string(engine)])
-        if case .failed? = catalog.entries[engine]?.state { download(engine, reason: "selected") }
+        if let dependency = missingDownload(for: engine) {
+            download(dependency, reason: "selected")
+        }
         refresh()
     }
 
@@ -520,7 +550,7 @@ final class EngineLibrary {
     }
 
     func download(_ engine: String, reason: String) {
-        guard let download = pinnedDownload(engine), let asset = download.asset else { return }
+        guard sample == nil, let download = pinnedDownload(engine), let asset = download.asset else { return }
         if reason != "default" { putAway.remove(engine) }
         // One already going is joined (RuntimeInstaller shares it); one that failed starts again.
         guard downloads[engine].map({ $0.problem != nil }) ?? true else { return }
@@ -595,6 +625,7 @@ final class EngineLibrary {
     func putAway(_ engine: String) {
         guard downloads[engine]?.problem != nil else { return }
         putAway.insert(engine)
+        if engine == "codex-cli" { requestedCodex = false }
         downloads[engine] = nil
         refresh()
     }
@@ -676,7 +707,9 @@ final class EngineLibrary {
         sample = [
             GooseAdapter(executable: none), OpenCodeAdapter(executable: none),
             ClaudeCodeAdapter(executable: none, cli: InstalledCLI(path: none, version: "2.1.0", source: "path")),
-            CodexAdapter(node: none, script: none, cli: InstalledCLI(path: none, version: "0.166.0", source: "path"))
+            CodexAdapter(
+                node: none, script: none,
+                cli: InstalledCLI(path: none, version: CLILocator.codexMinimum, source: "path"))
         ]
         if ProcessInfo.processInfo.environment["AGNETA_SHOWCASE_DOWNLOADS"] != "0" {
             downloads = [
