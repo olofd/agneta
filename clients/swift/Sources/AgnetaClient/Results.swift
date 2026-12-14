@@ -171,6 +171,12 @@ extension Session {
         _ input: String, name: String? = nil, as type: Value.Type,
         attempts: Int? = nil, options: RequestOptions = .init()
     ) throws -> Ask<Value> {
+        try ask([.text(input)], name: name, as: type, attempts: attempts, options: options)
+    }
+    public func ask<Value: Decodable & Sendable>(
+        _ input: [ContentBlock], name: String? = nil, as type: Value.Type,
+        attempts: Int? = nil, options: RequestOptions = .init()
+    ) throws -> Ask<Value> {
         guard supports(resultExtension) else {
             throw AgnetaError(.unsupportedByAgneta, "This Agneta does not offer structured results.")
         }
@@ -190,6 +196,12 @@ extension AgnetaClient {
     /// One result in a temporary session, closed on success or failure. No automatic retry or extra prompt.
     public func ask<Value: Decodable & Sendable>(
         _ input: String, schema: JSONValue, as type: Value.Type,
+        options: SessionOptions = .init(), attempts: Int? = nil
+    ) async throws -> AskDetails<Value> {
+        try await ask([.text(input)], schema: schema, as: type, options: options, attempts: attempts)
+    }
+    public func ask<Value: Decodable & Sendable>(
+        _ input: [ContentBlock], schema: JSONValue, as type: Value.Type,
         options: SessionOptions = .init(), attempts: Int? = nil
     ) async throws -> AskDetails<Value> {
         var options = options

@@ -186,7 +186,11 @@ public enum ConnectionEvent: Sendable, Equatable {
     public func close() { finish(AgnetaError(.connectionClosed, "Closed by the app.")) }
 
     private func encode(_ value: JSONValue) throws -> String {
-        String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+        let data = try JSONEncoder().encode(value)
+        guard data.count <= 16 * 1024 * 1024 else {
+            throw AgnetaError(.invalidParams, "Outgoing JSON frame exceeds 16 MiB.")
+        }
+        return String(decoding: data, as: UTF8.self)
     }
     /// Times a request out at `deadline` (a deadline rather than a delay: Agneta may extend one waiting for the user),
     /// saying it waited `seconds`.

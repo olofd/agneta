@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { AgnetaClient, configSetting, findConfigOption, memoryTokenStore } from '@agneta-ai/client';
+import { AgnetaClient, image, imageDataURL, configSetting, findConfigOption, memoryTokenStore } from '@agneta-ai/client';
 import { project, startProjectTools } from './project-tools.mjs';
 
 const limits = { maxTurns: 12, maxSeconds: 90 };
@@ -7,7 +7,7 @@ const instructions = [
   'You are the assistant in Project Chat. Use read_project_brief for facts about the sample project.',
   'When asked to draft a note, read the brief and call propose_note with a short draft.',
   'The draft is only a proposal. The user reviews and saves it in the app.',
-  'Use plain text and keep replies brief.'
+  'For a landscape cover, call draw_cover with dusk or forest. Keep replies brief.'
 ].join(' ');
 
 /** What to show for an error from Agneta (`@agneta-ai/client` types each one by `kind`). */
@@ -15,14 +15,14 @@ function describeError(error) {
   switch (error?.kind) {
     case 'blocked': return 'Project Chat may not connect to Agneta here (a sandbox without the network client entitlement).';
     case 'outdated': return error.message;
-    case 'needsSignIn': return 'Sign in to this account in Agneta, then try again.';
+    case 'needsSignIn': return 'Open Agneta to sign in again or replace the API key, then try again.';
     case 'notAllowed': return 'Pairing was declined or expired. Select Connect to try again.';
     case 'paused': return 'This account is paused. Resume it in Agneta, then try again.';
     case 'rateLimited': return 'The provider rate-limited this account. Try again later.';
     // A limit the user set for this app in Agneta: their choice, said with when it resets (Agneta's message has it).
     case 'appLimit': return `${error.message} You can change it in Agneta's settings.`;
   }
-  if (error?.code === -32000) return 'Sign in to this account in Agneta, then try again.';
+  if (error?.code === -32000) return 'Open Agneta to sign in again or replace the API key, then try again.';
   return error?.message ?? String(error);
 }
 
@@ -368,13 +368,20 @@ export class ProjectChat extends EventEmitter {
     if (Object.keys(keep).length) await this.configure(keep);
   }
 
-  async send(text) {
+  async send(text, bytes) {
     if (this.view.phase !== 'ready' || typeof text !== 'string') return;
     text = text.trim();
     if (!text || text.length > 4000) return;
+    let picture;
+    try {
+      if (bytes !== undefined && bytes !== null) {
+        if (!(bytes instanceof Uint8Array) || bytes.byteLength > 8 * 1024 * 1024) throw new RangeError('Choose an image up to 8 MiB.');
+        picture = image(bytes);
+      }
+    } catch (error) { this.#update({ status: describeError(error) }); return; }
     const attempt = this.#attempt;
     let session = this.#session;
-    this.#message('user', text, { phase: 'opening', status: 'Starting the turn…', usage: null });
+    this.#message('user', text, { phase: 'opening', status: 'Starting the turn…', usage: null }, picture ? imageDataURL(picture) : undefined);
     try {
       if (!session) {
         // The session opening ahead, or a new one if that failed.
@@ -383,8 +390,12 @@ export class ProjectChat extends EventEmitter {
         session = this.#session;
         if (this.#attempt !== attempt || !session) return;
       }
+      if (picture && session.capabilities?.media?.image === false) {
+        this.#update({ phase: 'ready', status: 'Image not sent. Choose an engine that supports images.' });
+        return;
+      }
       this.#update({ phase: 'running', status: 'Waiting for the agent…' });
-      const turn = session.prompt(text);
+      const turn = session.prompt(picture ? [{ type: 'text', text }, picture] : text);
       let reply = null;
       for await (const piece of turn.textStream()) {
         if (this.#session !== session || this.view.phase !== 'running') continue;
@@ -403,6 +414,7 @@ export class ProjectChat extends EventEmitter {
       }
       const result = await turn;
       if (this.#attempt !== attempt || this.#session !== session) return;
+      for (const artwork of result.artwork ?? []) this.#message(artwork.source === 'tool' ? 'tool' : 'assistant', 'Artwork', {}, artwork.dataURL);
       const status = result.limit?.limit === 'appSpend' ? 'Stopped: the spending limit you set in Agneta is reached.'
         : result.limit ? `Stopped at the ${result.limit.limit} limit.`
         : result.cancelled ? 'Turn stopped.'
@@ -468,8 +480,8 @@ export class ProjectChat extends EventEmitter {
     this.#update({ draft: null, notes });
   }
 
-  #message(role, text, fields = {}) {
-    const message = { role, text };
+  #message(role, text, fields = {}, imageURL) {
+    const message = { role, text, ...(imageURL ? { imageURL } : {}) };
     this.view.messages.push(message);
     this.#update(fields);
     return message;

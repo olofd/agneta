@@ -123,6 +123,42 @@ Use `try await turn.cancel()` or `session.cancel()` to stop a turn. Immediate ca
 
 Replay buffers are bounded by count and estimated payload bytes (`ClientOptions.buffers`): 100,000 events/64 MB per turn, and 16 opening sessions, 10,000 events per opening session/16 MB combined. Exceeding a budget fails with `.bufferOverflow` and closes the connection and its sessions. Native WebSocket frames are limited to 16 MB. Raise the replay budgets for workloads that need more retained history; callbacks allow you to consume and persist updates as they arrive.
 
+## Media and artwork
+
+Check `session.capabilities.media` before offering media; it is `nil` on older hosts. Send ordered blocks with
+`try session.prompt([.text("Describe this"), try .image(contentsOf: chosenURL)])`. `ContentBlock.image(_:)` also accepts
+`Data`; it detects PNG, JPEG, GIF and WebP by signature. Load only files selected by the app or user. The helper
+rejects network URLs, final symlinks, and files over 8 MiB. Check `result.media` for the indexed delivery receipts,
+and `AgnetaError.media` for an indexed rejection. Media marked as a transcript or frame requires the
+`agneta/media` extension; the client checks this before sending to an older host.
+
+Original audio and video are not sent. Use `try .transcript(text, source: .audio)` for app-prepared speech or
+`try await MediaPreparation.frames(from: chosenMovieURL, count: 4)` for timestamped video samples. On macOS 26,
+`try await MediaPreparation.transcribe(chosenAudioURL, locale: locale)` uses an already installed on-device speech model.
+Check `await MediaPreparation.speechSupport(for: locale)` first. For `.needsInstallation`, offer an explicit
+download action using `try await MediaPreparation.installSpeechModel(for: locale)`. For `.unavailable`,
+offer manual text. These speech APIs require the macOS 26 SDK and Swift 6.2 or newer.
+Transcripts omit music and prosody, and samples omit events between frames. Typed results accept the same blocks:
+`try session.ask(blocks, as: MyResult.self)` or `try await client.ask(blocks, schema: schema, as: MyResult.self)`.
+
+Updates and completed turns expose inline agent and tool artwork as `update.artwork` and `result.artwork`.
+For a user-selected file use `try Artwork(contentsOf: chosenURL)`. Engine-supplied URLs are never loaded. For example, render a bounded thumbnail in SwiftUI:
+
+```swift
+import SwiftUI
+import AgnetaClient
+
+struct ArtworkView: View {
+    let artwork: Artwork
+    var body: some View {
+        if let thumbnail = artwork.thumbnail(maxPixels: 1024) {
+            Image(decorative: thumbnail, scale: 1)
+                .resizable().scaledToFit()
+        }
+    }
+}
+```
+
 ## Structured results
 
 Agneta checks JSON Schema before accepting the model's submission. Decode only an accepted value into your app's type:

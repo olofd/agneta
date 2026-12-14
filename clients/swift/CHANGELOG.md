@@ -2,6 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
+- Added ordered media blocks, local speech and movie preparation, session capabilities, indexed delivery and error details, and artwork thumbnails for messages, tool results and chosen files.
 - `pair` and `requestAccess(scope:)` wait as long as Agneta says the user is still busy with them (`agneta/pairingWait`, sent while the user connects a provider from the approval window), plus ten seconds, instead of giving up at `timeouts.pair`.
 - `SessionEnd.stopped` and the turn's `.stopped` event carry `limit` (`agneta/sessionStopped`'s: which limit, its value, who set it) when a limit stopped the session.
 - `cancel()` on a session that has ended does nothing, as in the TypeScript client, instead of throwing: a Stop button may race the session's end.

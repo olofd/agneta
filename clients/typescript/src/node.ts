@@ -5,13 +5,32 @@
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { access, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, open, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { homedir, machine } from 'node:os';
 import { dirname, join } from 'node:path';
 import { lookUpAgneta, type AgnetaEnvironment, type AgnetaHandler, type Architecture } from './install.js';
 import { builds, type Build } from './protocol.js';
 import type { TokenStore } from './tokens.js';
+import { image } from './media.js';
+import type { ImageContent } from './acp.js';
+
+/** Only use a path chosen by the app or user. Never pass a path suggested by an agent. */
+export async function readImageFile(path: string): Promise<ImageContent> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size > 8 << 20) throw new RangeError('Choose an image file up to 8 MiB.');
+    const bytes = Buffer.alloc(info.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await file.read(bytes, offset, bytes.length - offset);
+      if (!bytesRead) throw new Error('The image changed while reading it.');
+      offset += bytesRead;
+    }
+    return image(bytes);
+  } finally { await file.close(); }
+}
 
 /**
  * Keeps the token in a file only the user can read (mode 0600). Prefer `safeStorageTokenStore` in Electron, or the

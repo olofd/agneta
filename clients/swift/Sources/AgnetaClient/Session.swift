@@ -37,6 +37,8 @@ public struct TurnResult: Sendable, Equatable {
     public var structured: StructuredResult? {
         raw["_meta"]?[resultExtension].flatMap { try? StructuredResult(raw: $0) }
     }
+    public var media: [MediaDelivery] { (try? raw["_meta"]?[mediaExtension]?.decode()) ?? [] }
+    public let artwork: [Artwork]
     public var cancelled: Bool { stopReason == "cancelled" }
 }
 
@@ -45,6 +47,7 @@ public struct TurnResult: Sendable, Equatable {
     public let session: Session
     public private(set) var text = ""
     public private(set) var thought = ""
+    public private(set) var artwork: [Artwork] = []
     private var calls: [ToolCallState] = []
     public var toolCalls: [ToolCallState] { calls.filter { $0.raw["_meta"]?["agneta"]?["result"] == nil } }
     public var resultCalls: [ToolCallState] { calls.filter { $0.raw["_meta"]?["agneta"]?["result"] != nil } }
@@ -96,7 +99,7 @@ public struct TurnResult: Sendable, Equatable {
                     stopReason: stopReason, text: text, thought: thought, usage: usage,
                     engineUsage: raw["usage"], limit: limit,
                     stoppedBy: stoppedBy ?? (limit?.sessionEnded == true ? "limit" : nil),
-                    toolCalls: toolCalls, resultCalls: resultCalls, raw: raw)
+                    toolCalls: toolCalls, resultCalls: resultCalls, raw: raw, artwork: artwork)
                 finish(.success(result))
                 return result
             } catch {
@@ -179,6 +182,7 @@ public struct TurnResult: Sendable, Equatable {
             return
         }
         if case .update(let update) = event {
+            artwork.append(contentsOf: update.artwork)
             if update.kind == "agent_message_chunk" { text += update.text ?? "" }
             if update.kind == "agent_thought_chunk" { thought += update.text ?? "" }
             if ["tool_call", "tool_call_update"].contains(update.kind), let id = update.toolCallID,
@@ -271,6 +275,7 @@ public struct TurnResult: Sendable, Equatable {
     ) throws -> Turn {
         try requireActive()
         if let turn, !turn.done { throw AgnetaError(.turnBusy, "A turn is already running; steer it or wait.") }
+        try checkMedia(content)
         var meta = meta
         if let result {
             guard supports(resultExtension) else {
@@ -300,6 +305,7 @@ public struct TurnResult: Sendable, Equatable {
     /// Adds input to the running turn (`agneta/steer`). `messageId` names the message: the same id again in this
     /// session isn't delivered twice (`"delivery": "duplicate"`).
     public func steer(_ content: [ContentBlock], messageId: String? = nil) async throws -> JSONValue {
+        try checkMedia(content)
         var params: [String: JSONValue] = ["sessionId": .string(id), "prompt": try JSONValue(encoding: content)]
         if let messageId { params["messageId"] = .string(messageId) }
         return try await request("agneta/steer", params: .object(params))
@@ -361,6 +367,15 @@ public struct TurnResult: Sendable, Equatable {
         }
         try requireActive()
         return try await connection.request(method, params: params, options: options, onEnqueued: onEnqueued)
+    }
+    private func checkMedia(_ content: [ContentBlock]) throws {
+        if !supports(mediaExtension),
+            content.contains(where: {
+                $0.type == "audio" || $0.type == "video" || $0.raw["_meta"]?[mediaExtension] != nil
+            })
+        {
+            throw AgnetaError(.unsupportedByAgneta, "This Agneta does not offer media prompts.")
+        }
     }
     private func requireActive() throws {
         if case .disconnected(let error) = ended { throw error }

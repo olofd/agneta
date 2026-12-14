@@ -17,7 +17,8 @@ public struct OpenCodeAdapter: EngineAdapter {
         // Steering over ACP (`_session/steering`), fork too (`session/fork`, in a fresh engine whose home starts with a
         // copy of the source's database). Instructions between turns need OpenCode's HTTP API, which its ACP bridge
         // keeps private; until Agneta talks to it, they're not offered.
-        EngineCapabilities(steer: true, fork: true, instructionsBetweenTurns: false, processPerSession: true)
+        EngineCapabilities(
+            steer: true, fork: true, instructionsBetweenTurns: false, processPerSession: true, images: true)
     }
 
     static let agent = "agneta"

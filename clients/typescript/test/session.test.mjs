@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  artworkFrom, image, imageDataURL, transcript, videoFrame, UnsupportedByAgnetaError,
   connect, httpMcpServer, chooseProvider, configSetting, findConfigOption, permissionResponse, providerEngines,
   AbortedError, InvalidParamsError, TimeoutError, EngineDownloadingError, NoTurnRunningError, RateLimitedError, TurnBusyError, UnenforceableError, PausedError
 } from '../dist/index.js';
@@ -686,4 +687,71 @@ test('observer-triggered prompt abort sends graceful cancel after its prompt', {
   assert.equal((await turn).cancelled, true);
   assert.deepEqual(agneta.received.filter((m) => ['session/prompt', 'session/cancel'].includes(m.method)).map((m) => m.method),
     ['session/prompt', 'session/cancel']);
+});
+
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+
+test('ordered media, delivery receipts and inline artwork from agent and tool', async (t) => {
+  const receipt = [
+    { index: 0, source: 'image', representation: 'image' },
+    { index: 1, source: 'audio', representation: 'transcript' },
+    { index: 2, source: 'video', representation: 'frame', atMs: 1200 }
+  ];
+  const blocks = [image(png), transcript('Good morning'), videoFrame(png, 1200)];
+  const { client } = await setUp(t, {
+    extensions: ['agneta/media'],
+    handlers: {
+      'session/prompt': ({ params }, peer) => {
+        assert.deepEqual(params.prompt, blocks);
+        for (const { index, ...marker } of receipt.slice(1)) assert.deepEqual(blocks[index]._meta['agneta/media'], marker);
+        const emit = value => peer.notify('session/update', update(params.sessionId, value));
+        emit({ sessionUpdate: 'agent_message_chunk', content: blocks[0] });
+        emit(text('Here.'));
+        for (const sessionUpdate of ['tool_call', 'tool_call_update']) {
+          emit({ sessionUpdate, toolCallId: 't1', title: 'Draw', content: [{ type: 'content', content: blocks[0] }] });
+        }
+        return { result: { stopReason: 'end_turn', _meta: { 'agneta/media': receipt } } };
+      }
+    }
+  });
+  const session = await client.newSession();
+  const turn = session.prompt(blocks);
+  const result = await turn;
+  assert.equal(result.text, 'Here.');
+  assert.deepEqual(result.media, receipt);
+  assert.deepEqual(turn.artwork, result.artwork);
+  assert.deepEqual(result.artwork.map(a => a.source), ['agent', 'tool']);
+  assert.equal(result.artwork[0].dataURL, 'data:image/png;base64,' + png.toString('base64'));
+  assert.equal(result.artwork[1].toolCallId, 't1');
+});
+
+test('rejects invalid media and keeps unsafe content out of artwork', async (t) => {
+  const { client, agneta } = await setUp(t);
+  const session = await client.newSession();
+  assert.throws(() => session.prompt(transcript('Hello')), UnsupportedByAgnetaError);
+  assert.throws(() => session.prompt({ type: 'audio', data: 'AAAA', mimeType: 'audio/wav' }), UnsupportedByAgnetaError);
+  assert.equal(agneta.calls('session/prompt').length, 0);
+  assert.throws(() => transcript(' '), RangeError);
+  assert.throws(() => videoFrame(png, -1), RangeError);
+  assert.throws(() => image(Buffer.from('<svg/>')), RangeError);
+  for (const bad of [{ ...image(png), mimeType: 'image/svg+xml' }, { ...image(png), data: 'bad' },
+    { type: 'resource_link', uri: 'file:///example' }]) assert.equal(imageDataURL(bad), undefined);
+  for (const sessionUpdate of ['user_message_chunk', 'agent_thought_chunk']) {
+    assert.deepEqual(artworkFrom({ sessionUpdate, content: image(png) }), []);
+  }
+  await assert.rejects(async () => await session.prompt('a'.repeat(16 << 20)), InvalidParamsError);
+  assert.equal(agneta.calls('session/prompt').length, 0);
+});
+
+test('app-chosen files load for display, final symlinks are refused', async t => {
+  const { mkdtemp, writeFile, rm, symlink } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { readImageFile } = await import('../dist/node.js');
+  const folder = await mkdtemp(tmpdir() + '/artwork-');
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  await writeFile(folder + '/cover.png', png);
+  await symlink('cover.png', folder + '/alias');
+  assert.deepEqual(await readImageFile(folder + '/cover.png'), image(png));
+  await assert.rejects(readImageFile(folder + '/alias'));
+  await assert.rejects(readImageFile(folder));
 });

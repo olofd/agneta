@@ -212,6 +212,11 @@ export abstract class AgnetaRpcError extends AgnetaError {
     return agnetaData(this.data);
   }
 
+  /** The rejected prompt block and reason, when provided by Agneta. */
+  get media(): import('./media.js').MediaIssue | undefined {
+    return this.details.media as import('./media.js').MediaIssue | undefined;
+  }
+
   /**
    * The turn's structured result when a prompt that asked for one failed (`data.agneta.result`): with the value when
    * one was accepted before the engine failed. Null otherwise.

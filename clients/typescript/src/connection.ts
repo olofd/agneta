@@ -3,7 +3,7 @@
 // "something answered but refused the upgrade", and a timeout rejects one call, never the connection.
 import { Emitter } from './emitter.js';
 import {
-  AbortedError, ConnectionClosedError, ConnectionRefusedError, fromRpcError, NetworkBlockedError, NotRunningError, ProtocolError, TimeoutError,
+  AbortedError, InvalidParamsError, ConnectionClosedError, ConnectionRefusedError, fromRpcError, NetworkBlockedError, NotRunningError, ProtocolError, TimeoutError,
   type RpcErrorObject
 } from './errors.js';
 import type { AgnetaClientRequests, AgnetaNotifications, AgnetaRequests, AppNotifications } from './protocol.js';
@@ -264,6 +264,9 @@ export class Connection extends Emitter<ConnectionEvents> {
   #send(message: JsonRpcMessage, signal?: AbortSignal): void {
     if (this.#closedError || this.#socket.readyState !== OPEN) throw this.#closedError ?? new ConnectionClosedError(undefined, 'not open');
     const item = { message, text: JSON.stringify(message), signal };
+    if (item.text.length > (16 << 20) / 3 && new TextEncoder().encode(item.text).length > (16 << 20)) {
+      throw new InvalidParamsError({ code: -32602, message: 'Agneta accepts messages up to 16 MiB.' });
+    }
     this.#outgoing.push(item);
     // A message observer may synchronously send cancel or another frame. It belongs after this frame.
     if (this.#writing) return;

@@ -198,6 +198,8 @@ To see a contained grant without changing your own, run an isolated Agneta that 
 
 ## Pairing and policy
 
+When the engine delivers an image from `plot_residual`, the Run transcript displays it inline after the turn. The SDK validates the inline image bytes; the window does not open engine-provided URLs or paths. Images stay in the current view and are not written into reports.
+
 The bench runs on [`@agneta-ai/client`](../../clients/typescript/README.md). [`agneta.mjs`](agneta.mjs) holds only what the bench adds to it: the scope below, a check that a kept grant still covers the bench folder, and the providers as its pickers show them (each engine's `sandboxLevels` and `uncontained`). A [run](run.mjs) opens a client `Session` with its policy, tools, title, instructions and live trace, streams the reply and tool calls from the session's events, reads commands, permission decisions and model calls from its trace records, and sends each turn with `session.prompt()`. Refusals arrive as the client's typed errors (`UnenforceableError`, with Agneta's fields and reason).
 
 The pairing scope:

@@ -29,6 +29,7 @@ public struct AgnetaError: Error, LocalizedError, Sendable, Equatable {
     }
     public var download: DownloadProgress? { agneta?["engineDownloading"].flatMap { try? $0.decode() } }
     public var fields: [String] { agneta?["unenforceable"]?.array?.compactMap(\.string) ?? [] }
+    public var media: MediaIssue? { agneta?["media"].flatMap { try? $0.decode() } }
     public var structured: StructuredResult? { agneta?["result"].flatMap { try? StructuredResult(raw: $0) } }
     public var reason: String? { agneta?["reason"]?.string }
     public var resetsAt: String? {

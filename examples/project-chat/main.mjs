@@ -1,3 +1,4 @@
+import { image, imageDataURL } from '@agneta-ai/client';
 import { app, BrowserWindow, clipboard, ipcMain, net, protocol, safeStorage, shell } from 'electron';
 import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -105,7 +106,11 @@ function setUp() {
     answer: (choice) => chat.answer(choice),
     openInstallPage: () => chat.openInstallPage(),
     copyHomebrew: () => { if (chat.homebrew) clipboard.writeText(chat.homebrew); },
-    send: (text) => chat.send(text),
+    previewImage: (bytes) => {
+      if (!(bytes instanceof Uint8Array) || bytes.byteLength > 8 * 1024 * 1024) throw new RangeError('Choose an image up to 8 MiB.');
+      return imageDataURL(image(bytes));
+    },
+    send: (value) => chat.send(value?.text, value?.bytes),
     stop: () => chat.stop(),
     newChat: () => chat.newChat(),
     choose: (value) => chat.choose(value),

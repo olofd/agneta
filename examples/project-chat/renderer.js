@@ -6,6 +6,10 @@ const connectionButton = element('connection-button');
 const prompt = element('prompt');
 const status = element('status');
 let phase = 'disconnected';
+let selectedImage;
+let imageSelection = 0;
+let readingImage = false;
+let destination;
 let briefLoaded = false;
 /** Which Agneta the app uses (the release or a development build), and the ones it can pick from. */
 let agnetas = { use: '', choices: [] };
@@ -49,7 +53,11 @@ function render(state) {
   connectionButton.classList.toggle('quiet', phase !== 'disconnected');
   element('new-chat').hidden = !connected;
   element('new-chat').disabled = !canSend || state.messages.length === 0;
-  element('send').disabled = !canSend;
+  const next = JSON.stringify([state.account, state.engine]);
+  if (!connected || next !== destination) clearImage();
+  destination = next;
+  element('image-input').disabled = !canSend;
+  element('send').disabled = !canSend || readingImage;
   element('send').hidden = ['running', 'stopping'].includes(phase);
   element('stop').hidden = !element('send').hidden;
   element('stop').disabled = phase !== 'running';
@@ -61,13 +69,21 @@ function render(state) {
     let row = messages.children[index];
     if (!row) {
       row = document.createElement('article');
-      row.append(document.createElement('strong'), document.createElement('p'));
+      row.append(document.createElement('strong'), document.createElement('p'), document.createElement('div'));
       messages.append(row);
     }
     row.className = message.role;
     const label = { user: 'You', assistant: 'Agent', tool: 'Project tool', notice: 'Session' }[message.role];
     if (row.firstChild.textContent !== label) row.firstChild.textContent = label;
-    if (row.lastChild.textContent !== message.text) row.lastChild.textContent = message.text;
+    if (row.children[1].textContent !== message.text) row.children[1].textContent = message.text;
+    const picture = row.children[2];
+    if (message.imageURL && picture.dataset.src !== message.imageURL) {
+      const img = document.createElement('img');
+      img.src = message.imageURL;
+      img.alt = message.role === 'user' ? 'Your attached image' : 'Artwork from the agent';
+      picture.replaceChildren(img);
+      picture.dataset.src = message.imageURL;
+    } else if (!message.imageURL && picture.firstChild) { picture.replaceChildren(); delete picture.dataset.src; }
   });
   if (nearBottom) thread.scrollTop = thread.scrollHeight;
 
@@ -132,7 +148,7 @@ function run(action) {
 }
 
 connectionButton.addEventListener('click', () => run(phase === 'disconnected' ? chat.connect() : chat.disconnect()));
-element('new-chat').addEventListener('click', () => run(chat.newChat()));
+element('new-chat').addEventListener('click', () => { clearImage(); run(chat.newChat()); });
 element('guide-confirm').addEventListener('click', () => run(chat.answer('yes')));
 // Cancel answers no to a question, or ends the wait for Agneta.
 element('guide-cancel').addEventListener('click', () => run(phase === 'guide' && !element('guide-confirm').hidden ? chat.answer('no') : chat.disconnect()));
@@ -156,9 +172,47 @@ document.querySelectorAll('[data-prompt]').forEach((button) => {
 element('form').addEventListener('submit', (event) => {
   event.preventDefault();
   const text = prompt.value.trim();
-  if (phase !== 'ready' || !text) return;
+  if (phase !== 'ready' || readingImage || !text) return;
   prompt.value = '';
-  run(chat.send(text));
+  const bytes = selectedImage;
+  clearImage();
+  run(chat.send({ text, bytes }));
+});
+function clearImage() {
+  imageSelection++;
+  readingImage = false;
+  element('send').disabled = phase !== 'ready';
+  selectedImage = undefined;
+  element('image-input').value = '';
+  element('image-preview').hidden = true;
+  element('preview').removeAttribute('src');
+  element('image-name').textContent = '';
+}
+element('remove-image').addEventListener('click', clearImage);
+element('image-input').addEventListener('change', async (event) => {
+  const file = event.target.files[0];
+  clearImage();
+  if (!file) return;
+  const selection = imageSelection;
+  readingImage = true;
+  element('send').disabled = true;
+  try {
+    if (file.size > 8 * 1024 * 1024) throw new Error('Choose an image up to 8 MiB.');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const preview = await chat.previewImage(bytes);
+    if (selection !== imageSelection) return;
+    selectedImage = bytes;
+    element('preview').src = preview;
+    element('image-name').textContent = file.name;
+    element('image-preview').hidden = false;
+  } catch {
+    if (selection === imageSelection) status.textContent = 'Choose a PNG, JPEG, GIF or WebP up to 8 MiB.';
+  } finally {
+    if (selection === imageSelection) {
+      readingImage = false;
+      element('send').disabled = phase !== 'ready';
+    }
+  }
 });
 async function loadAgnetas() {
   agnetas = await chat.agnetas();
@@ -169,7 +223,7 @@ let refreshingReply = false;
 chat.onChange(render);
 chat.onReplyText(({ index, offset, text }) => {
   const row = messages.children[index];
-  const node = row?.lastChild?.firstChild;
+  const node = row?.children[1]?.firstChild;
   if (row?.className !== 'assistant' || node?.length !== offset) {
     // A reloaded window can subscribe halfway through a reply. Its snapshot includes all text so far.
     if (!refreshingReply) {

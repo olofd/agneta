@@ -14,7 +14,8 @@ public struct GooseAdapter: EngineAdapter {
     public var displayName: String { "Goose" }
     public var capabilities: EngineCapabilities {
         // One process serves many sessions; its per-session settings travel over ACP.
-        EngineCapabilities(steer: true, fork: true, instructionsBetweenTurns: true, processPerSession: false)
+        EngineCapabilities(
+            steer: true, fork: true, instructionsBetweenTurns: true, processPerSession: false, images: true)
     }
 
     public func launch(_ context: EngineLaunchContext) throws -> EngineLaunch {

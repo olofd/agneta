@@ -503,6 +503,14 @@ extension Router {
             return .failure(
                 RPCError(code: Self.turnBusy, message: "A turn is already running in this session; steer it or wait"))
         }
+        var media: PromptMedia?
+        if method == "session/prompt" || method == "agneta/steer" {
+            do {
+                media = try PromptMedia(
+                    params?["prompt"], engine: session.lease.engine.id, acceptsImages: session.lease.acceptsImages,
+                    steering: method == "agneta/steer")
+            } catch { return .failure(error) }
+        }
         // The result the prompt asks for (agneta/result), checked before it waits for room.
         var resultTurn: ResultTurn?
         if method == "session/prompt" {
@@ -587,7 +595,12 @@ extension Router {
         var engineMethod = method
         var engineParams = params?.setting("sessionId", to: .string(session.engineSession))
         // Agneta's own field never reaches the engine, a turn that asks nothing (`false`) included.
-        if method == "session/prompt" { engineParams = Self.asking(engineParams, for: resultTurn) }
+        if method == "session/prompt" {
+            if let media, !media.report.isEmpty {
+                engineParams = engineParams?.setting("prompt", to: .array(media.blocks))
+            }
+            engineParams = Self.asking(engineParams, for: resultTurn)
+        }
         let engine = session.lease.engine
         // A mode the engine's adapter doesn't allow would leave the session outside what Agneta set up: on engines
         // that run their own tools, one that stops asking skips Agneta's permission checks; on OpenCode, another agent
@@ -650,6 +663,7 @@ extension Router {
                 call.cancel()
             }
             if method == "session/prompt" {
+                if let media { result = media.reporting(result) }
                 watchdog?.cancel()
                 answered(id, call)
                 let wasCutOff = cutOff.remove(id) != nil
@@ -882,8 +896,10 @@ extension Router {
     }
 
     /// What a session can do beyond plain ACP, so the app can offer it (SessionCapabilities).
-    static func capabilities(_ engine: any EngineAdapter) -> JSONValue {
-        (try? JSONCoding.decode(JSONCoding.encode(SessionCapabilities(engine)))) ?? [:]
+    static func capabilities(_ lease: EngineLease) -> JSONValue {
+        var capabilities = SessionCapabilities(lease.engine)
+        capabilities.media = MediaCapabilities(image: lease.acceptsImages)
+        return (try? JSONCoding.decode(JSONCoding.encode(capabilities))) ?? [:]
     }
 
     /// `_meta.agneta.appTools` in a session's reply: the `load` it runs with, and whether the app's tools are in the
@@ -986,7 +1002,7 @@ extension Router {
         SessionPolicy.key, "agneta/access", "agneta/catalog", "agneta/setup", "agneta/task", "agneta/instructions",
         "agneta/steer", "agneta/usage",
         "agneta/trace", "agneta/limit", "agneta/queue", "agneta/rateLimited", "agneta/fork", "agneta/appLimits",
-        "agneta/requestAccess", AppToolsLoad.key, ResultDeclaration.key
+        "agneta/requestAccess", AppToolsLoad.key, ResultDeclaration.key, PromptMedia.key
     ]
 
     static func newToken() -> String { SecureRandom.token() }

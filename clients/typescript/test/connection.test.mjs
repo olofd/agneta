@@ -26,22 +26,24 @@ test('requests resolve with results and reject with typed errors', async (t) => 
 });
 
 test('a timeout rejects that call only; the connection stays open and a late answer is ignored', async (t) => {
-  let late;
+  // A busy event loop can fire the timeout before the server has even received the frame.
+  const first = Promise.withResolvers(), second = Promise.withResolvers();
+  const replies = [first, second];
   const agneta = await standIn((message) => {
-    if (message.method === 'slow') return new Promise((resolve) => { late = () => resolve({ result: 'late' }); });
+    if (message.method === 'slow') return replies.shift().promise;
     return { result: 'fast' };
   });
   t.after(() => agneta.close());
   const connection = await Connection.open({ url: agneta.url, requestTimeout: 50 });
   t.after(() => connection.close());
   await assert.rejects(connection.request('slow'), (error) => error instanceof TimeoutError && error.method === 'slow');
-  late();
-  assert.equal(await connection.request('fast'), 'fast');
+  first.resolve({ result: 'late' });
+  assert.equal(await connection.request('fast', undefined, { timeout: 5000 }), 'fast');
   assert.ok(connection.isOpen);
   // No timeout for this one.
   const slow = connection.request('slow', undefined, { timeout: 0 });
   await new Promise((resolve) => setTimeout(resolve, 80));
-  late();
+  second.resolve({ result: 'late' });
   assert.equal(await slow, 'late');
 });
 

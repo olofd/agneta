@@ -48,6 +48,7 @@ That's all of it: `connect()` opens `ws://127.0.0.1:47321/acp`, pairs (Agneta's 
 - [Access](#access)
 - [Sessions](#sessions)
 - [Turns](#turns)
+- [Media and artwork](#media-and-artwork)
 - [Structured results](#structured-results)
 - [Model, effort, mode and instructions](#model-effort-mode-and-instructions)
 - [Permissions](#permissions)
@@ -287,7 +288,7 @@ const result = await turn;
 
 A turn is a promise of its result and an async iterable of its events. Events are buffered from the start, so iterating late, or twice, misses nothing; a failed turn's iterator throws its error after its events. `turn.textStream()` yields the reply's text pieces, `turn.updates()` the updates only, and `turn.text`, `turn.thought`, `turn.toolCalls` (each call with its updates merged) and `turn.events` are there at any time.
 
-`result` is `{ stopReason, text, thought, usage, engineUsage, limit, cancelled, stoppedBy, toolCalls, resultCalls, structured, raw }`:
+`result` is `{ stopReason, text, thought, usage, engineUsage, limit, cancelled, stoppedBy, toolCalls, resultCalls, structured, media, artwork, raw }`:
 
 - `usage` is Agneta's `agneta/usage`, from the engine's own records: `modelCalls`, `models`, `inputTokens`, `outputTokens`, cache tokens, `cost`, `costKind` (`estimated` for keys, `plan-equivalent` for plans), `taskCost`, `billing`, `ms`, `msToFirstToken`, `basis`. Unknown values are `null`. `engineUsage` is the engine's own figure.
 - `limit` is `{ limit: 'maxTurns' | 'maxSeconds' | 'maxCostUSD' | 'maxOutputTokens' | 'appSpend', value, setBy, sessionEnded? }` when a limit stopped the turn: the policy's (`setBy: 'app'`), or the spending limit the user set for the app in Agneta (`appSpend`, `setBy: 'user'`, with `period` and `resetsAt`). With `sessionEnded`, Agneta ended the session too: load it again to go on.
@@ -301,6 +302,37 @@ A turn is a promise of its result and an async iterable of its events. Events ar
 | Wait for room | nothing: a queued turn just returns later (`queued` events say its place) |
 
 One turn at a time: `prompt()` while one runs throws `TurnBusyError`. A prompt has no timeout by default (`timeouts.prompt`); a policy's `maxSeconds` limits it. A provider's limit fails the turn with `RateLimitedError` (`resetsAt`, `account`, `providerMessage`); a paused account with `PausedError`; an account that must sign in again with `NeedsSignInError`.
+
+## Media and artwork
+
+Use `session.capabilities.media` and `session.supports('agneta/media')` to decide which attachments to offer. Send ordinary images with `image(bytes)` or `readImageFile(path)` from `@agneta-ai/client/node`. The latter is for an app-controlled or user-selected file, never a path from the engine. It refuses final symlinks. Both helpers detect PNG, JPEG, GIF and WebP by signature.
+
+```ts
+import { image, transcript, videoFrame } from '@agneta-ai/client';
+
+// The app supplies Uint8Arrays and the text it wants the agent to read.
+const media = session.capabilities.media;
+if (!media?.image || !media.videoFrame || !media.transcript) throw new Error('Choose a session with media support.');
+const turn = session.prompt([
+  { type: 'text', text: 'Compare the cover with the scene and narration.' },
+  image(coverBytes),
+  videoFrame(jpegBytes, 1250),
+  transcript(captionText, 'video')
+]);
+const result = await turn;
+for (const art of result.artwork) {
+  const img = document.createElement('img');
+  img.alt = art.source === 'tool' ? 'Tool artwork' : 'Agent artwork';
+  img.src = art.dataURL;
+  gallery.append(img);
+}
+```
+
+`transcript(text)` defaults to audio. Use a transcript approved by the user and actual sample times in milliseconds. Prepare frames with a local decoder and get speech text from captions or an app-selected transcriber. The agent sees labelled text and stills. Music, tone and events between samples are lost. Raw audio and video are refused. There is no implicit transcription or external upload by the SDK.
+
+The budget is 8 images and 8 MiB total, counting decoded pictures and UTF-8 transcript bytes. Keep the whole JSON request within 16 MiB. Check `result.media` for the blocks forwarded and `error.media` for the rejected block's zero-based index and reason. Typed `ask` accepts the same block arrays. The [protocol](../../docs/APP_PROTOCOL.md#media-and-artwork) lists all reasons and receipt fields.
+
+`turn.artwork` accumulates inline images. For a live or replayed update use `artworkFrom(update)`. For a picture already on disk, `imageDataURL(await readImageFile(chosenPath))` gives you the same display format. Render only as an image. The helpers ignore assistant-supplied paths, URLs, user input and thoughts when collecting artwork. [Project Chat](../../examples/project-chat/README.md) demonstrates an image picker and a local drawing tool.
 
 ## Structured results
 
@@ -456,7 +488,7 @@ try { await session.prompt(text); } catch (error) {
 | `aborted` | `AbortedError` | Your `AbortSignal` | `method` |
 | `unsupportedEnvironment` | `UnsupportedEnvironmentError` | Running in a web page | |
 | `protocol` | `ProtocolError` | Agneta's answer wasn't what this client knows (an old Agneta) | `detail` |
-| `needsSignIn` | `NeedsSignInError` | Any error with `data.agneta.needsSignIn`: the account must sign in again in Agneta | `account` |
+| `needsSignIn` | `NeedsSignInError` | Any error with `data.agneta.needsSignIn`: open Agneta to renew the plan login or replace the key | `account` |
 | `rateLimited` | `RateLimitedError` | Any error with `data.agneta.rateLimited` | `account`, `providerMessage`, `resetsAt` |
 | `needsPairing` | `NeedsPairingError` | `-32001`: unknown token, access removed, Allow Once ended; or `pair: 'never'` with no token | |
 | `notAllowed` | `NotAllowedError` | `-32002`: the user didn't allow the app | |

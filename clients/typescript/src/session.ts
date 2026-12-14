@@ -6,6 +6,7 @@ import type {
 } from './acp.js';
 import { configSetting, findConfigOption, type ConfigSetting } from './config.js';
 import type { Connection, RequestOptions } from './connection.js';
+import { artworkFrom, mediaExtension, type Artwork, type MediaDelivery } from './media.js';
 import { Emitter } from './emitter.js';
 import {
   InvalidParamsError, NoTurnRunningError, TimeoutError, TurnBusyError, UnsupportedByAgnetaError, type ConnectionClosedError,
@@ -116,6 +117,10 @@ export type TurnEvent =
   | { type: 'stopped'; stoppedBy: StoppedBy; detail?: string; limit?: SessionStoppedParams['limit'] };
 
 export interface TurnResult {
+  /** Images in assistant messages and tool results, in stream order. */
+  artwork: Artwork[];
+  /** Media blocks forwarded to the engine, indexed in the original prompt. */
+  media: MediaDelivery[];
   stopReason: StopReason;
   /** The agent's reply text (its `agent_message_chunk` text, joined). */
   text: string;
@@ -149,6 +154,8 @@ export class Turn implements PromiseLike<TurnResult>, AsyncIterable<TurnEvent> {
   #wakers = new Set<() => void>();
   #done = false;
   #error: unknown = null;
+  #artwork: Artwork[] = [];
+  get artwork(): readonly Artwork[] { return this.#artwork; }
   #text = '';
   #thought = '';
   #toolCalls = new Map<string, ToolCallState>();
@@ -236,6 +243,9 @@ export class Turn implements PromiseLike<TurnResult>, AsyncIterable<TurnEvent> {
     if (event.type === 'update') {
       this.#text += chunkText(event.update, 'agent_message_chunk');
       this.#thought += chunkText(event.update, 'agent_thought_chunk');
+      for (const art of artworkFrom(event.update)) {
+        if (!this.#artwork.some(a => a.toolCallId === art.toolCallId && a.data === art.data)) this.#artwork.push(art);
+      }
       mergeToolCall(this.#toolCalls, event.update);
     }
     if (event.type === 'stopped') this.#stoppedBy = event.stoppedBy;
@@ -266,6 +276,8 @@ export class Turn implements PromiseLike<TurnResult>, AsyncIterable<TurnEvent> {
       toolCalls: this.toolCalls,
       resultCalls: this.resultCalls,
       structured: structuredResult(meta),
+      artwork: this.#artwork,
+      media: meta[mediaExtension] ?? [],
       raw
     };
   }
@@ -485,6 +497,7 @@ export class Session extends Emitter<SessionEvents> {
     if (this.#turn && !this.#turn.done) {
       throw new TurnBusyError({ code: -32011, message: 'A turn is already running in this session; steer it or wait' }, 'session/prompt');
     }
+    const blocks = this.#checkedPrompt(input);
     if (options.result !== undefined && !this.#host.supports(resultExtension)) throw new UnsupportedByAgnetaError(resultExtension, 'structured results');
     const meta = options.result !== undefined ? { ...options.meta, [resultExtension]: options.result } : options.meta;
     const { signal } = options;
@@ -492,7 +505,7 @@ export class Session extends Emitter<SessionEvents> {
       const onAbort = () => this.cancel();
       signal?.addEventListener('abort', onAbort, { once: true });
       if (signal?.aborted) queueMicrotask(onAbort);
-      return this.#request('session/prompt', { sessionId: this.id, prompt: promptBlocks(input), ...(meta ? { _meta: meta } : {}) },
+      return this.#request('session/prompt', { sessionId: this.id, prompt: blocks, ...(meta ? { _meta: meta } : {}) },
         { timeout: options.timeout ?? this.#host.timeouts.prompt })
         // Timed out here: the turn still runs in Agneta, so it's cancelled there too (else the next prompt is busy).
         .catch((error) => { if (error instanceof TimeoutError) this.cancel(); throw error; })
@@ -521,12 +534,20 @@ export class Session extends Emitter<SessionEvents> {
     return askIn(this, input, options);
   }
 
+  #checkedPrompt(input: PromptInput): ContentBlock[] {
+    const blocks = promptBlocks(input);
+    if (blocks.some(b => b.type === 'audio' || b._meta?.[mediaExtension] !== undefined) && !this.#host.supports(mediaExtension)) {
+      throw new UnsupportedByAgnetaError(mediaExtension, 'media prompts');
+    }
+    return blocks;
+  }
+
   /** Adds input to the running turn (`agneta/steer`). Rejects with `NoTurnRunningError` when none runs. */
   steer(input: PromptInput, options: SteerOptions = {}): Promise<SteerResult> {
     const { messageId, ...request } = options;
     return this.#request(
       'agneta/steer',
-      { sessionId: this.id, prompt: promptBlocks(input), ...(messageId !== undefined ? { messageId } : {}) },
+      { sessionId: this.id, prompt: this.#checkedPrompt(input), ...(messageId !== undefined ? { messageId } : {}) },
       request
     );
   }

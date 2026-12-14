@@ -98,7 +98,9 @@ Plain ACP works unchanged. Agneta's own extensions (`agneta/policy`, `agneta/usa
 | OpenAI API key | Goose, OpenCode, Codex | Key in the Keychain |
 | Anthropic API key | Goose, OpenCode, Claude Code | Key in the Keychain |
 
-**Without Claude Code or Codex,** Agneta still works with an OpenAI or Anthropic API key, on Goose (bundled) or OpenCode (downloaded when first needed). A Claude plan needs Claude Code (the Claude desktop app includes it), and a ChatGPT plan needs Codex 0.166 or later.
+**Without Claude Code or Codex,** Agneta still works with an OpenAI or Anthropic API key, on Goose (bundled) or OpenCode (downloaded when first needed). A Claude plan needs Claude Code (the Claude desktop app includes it), and a ChatGPT plan needs Codex 0.172 or later.
+
+**Updating Agneta** keeps accounts, provider sign-ins and app pairings within the same build. Release and Dev keep separate data. A provider can still expire or revoke a login. To rotate a key, open Settings → Providers and choose **Replace API Key** in the account's menu. This preserves the account and app access. Engine downloads are independent of sign-in. Goose ships with the app, and verified downloads are reused while their pins still match. A release can update Codex, its runtime, the Claude adapter or OpenCode separately. A failed download has its own retry in Settings.
 
 Goose comes bundled; OpenCode, which would be over half of Agneta's size, is downloaded the first time it's needed. Both are pinned by version and SHA-256. Agneta can use your own Claude Code or Codex, including Claude Code inside the Claude desktop app. If a compatible Codex CLI is missing, ChatGPT sign-in offers to download a pinned copy from OpenAI into Agneta's own storage. Once you approve the download, it can finish even if you cancel sign-in. Engines differ in what they can do (steering, forking, cost reporting), and Agneta exposes each one's extras instead of hiding them behind a common subset. See [docs/ENGINES.md](docs/ENGINES.md).
 
@@ -149,6 +151,8 @@ python3 site/build.py && python3 -m http.server 8642 --bind 127.0.0.1 --director
 ## For app developers
 
 **Building a native Mac app?** Use the [Swift client](clients/swift/README.md), available as the `AgnetaClient` Swift package product: async turns and streaming, Keychain pairing tokens, policies, tools and typed structured results.
+
+**[Send media and display artwork](docs/APP_PROTOCOL.md#media-and-artwork).** Send pictures, speech transcripts and selected video frames alongside text. Both SDKs collect inline images from assistant messages and tools in `result.artwork`. Try **Add image** and **Draw a landscape cover** in Project Chat.
 
 **Try the [Project Chat example](examples/project-chat/README.md).** This small Electron app, built on [`@agneta-ai/client`](clients/typescript/README.md) like Replica Bench, pairs with Agneta, keeps its access and reconnects by itself, helps the user get Agneta when it isn't installed and open it when it isn't running, lets you choose Agneta or Agneta Dev, lets you pick the provider, engine, model and effort, streams a conversation, and lets the agent propose a note for you to review. **[Replica Bench](examples/replica-bench/README.md)** shows the sandbox modes: it runs a demanding workload on every engine in both modes, and shows what each task got and how a refusal looks.
 
@@ -316,7 +320,7 @@ When your app needs data rather than prose, declare a JSON Schema when the sessi
 | `agneta/sessionStopped {"stoppedBy": "grant"}` | Agneta Dev: the developer script grant the task ran under ended (`reason`: the script exited, the grant expired, its checkout was removed) |
 | `agneta/sessionStopped {"stoppedBy": "reach"}` | A contained session's socket or port is no longer served by your app (named in `reason`), so Agneta stopped it before its next command; serve it again and load the session |
 | `agneta/rateLimited {"account", "resetsAt"}` | The provider's limit stopped the turn. Retry after `resetsAt`, or use another provider |
-| Error with `data.agneta.needsSignIn` | The provider must sign in again; ask the user to open Agneta |
+| Error with `data.agneta.needsSignIn` | Ask the user to open Agneta to renew their plan login or replace the API key |
 | `-32011` | A turn is already running in this session: steer it, or wait |
 | `-32012` | Too many turns are waiting; try again shortly |
 | `-32013` | The user paused this provider |

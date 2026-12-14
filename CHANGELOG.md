@@ -4,6 +4,11 @@ Notable changes to Agneta, newest first. Versions follow [semantic versioning](h
 
 ## Unreleased
 
+- Added `agneta/media`, session capabilities, ordered image prompts, labelled speech transcripts and sampled video frames, validation errors and delivery receipts. Unsupported recordings now fail before a turn starts. New traces omit recognized media payloads.
+- Added Swift and TypeScript helpers for inline agent and tool artwork. Project Chat can send an image and display the result of a local drawing tool.
+- Reuse an unchanged, verified Codex runtime across repackaged releases. Download the missing component, respect an explicit supported external CLI selection and keep failed downloads available for retry.
+- Save plan accounts before reporting sign-in success. API keys can be replaced without removing app access. Long menu bar panels scroll with the actions still visible.
+
 - Fixed a Codex adapter issue that could reject structured responses and app tools when an approval request identified the tool call only by ID.
 
 ## 0.11.0 (2026-12-10)

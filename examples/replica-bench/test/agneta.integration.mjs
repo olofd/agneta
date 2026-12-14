@@ -19,6 +19,7 @@ import { Agneta } from '../agneta.mjs';
 import { plan, runMatrix } from '../bench.mjs';
 import { checkModes } from '../modes.mjs';
 import { writeReport } from '../report.mjs';
+import { BenchRun } from '../run.mjs';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -220,4 +221,16 @@ test('under a contained grant developer is refused with Agneta\'s reason, and co
   assert.ok(report.includes(`- goose asked developer: ${developer.refused.reason}`), report);
   assert.ok(report.includes(`| developer | refused | yes | ${developer.refused.reason} |`), report);
   t.diagnostic(`refused with: ${developer.refused.reason}`);
+});
+
+
+test('plot artwork reaches the transcript through Goose and the local fake provider', { timeout: 60_000 }, async (t) => {
+  const { agneta, home } = await bench(t);
+  const run = new BenchRun(agneta, home, null, { account: 'dev', engine: 'goose', sandbox: 'contained' });
+  t.after(() => run.close());
+  assert.equal(await run.start(), true);
+  await run.prompt('CALL bench__plot_residual {"inputs":[0,1,0],"outputs":[0,0,0]}');
+  const artwork = run.transcript.find(entry => entry.role === 'artwork');
+  assert.ok(artwork?.imageURL?.startsWith('data:image/png;base64,'), 'tool plot should reach the view');
+  assert.ok(!JSON.stringify(run.record()).includes(artwork.imageURL));
 });

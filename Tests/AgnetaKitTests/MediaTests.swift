@@ -1,0 +1,107 @@
+import Foundation
+import Testing
+
+@testable import AgnetaFakes
+@testable import AgnetaKit
+
+@Suite(.serialized, .enabled(if: GooseHarness.available && BuiltTools.shellBuilt))
+struct MediaTests {
+    @Test(arguments: AppScenarioTests.engines)
+    func mediaReachesTheModelButBytesStayOutOfTraces(account: String) async throws {
+        let stack = try await RouterIntegrationTests.Stack.start(port: 48261, modelPort: 48262)
+        do {
+            let client = AppClient(port: stack.port)
+            defer { client.close() }
+            try await client.pairAndInitialize("Example")
+            let session = try await client.newSession(
+                cwd: stack.workspace("Media"), tools: "app-only", account: account)
+            func send(_ prompt: JSONValue) async throws -> JSONValue {
+                try await client.request("session/prompt", ["sessionId": .string(session), "prompt": prompt])
+            }
+            let png = FakeServer.swatchPNG.base64EncodedString()
+            let image: JSONValue = [
+                "type": "image", "mimeType": "image/png", "data": .string(png), "uri": "https://example.invalid/ignore"
+            ]
+            let frame = image.setting(
+                "_meta", to: ["agneta/media": ["source": "video", "representation": "frame", "atMs": 450]])
+            let transcript: JSONValue = [
+                "type": "text", "text": "Hello from the fjord",
+                "_meta": ["agneta/media": ["source": "audio", "representation": "transcript"]]
+            ]
+            for (block, reason) in [
+                (image.setting("type", to: "audio"), "unsupported"),
+                (image.setting("type", to: "video"), "unsupported"),
+                (image.setting("data", to: "not base64"), "invalidImage"),
+                (image.setting("mimeType", to: "image/jpeg"), "invalidImage"),
+                (transcript.setting("text", to: " "), "invalidTranscript"),
+                (frame.setting("type", to: "text"), "invalidMarker")
+            ] {
+                do {
+                    _ = try await send([["type": "text", "text": "never sent"], block])
+                    Issue.record("Accepted \(reason)")
+                } catch let error as RPCError {
+                    #expect(error.data?["agneta"]?["media"]?["reason"]?.stringValue == reason)
+                    #expect(error.data?["agneta"]?["media"]?["index"] == 1)
+                }
+            }
+            let answer = try await send([["type": "text", "text": "Compare"], image, transcript, frame])
+            let report = try #require(answer["_meta"]?["agneta/media"]?.arrayValue)
+            #expect(report.map { $0["representation"] } == ["image", "transcript", "frame"])
+            #expect(report.last?["atMs"] == 450)
+            _ = try await client.request("session/close", ["sessionId": .string(session)])
+            _ = try await stack.outcome(of: session)
+            let model = try String(contentsOf: stack.root.appending(path: "model.log"), encoding: .utf8)
+                .replacingOccurrences(of: "\\/", with: "/")
+            #expect(model.contains(png) && model.contains("image_url"))
+            #expect(
+                model.contains("Audio transcript") && model.contains("Hello from the fjord") && model.contains("450 ms")
+            )
+            #expect(!model.contains("never sent") && !model.contains("example.invalid"))
+            let trace = try stack.traces.text(of: session)
+            #expect(trace.contains("[media omitted]") && !trace.contains(String(png.prefix(20))))
+        } catch { await stack.stop(); throw error }
+        await stack.stop()
+    }
+}
+
+@Suite struct MediaContractTests {
+    @Test func boundariesAndUnsupportedInput() throws {
+        let image: JSONValue = [
+            "type": "image", "mimeType": "image/png", "data": .string(FakeServer.swatchPNG.base64EncodedString())
+        ]
+        func rejection(_ input: [JSONValue], images: Bool = true, steering: Bool = false) -> String? {
+            do {
+                _ = try PromptMedia(.array(input), engine: "example", acceptsImages: images, steering: steering)
+                return nil
+            } catch { return error.data?["agneta"]?["media"]?["reason"]?.stringValue }
+        }
+        #expect(rejection([image], images: false) == "unsupported")
+        #expect(rejection([image], steering: true) == "steering")
+        #expect(rejection(Array(repeating: image, count: 8)) == nil)
+        #expect(rejection(Array(repeating: image, count: 9)) == "tooManyImages")
+        let transcript: JSONValue = [
+            "type": "text", "text": .string(String(repeating: "a", count: 8 << 20)),
+            "_meta": ["agneta/media": ["source": "video", "representation": "transcript"]]
+        ]
+        #expect(rejection([image, transcript]) == "tooLarge")
+        #expect(
+            rejection([["type": "resource_link", "mimeType": "video/mp4", "uri": "file:///movie"]]) == "unsupported")
+    }
+
+    @Test func codexToolImagesBecomeInlineArtworkOnce() {
+        let png = FakeServer.swatchPNG.base64EncodedString()
+        let block: JSONValue = ["type": "image", "data": .string(png), "mimeType": "image/png"]
+        let event: JSONValue = [
+            "sessionUpdate": "tool_call_update", "toolCallId": "t", "rawOutput": ["result": ["content": [block]]]
+        ]
+        let stub = URL(filePath: "/unused")
+        let adapter = CodexAdapter(
+            node: stub, script: stub, cli: InstalledCLI(path: stub, version: nil, source: "path"))
+        let exposed = adapter.presentingArtwork(in: event)
+        #expect(exposed["content"]?.arrayValue?.first?["content"] == block)
+        #expect(adapter.presentingArtwork(in: exposed) == exposed)
+        let generated: JSONValue = ["revisedPrompt": "design", "result": .string(png), "savedPath": "private"]
+        let masked = SecretMask.mask(generated, exact: [])
+        #expect(masked["result"] == "[media omitted]" && masked["savedPath"] == "[media omitted]")
+    }
+}

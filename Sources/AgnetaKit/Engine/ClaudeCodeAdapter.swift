@@ -23,7 +23,8 @@ public struct ClaudeCodeAdapter: EngineAdapter {
     public var capabilities: EngineCapabilities {
         // Instructions go in at session start (`_meta.systemPrompt`); fork is claude-agent-acp's own `session/fork`.
         EngineCapabilities(
-            steer: true, fork: true, instructionsBetweenTurns: false, processPerSession: true, cost: .turnEnd,
+            steer: true, fork: true, instructionsBetweenTurns: false, processPerSession: true, images: true,
+            cost: .turnEnd,
             runsOwnTools: true)
     }
 

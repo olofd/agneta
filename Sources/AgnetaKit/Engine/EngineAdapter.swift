@@ -35,6 +35,8 @@ public struct EngineCapabilities: Sendable, Equatable {
     public var instructionsBetweenTurns: Bool
     /// The engine's configuration is per process, so every session gets its own, configured at launch.
     public var processPerSession: Bool
+    /// Expected support for ACP image input. Each session also checks its actual handshake.
+    public var images: Bool
     /// When a turn's cost is known (CostReporting): as it runs, at its end, or never.
     public var cost: CostReporting
     /// Each model call's cost is known while the turn runs, so a cost limit can be enforced (`maxCostUSD`).
@@ -44,13 +46,15 @@ public struct EngineCapabilities: Sendable, Equatable {
     public var runsOwnTools: Bool
 
     public init(
-        steer: Bool, fork: Bool, instructionsBetweenTurns: Bool, processPerSession: Bool, cost: CostReporting = .live,
+        steer: Bool, fork: Bool, instructionsBetweenTurns: Bool, processPerSession: Bool, images: Bool = false,
+        cost: CostReporting = .live,
         runsOwnTools: Bool = false
     ) {
         self.steer = steer
         self.fork = fork
         self.instructionsBetweenTurns = instructionsBetweenTurns
         self.processPerSession = processPerSession
+        self.images = images
         self.cost = cost
         self.runsOwnTools = runsOwnTools
     }
@@ -204,6 +208,8 @@ extension UsageLedger {
 }
 
 extension EngineAdapter {
+    public func presentingArtwork(in update: JSONValue) -> JSONValue { update }
+
     public func prepareSession(_ engineSession: String) -> [EngineRequest] { [] }
     public func forkSession(
         _ engineSession: String, cwd: URL, servers: [JSONValue], policy: SessionPolicy, instructions: String?
@@ -273,6 +279,8 @@ public protocol EngineAdapter: Sendable {
     /// The running turn's id from an update: `.some(id)` while a turn runs, `.some(nil)` when the update
     /// says none runs, nil when the update doesn't say.
     func activeRun(in update: JSONValue) -> String??
+    /// Expose inline tool images as ACP content for both live and replayed updates.
+    func presentingArtwork(in update: JSONValue) -> JSONValue
 
     /// The tool behind a tool_call update: its name, its server (as the app named it), the model response.
     func toolIdentity(in update: JSONValue) -> (tool: String?, server: String?, message: String?)

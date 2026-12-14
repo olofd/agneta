@@ -64,6 +64,14 @@ The only third-party library linked in is [GRDB.swift](https://github.com/groue/
 - **Stopping** (Stop in the menu, `session/close`, an app disconnecting, Remove Access) cancels the turn and closes the session within 5 seconds, even when an engine is stuck or has stopped reading; the session ends whatever the engine answers.
 - **An engine that exits on its own** is retired at once (connection closed, broker grant revoked, recorded as stopped), and its sessions end with `stoppedBy: "engine"`; the next session on that account starts a fresh engine.
 
+### Media across the stack
+
+The app owns file selection, local preparation and display. Both clients build ordered ACP content blocks, enforce the outgoing frame limit and expose delivery receipts and inline artwork. The [wire contract](APP_PROTOCOL.md#media-and-artwork) also works without either SDK.
+
+`EngineCapabilities.images` supplies catalog information. `EngineSupervisor` records the actual engine handshake on each lease, including shared ones. Before admitting a turn, `PromptMedia` checks the original array, enforces one budget and translates marked blocks to labelled text and images. The router merges the resulting receipt into the reply alongside usage and typed results. The engine adapter exposes tool artwork in standard ACP updates on both live and replay paths. The trace masker omits recognized binary payloads, including on refused requests.
+
+No media server, temporary upload folder or new sandbox right is needed. A file written by an agent remains inside the agreed workspace. An app can display a file it controls or use an app tool to return inline bytes.
+
 ## Engines and processes
 
 The `EngineSupervisor` starts engines on demand and never replays work.

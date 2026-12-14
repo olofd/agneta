@@ -135,8 +135,18 @@ public final class SecretMask: @unchecked Sendable {
         case .array(let items): return .array(items.map { mask($0, exact: exact) })
         case .object(let fields):
             var masked: [String: JSONValue] = [:]
+            // Includes raw ACP frames, rejected requests, steering, replay and MCP content blocks.
+            let media =
+                ["image", "audio", "video"].contains(fields["type"]?.stringValue ?? "")
+                || fields["_meta"]?[PromptMedia.key] != nil || fields["mimeType"] != nil
+            // codex-acp also repeats a generated PNG as rawOutput.result.
+            let generated = fields["revisedPrompt"] != nil && fields["result"]?.stringValue != nil
             for (key, field) in fields {
-                if isSecretKey(key), case .string(let text) = field, !text.isEmpty {
+                if generated && (key == "result" || key == "savedPath") {
+                    masked[key] = .string("[media omitted]")
+                } else if (media && (key == "data" || key == "uri")) || (key == "blob" && fields["mimeType"] != nil) {
+                    masked[key] = .string("[media omitted]")
+                } else if isSecretKey(key), case .string(let text) = field, !text.isEmpty {
                     masked[key] = .string(replacement)
                 } else {
                     masked[key] = mask(field, exact: exact)

@@ -217,14 +217,22 @@ function renderRun(run, { ready, running, connected }) {
     let row = messages.children[index];
     if (!row) {
       row = document.createElement('article');
-      row.append(document.createElement('strong'), document.createElement('p'));
+      row.append(document.createElement('strong'), document.createElement('p'), document.createElement('div'));
       messages.append(row);
     }
-    const label = entry.role === 'tool' ? (entry.kind ?? 'tool') : { user: 'You', assistant: 'Agent', refusal: 'Agneta' }[entry.role];
+    const label = entry.role === 'tool' ? (entry.kind ?? 'tool') : { user: 'You', assistant: 'Agent', refusal: 'Agneta', artwork: 'Artwork' }[entry.role];
     row.className = entry.role === 'tool' ? `tool ${entry.status ?? 'pending'}` : entry.role;
     if (row.firstChild.textContent !== label) row.firstChild.textContent = label;
     const text = entry.role === 'tool' ? entry.title : entry.text;
-    if (row.lastChild.textContent !== text) row.lastChild.textContent = text;
+    if (row.children[1].textContent !== text) row.children[1].textContent = text;
+    const picture = row.children[2];
+    if (entry.imageURL && picture.dataset.src !== entry.imageURL) {
+      const img = document.createElement('img');
+      img.src = entry.imageURL;
+      img.alt = entry.text;
+      picture.replaceChildren(img);
+      picture.dataset.src = entry.imageURL;
+    } else if (!entry.imageURL && picture.firstChild) { picture.replaceChildren(); delete picture.dataset.src; }
   });
   if (nearBottom) thread.scrollTop = thread.scrollHeight;
 

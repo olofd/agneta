@@ -128,6 +128,21 @@ Codex (`codex app-server`), Agneta's own pinned copy unless the user chooses ano
 
 **Commands go through Agneta's broker.** Codex runs its own commands without asking and wraps each in its own `sandbox-exec`, which macOS won't nest inside Agneta's sandbox (measured: `sandbox_apply: Operation not permitted`). So Codex's own shell is off (`shell_tool`, `unified_exec`), and its commands run through Agneta's own MCP shell instead: `agneta-shell --mcp`, the `shell` tool of the `agneta` server (`mcp__agneta__shell`), set in the account's `config.toml`, under the session's command sandbox. The session's instructions say so. An app's tool server can't be named `agneta` or `codex_apps`.
 
+## Media support
+
+| Engine | Input evidence | Artwork evidence |
+| --- | --- | --- |
+| Goose | PNG and labelled samples reached a local test provider | Project Chat received a PNG from its MCP drawing tool |
+| OpenCode | PNG and labelled samples reached a local test provider | Use standard ACP image content when emitted |
+| Codex | GPT Luna identified the dominant colour of a synthetic PNG | The test tool's PNG came back under `rawOutput.result.content`. Agneta exposes those bytes as ACP tool content |
+| Claude Code | The adapter advertised image input in its handshake | Use standard ACP image content when emitted |
+
+Image input depends on the selected model. A local provider test establishes transport, and a handshake only establishes adapter support. Neither implies the model can generate artwork. For a repeatable demonstration use the [Project Chat drawing tool](../examples/project-chat/README.md).
+
+[ACP content](https://agentclientprotocol.com/protocol/v1/content) has optional audio and no dedicated video block. The tested Goose and OpenCode routes could complete a prompt while omitting its audio. The pinned Codex adapter discards audio. [Provider audio support](https://developers.openai.com/api/docs/guides/audio-chat-completions) alone cannot establish that an engine carries recordings. Agneta therefore accepts explicit transcripts and sampled frames and rejects originals. Enable a future native route only after testing the adapter, model and endpoint together.
+
+To repeat the manual Codex check, set `AGNETA_MEDIA_ACCOUNT_HOME` to an existing ChatGPT account folder under Agneta's `Accounts`, with the managed CLI installed in the corresponding `Runtimes`. Run `swift test --filter liveMediaRoundTrip`. This sends a synthetic swatch and uses plan allowance. The test requires a Luna option. With the variable unset it stays disabled.
+
 ## Adding an engine
 
 An engine is one type that implements `EngineAdapter`. Start from the closest existing adapter, and test it with the scenarios in `Tests/AgnetaKitTests` (`AppScenarioTests` is parameterized by engine). Declare what it can do in `capabilities` honestly: a feature the engine can't do is refused with `-32014`, never faked. Anything that would let the engine act outside the policy (a mode that stops asking, a tool outside the sandbox) is refused in the adapter.

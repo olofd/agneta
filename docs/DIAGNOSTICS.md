@@ -18,6 +18,8 @@ Two kinds of record stay apart:
 
 ## The task trace, `agneta/trace`
 
+For [media prompts](APP_PROTOCOL.md#media-and-artwork), inspect the receipt for the original block index, source, representation and frame time. Recognized inline data and media URIs in diagnostic JSON are replaced by `[media omitted]`, even when validation fails. A trace cannot reconstruct those pictures. Transcript text, captions and arbitrary text produced by a tool or model can still contain private information. Review before sharing.
+
 One JSON Lines file per task: `Traces/<task id>.jsonl` in Agneta's Application Support folder.
 
 Every line has these fields:

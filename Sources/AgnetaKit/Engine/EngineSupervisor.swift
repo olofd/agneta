@@ -19,6 +19,7 @@ public struct EngineLease: Sendable {
     public var startMs: Double? = nil
     /// The engine's `agentInfo` from `initialize` (name, version).
     public var engineInfo: JSONValue? = nil
+    public var acceptsImages = false
 }
 
 public protocol EngineSource: Sendable {
@@ -101,6 +102,7 @@ public actor EngineSupervisor: EngineSource {
         var workspace: URL?
         var stateRoot: URL
         var engineInfo: JSONValue?
+        var acceptsImages: Bool
         var engine: any EngineAdapter
         var temporary: [URL] = []
         /// Its account, and the account's setup generation when it started (`renew`).
@@ -348,7 +350,7 @@ public actor EngineSupervisor: EngineSource {
             holders[key, default: 0] += 1
             return EngineLease(
                 key: key, peer: existing.peer, pid: existing.process.pid, dedicated: dedicated, engine: existing.engine,
-                stateRoot: existing.stateRoot, engineInfo: existing.engineInfo)
+                stateRoot: existing.stateRoot, engineInfo: existing.engineInfo, acceptsImages: existing.acceptsImages)
         }
         // One start per key: a second session asking while the engine starts waits for it, so two sessions at
         // once never start two shared engines on one account's state.
@@ -606,16 +608,17 @@ public actor EngineSupervisor: EngineSource {
             await discard()
             throw RPCError(code: RPCError.internalError, message: "The engine's account was removed while it started")
         }
+        let images = initialized["agentCapabilities"]?["promptCapabilities"]?["image"]?.boolValue == true
         running[key] = Running(
             process: process, peer: peer, token: token, grant: grant, workspace: dedicated ? policy.workspace : nil,
-            stateRoot: launch.stateRoot, engineInfo: initialized["agentInfo"], engine: adapter,
+            stateRoot: launch.stateRoot, engineInfo: initialized["agentInfo"], acceptsImages: images, engine: adapter,
             temporary: launch.temporary + (tokenFile.map { [$0] } ?? []),
             account: account, generation: generation)
         let elapsed = ContinuousClock.now - spawned
         return EngineLease(
             key: key, peer: peer, pid: process.pid, dedicated: dedicated, engine: adapter, stateRoot: launch.stateRoot,
             startMs: Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15,
-            engineInfo: initialized["agentInfo"])
+            engineInfo: initialized["agentInfo"], acceptsImages: images)
     }
 
     /// An engine process exited by itself: it's retired at once (connection closed, broker grant revoked, recorded as

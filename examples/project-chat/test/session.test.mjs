@@ -63,3 +63,32 @@ test('streaming a reply sends just the appended text between view changes', asyn
   assert.ok(bytes < budget, `sent ${bytes} bytes for a final view of ${budget / 10} bytes`);
   assert.equal(deltas, count - 1);
 });
+
+test('chosen image is validated and sent as an ordered prompt, and artwork reaches the view', async (t) => {
+  const { drawCover } = await import('../project-tools.mjs');
+  const bytes = drawCover();
+  let received;
+  const behaviour = agnetaLike({ handlers: {
+    'session/prompt': (request, peer) => {
+      received = request.params.prompt;
+      peer.notify('session/update', { sessionId: request.params.sessionId, update: {
+        sessionUpdate: 'agent_message_chunk', content: { type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }
+      } });
+      return { result: { stopReason: 'end_turn' } };
+    }
+  } });
+  const server = await standIn(behaviour.answer);
+  const chat = new ProjectChat(server.port);
+  t.after(async () => { chat.disconnect(); await server.close(); });
+  await chat.connect();
+  await chat.send('Describe this', new Uint8Array(bytes));
+  assert.equal(received[0].text, 'Describe this');
+  assert.equal(received[1].type, 'image');
+  assert.equal(received[1].data, bytes.toString('base64'));
+  assert.ok(chat.view.messages.some(m => m.role === 'user' && m.imageURL?.startsWith('data:image/png;base64,')));
+  assert.ok(chat.view.messages.some(m => m.role === 'assistant' && m.imageURL?.startsWith('data:image/png;base64,')));
+  const count = chat.view.messages.length;
+  await chat.send('Invalid', new Uint8Array([1, 2, 3]));
+  assert.equal(chat.view.messages.length, count);
+  assert.match(chat.view.status, /PNG/);
+});

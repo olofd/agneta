@@ -120,10 +120,12 @@ public struct SessionCapabilities: Codable, Sendable, Equatable {
     public var fork: Bool
     public var instructionsBetweenTurns: Bool
     public var reportsCost: Bool
+    public var media: MediaCapabilities?
 
     public init(_ engine: any EngineAdapter) {
         let c = engine.capabilities
         self.engine = engine.id
+        media = MediaCapabilities(image: c.images)
         steer = c.steer
         fork = c.fork
         instructionsBetweenTurns = c.instructionsBetweenTurns

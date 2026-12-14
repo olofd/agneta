@@ -4,6 +4,10 @@ What leaves your Mac when an app runs a task through Agneta, what stays on it an
 
 ## What leaves your Mac
 
+**Pictures, speech and video.** A prompt can include the actual picture bytes, including any embedded metadata, selected video frames or an explicit transcript. The engine and provider receive those blocks. An app tool's artwork can also go to the model. The Swift helpers sample movies locally and can transcribe a recording with an installed speech model. Agneta never silently sends a recording to a separate transcription service. Check the app's own preparation and retention policy.
+
+Agneta omits recognized inline media bytes from new diagnostic traces. Transcripts, descriptions and tool text are ordinary conversation content. Engines can retain the original blocks in their own session history, and a consuming app can keep its own copy. Updating does not scrub earlier traces.
+
 | What | Where it goes | Why |
 | --- | --- | --- |
 | The task's prompts and instructions, the conversation so far, and what its tools returned (including the files an engine read) | Your AI provider (OpenAI or Anthropic), through the engine, over HTTPS | That is how the model sees the task |

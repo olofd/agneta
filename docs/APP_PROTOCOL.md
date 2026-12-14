@@ -160,7 +160,7 @@ What the user allows an app is two lists: the **providers** (each an account: a 
 ```
 
 - **`providers`:** each provider the app may use. `engines` are those its tasks there may run on now or after a download, the default first (`defaultEngine`: the provider's default in Agneta's settings when allowed, else the first allowed). A paused provider starts nothing new (**Pause**, under [Turns](#turns)); one that `needsSignIn` waits for the user in Agneta. `uncontained` lists the engines here whose own tools Agneta's policy doesn't confine: Goose on a Claude plan runs Claude Code as its model, with all of Claude Code's own tools and the claude.ai account's connectors, as in a terminal. Agneta still keeps that engine to the session's folders, but not to the policy's tool, network or approval rules, so it provides developer access only: a contained task on it is refused. Offer it as a choice, and say so to your users where they pick an engine. `sandboxLevels` gives, for each engine, the modes it can provide here ([Sandbox](#sandbox)).
-- **`engines`:** each engine the app may use, with its `state` on this Mac: `ready` (with its `capabilities`, as in [the session result](#the-result)), `downloading` (`received`, `total`), `downloadable` (`size`: it downloads when first needed), `failed` (`reason`; asking for it tries again) or `unavailable` (`reason`, such as "Install Codex 0.166 or later").
+- **`engines`:** each engine the app may use, with its `state` on this Mac: `ready` (with its `capabilities`, as in [the session result](#the-result)), `downloading` (`received`, `total`), `downloadable` (`size`: it downloads when first needed), `failed` (`reason`; asking for it tries again) or `unavailable` (`reason`, such as "Install Codex 0.172 or later").
 - **`allowedEngines`:** `"all"` (including engines Agneta adds later) or the engine ids the user ticked.
 - **`scope`** and **`workspace`:** what the user allowed, and the app's own workspace within it.
 - **`limits`:** the limits the user set for the app, and where it stands ([Limits the user sets](#limits-the-user-sets)). Absent when there are none. A provider's `uncounted` lists engines its tasks can't use while a spending limit counts that provider.
@@ -178,6 +178,7 @@ What the user allows an app is two lists: the **providers** (each an account: a 
 | `agneta/appTools` | The app's MCP tools in the model's context from the first request, on every engine ([`agneta/appTools`](#agnetaapptools)) |
 | `agneta/result` | A value checked against the app's JSON Schema, from a turn ([Structured results](#structured-results)) |
 | `agneta/steer` | `agneta/steer` during a turn |
+| `agneta/media` | [Media and artwork](#media-and-artwork), with per-session input capabilities, marked transcripts, sampled frames, indexed validation errors and delivery receipts |
 | `agneta/usage` | Each prompt result's usage: model calls, tokens, cost, and what the numbers mean |
 | `agneta/limit` | Which limit stopped a turn: the policy's, or one the user set for the app |
 | `agneta/queue` | `agneta/queued` when a turn waits for room, and what for |
@@ -430,6 +431,9 @@ Features differ by engine on purpose. Each engine's extras are offered where it 
 
 | | Goose | OpenCode | Claude Code | Codex |
 | --- | --- | --- | --- | --- |
+| [Images and sampled frames](#media-and-artwork) | Check `media.image` | Check `media.image` | Check `media.image` | Check `media.image` |
+| [Speech transcripts](#media-and-artwork) | Yes | Yes | Yes | Yes |
+| Original audio or video | No | No | No | No |
 | Steering | Yes | Yes | Yes | Yes |
 | Instructions between turns | Yes | No | No | No |
 | Fork | Yes | Yes | Yes | Yes |
@@ -450,9 +454,46 @@ A session's settings are the engine's own ACP config options, in `session/new`'s
 - **The user's defaults come first.** Where the user chose a default model or effort for the provider (Settings → Providers → Model and Effort), a new session already has it: `configOptions` in the result shows it as current. A loaded or forked session keeps what it had. The app can still set its own.
 - Changing provider or engine means a new session.
 
+## Media and artwork
+
+Check `initialize` for `agneta/media` in `_meta.agneta.extensions`. The top-level ACP `promptCapabilities` describes the host. The catalog describes each ready adapter. Use `_meta.agneta.capabilities.media` from the **session** response for that engine's actual connection. The image flag reflects its ACP handshake. A selected model may impose tighter limits or lack vision.
+
+```json
+{
+  "image": true, "audio": false, "video": false,
+  "transcript": true, "videoFrame": true,
+  "imageTypes": ["image/png", "image/jpeg", "image/webp", "image/gif"],
+  "maxImages": 8, "maxBytes": 8388608
+}
+```
+
+Send ordered ACP blocks in `session/prompt`. The example uses a complete 1×1 PNG. A plain picture uses the same image block without the marker. The transcript can come from audio or video. Use the actual frame time in nonnegative integer milliseconds.
+
+```json
+{
+  "sessionId": "s1",
+  "prompt": [
+    {"type":"text","text":"Compare the narration with the still."},
+    {"type":"text","text":"The light is on.","_meta":{"agneta/media":{"source":"video","representation":"transcript"}}},
+    {"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=","_meta":{"agneta/media":{"source":"video","representation":"frame","atMs":450}}}
+  ]
+}
+```
+
+- **Pictures** use canonical base64 without a data URL prefix. Agneta checks the format signature against the MIME type and discards an image `uri`. Full decoding happens downstream. Count frames as images. The combined budget counts decoded picture bytes and UTF-8 bytes of marked transcripts. The entire JSON-RPC frame, including base64 and text, must fit in 16 MiB.
+- **Speech and movies** require explicit preparation by the app. For audio use `{"source":"audio","representation":"transcript"}` on a nonempty text block. Agneta labels transcripts and inserts a timestamp label immediately before each still, then strips the markers. Show users what will be sent. A transcript omits sound and tone. Stills omit motion between samples. No automatic transcription service, upload of originals, model change or extra folder permission is involved.
+- **Delivery** is reported on the prompt reply. For this example `_meta["agneta/media"]` is `[{"index":1,"source":"video","representation":"transcript"},{"index":2,"source":"video","representation":"frame","atMs":450}]`. Plain images have source and representation `image`. Indices start at zero in the original array. A receipt records what Agneta forwarded to the engine. It cannot certify what a model perceived. Text-only replies have no receipt. Structured results use the same path.
+- **Failures** reject the entire prompt before admission. `-32602` covers `invalidMarker`, `invalidTranscript`, `invalidFrame`, `invalidImage`, `tooManyImages` and `tooLarge`. `-32014` covers `unsupported` (including original audio, video, media resources or an engine without image input) and `steering`. Send media on the next turn. Use `data.agneta.media`, for example `{"index":2,"reason":"invalidImage"}`, to highlight the attachment. Oversized transport frames can fail before parsing. On an older host, disable marked media and receipts. Ordinary ACP images still work when advertised.
+
+### Receiving artwork
+
+An assistant can send an ACP image in `agent_message_chunk.content`. A tool can return MCP `content` containing text and image blocks. Read `tool_call` and `tool_call_update` entries of the form `{"type":"content","content":{"type":"image","mimeType":"image/png","data":"…"}}`. Agneta moves Codex MCP image bytes from `rawOutput.result.content` into this standard form. Use the same rendering path for replayed updates. Engines differ in what they retain on reload, so save artwork your app needs.
+
+The [Swift](../clients/swift/README.md#media-and-artwork) and [TypeScript](../clients/typescript/README.md#media-and-artwork) clients collect inline raster images in `result.artwork`, including the tool call ID where available. Ignore user echoes, reasoning, untrusted links and paths. For disk output, give the user a file picker or have your own tool return the chosen file's bytes. Only open a file inside storage your app controls or the user selected. Never resolve a path from assistant text, a tool argument or a URL automatically. The [Project Chat example](../examples/project-chat/README.md) includes a local drawing tool that works without an image generation service.
+
 ## Turns
 
-`session/prompt {"sessionId", "prompt": [content blocks]}`. Text and images are supported in prompts and in MCP tool results.
+`session/prompt {"sessionId", "prompt": [content blocks]}`. See [Media and artwork](#media-and-artwork) for input formats, preparation, validation and image replies.
 
 While the turn runs, the engine's `session/update` notifications arrive unchanged, with Agneta's session id:
 - `agent_message_chunk` and `agent_thought_chunk`;
@@ -512,7 +553,7 @@ The result:
 
 **Provider limits.** The engine first retries a provider's 429 itself. If the limit holds, the turn fails with the engine's error, and Agneta adds `data.agneta.rateLimited {"account", "message", "resetsAt"}`. It also sends `agneta/rateLimited` with the same fields and the `sessionId`, and Agneta's menu marks the account. `resetsAt` (UTC) is read from the provider's own words, such as "try again in 20s" or "resets 3pm", and is null when they give none. Retry after it, or use another account.
 
-**Signed out.** When the engine says the account isn't signed in, the error keeps the engine's code (usually `-32000`, ACP's `auth_required`) and gains `data.agneta.needsSignIn: "<account id>"`. Agneta's menu asks the user to sign in again; tell the user to open Agneta.
+**Signed out.** When the engine says the account isn't signed in, the error keeps the engine's code (usually `-32000`, ACP's `auth_required`) and gains `data.agneta.needsSignIn: "<account id>"`. Ask the user to open Agneta. The menu offers plan sign-in or directs API-key accounts to Settings → Providers → Replace API Key. Replacement keeps the account ID and grants. Reopen existing sessions to pick up the new key.
 
 **A Claude plan's login** is renewed by Claude Code itself, which can't save a renewed login inside its sandbox. So Agneta has Claude Code renew it outside any sandbox before a task starts on the account and every few minutes while tasks run there ([ENGINES.md](ENGINES.md)). A login that can't be renewed is signed out: a new task on it fails with `-32000` and `needsSignIn`, before its engine starts. A turn whose login ran out before Agneta could renew it (a Mac that slept) fails with Claude Code's words and "Agneta renewed the login outside the sandbox: send the prompt again": send it again.
 

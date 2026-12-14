@@ -28,7 +28,7 @@ import Testing
             return true
         }
         _ = try await client.connect()
-        let result = try await client.ask("Extract invoice", schema: invoice, as: Invoice.self)
+        let result = try await client.ask([.text("Extract invoice")], schema: invoice, as: Invoice.self)
         #expect(result.value == Invoice(number: "A1", total: 12.5))
         #expect(result.report.attempts == 1)
         #expect(

@@ -344,7 +344,7 @@ extension Router {
     ) -> JSONValue {
         var agneta: [String: JSONValue] = [
             "account": .string(plan.account), "dedicatedEngine": .bool(lease.dedicated),
-            "capabilities": Self.capabilities(lease.engine), "sandbox": .string(plan.sandbox.rawValue),
+            "capabilities": Self.capabilities(lease), "sandbox": .string(plan.sandbox.rawValue),
             "appTools": Self.appTools(plan.policy, engine: lease.engine, kind: accounts[plan.account]?.kind),
             "builtins": Self.builtins(
                 plan.policy, engine: lease.engine, kind: accounts[plan.account]?.kind, dedicated: lease.dedicated)

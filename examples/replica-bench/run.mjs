@@ -1,6 +1,7 @@
 // One run: a fresh workspace, gateway, tool server and Agneta session, the turns sent to it, and the evidence the
 // app gathers while they run. Each scenario × engine × policy is one run, so nothing one run did (a file, a running
 // job, a warm cache) reaches the next. The headless runner and the window both drive this class.
+import { imageDataURL } from '@agneta-ai/client';
 import { toolchainEnvironment, toolchainFolders } from './toolchain.mjs';
 import { EventEmitter } from 'node:events';
 import { readFile, stat } from 'node:fs/promises';
@@ -77,7 +78,16 @@ function outputOf(update) {
     if (block?.content?.type === 'text') parts.push(block.content.text);
     else if (block?.type === 'diff') parts.push(`diff ${block.path ?? ''}`);
   }
-  if (update.rawOutput !== undefined) parts.push(asText(update.rawOutput));
+  if (update.rawOutput !== undefined) {
+    const raw = typeof update.rawOutput === 'object' && update.rawOutput !== null
+      ? JSON.stringify(update.rawOutput, (_key, value) => {
+        if (value?.type === 'image') return '[image]';
+        if (value?.revisedPrompt !== undefined && typeof value?.result === 'string') return '[generated artwork]';
+        return value;
+      })
+      : asText(update.rawOutput);
+    parts.push(raw);
+  }
   return parts.join('\n');
 }
 
@@ -276,6 +286,11 @@ export class BenchRun extends EventEmitter {
     try {
       // The reply streams through the session's events (#update); the result says how the turn ended.
       const result = await this.#session.prompt(text, { timeout: ms + 180_000 });
+      // Only SDK-validated inline artwork enters the view; it is deliberately absent from evidence and reports.
+      for (const artwork of result?.artwork ?? []) {
+        const imageURL = imageDataURL({ type: 'image', data: artwork.data, mimeType: artwork.mimeType });
+        if (imageURL) this.transcript.push({ role: 'artwork', text: artwork.source === 'tool' ? 'Tool artwork' : 'Agent artwork', imageURL });
+      }
       turn.stopReason = result?.stopReason ?? null;
       turn.usage = result?.usage ?? null;
       turn.limit = result?.limit ?? null;

@@ -56,6 +56,10 @@ extension Router {
         guard let engineSession = params?["sessionId"]?.stringValue, let id = byEngine[key(lease, engineSession)],
             let session = sessions[id], let app = apps[session.app]
         else { return }
+        var params = params
+        if method == "session/update", let update = params?["update"] {
+            params = params?.setting("update", to: session.lease.engine.presentingArtwork(in: update))
+        }
         if let update = params?["update"], update["sessionUpdate"]?.stringValue == "usage_update" {
             let cost: Double? =
                 switch update["cost"]?["amount"] {

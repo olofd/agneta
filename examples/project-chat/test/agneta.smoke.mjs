@@ -138,6 +138,10 @@ test('Project Chat pairs, reads a brief, stages a draft, and stops a turn', { ti
   assert.ok(chat.view.messages.some(({ role, text }) => role === 'tool' && text === 'Read the project brief'));
   assert.ok(chat.view.messages.some(({ role, text }) => role === 'assistant' && text.includes('Field Notes')));
 
+  await chat.send('CALL project__draw_cover {"palette":"dusk"}');
+  assert.ok(chat.view.messages.some(({ role, imageURL }) => role === 'tool' && imageURL?.startsWith('data:image/png;base64,')),
+    'The artwork should reach the view through the real engine.');
+
   const draft = 'Offline search and PDF export are ready.';
   await chat.send(`CALL project__propose_note ${JSON.stringify({ text: draft })}`);
   assert.equal(chat.view.draft, draft);

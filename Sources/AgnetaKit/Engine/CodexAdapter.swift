@@ -24,7 +24,8 @@ public struct CodexAdapter: EngineAdapter {
     public var displayName: String { "Codex" }
     public var capabilities: EngineCapabilities {
         EngineCapabilities(
-            steer: true, fork: true, instructionsBetweenTurns: false, processPerSession: true, cost: .none,
+            steer: true, fork: true, instructionsBetweenTurns: false, processPerSession: true, images: true,
+            cost: .none,
             runsOwnTools: true)
     }
 
@@ -304,6 +305,30 @@ public struct CodexAdapter: EngineAdapter {
 
     public func steerResult(_ result: JSONValue) -> (accepted: Bool, run: String?) {
         (result["outcome"]?.stringValue.map { $0 != "promptRequired" } ?? true, nil)
+    }
+
+    // codex-acp exposes MCP results under rawOutput. Move image bytes to standard content so
+    // consumers need no adapter-specific parser and the update doesn't double in size.
+    public func presentingArtwork(in update: JSONValue) -> JSONValue {
+        guard update["sessionUpdate"] == "tool_call_update" || update["sessionUpdate"] == "tool_call",
+            let output = update["rawOutput"], let result = output["result"],
+            let blocks = result["content"]?.arrayValue
+        else { return update }
+        var content = update["content"]?.arrayValue ?? []
+        var changed = false
+        let raw = blocks.map { block -> JSONValue in
+            guard block["type"] == "image", let data = block["data"]?.stringValue, !data.isEmpty,
+                block["mimeType"]?.stringValue != nil
+            else { return block }
+            if !content.contains(where: { $0["content"]?["data"] == block["data"] }) {
+                content.append(["type": "content", "content": block.setting("uri", to: nil)])
+            }
+            changed = true
+            return block.setting("data", to: nil)
+        }
+        guard changed else { return update }
+        return update.setting("content", to: .array(content))
+            .setting("rawOutput", to: output.setting("result", to: result.setting("content", to: .array(raw))))
     }
 
     public func activeRun(in update: JSONValue) -> String?? { nil }

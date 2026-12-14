@@ -134,6 +134,7 @@ export interface PairingWaitParams {
 
 /** What a session on an engine can do beyond plain ACP. */
 export interface SessionCapabilities {
+  media?: import('./media.js').MediaCapabilities;
   engine: EngineId;
   /** `agneta/steer` works. */
   steer: boolean;
@@ -457,7 +458,7 @@ export interface PromptResult {
   sessionId?: string;
   stopReason: StopReason;
   usage?: Usage;
-  _meta?: { 'agneta/usage'?: AgnetaUsage; 'agneta/limit'?: LimitHit; 'agneta/result'?: StructuredResult; [key: string]: unknown };
+  _meta?: { 'agneta/media'?: import('./media.js').MediaDelivery[]; 'agneta/usage'?: AgnetaUsage; 'agneta/limit'?: LimitHit; 'agneta/result'?: StructuredResult; [key: string]: unknown };
   [key: string]: unknown;
 }
 

@@ -79,6 +79,15 @@ import Testing
             #expect(reply.usage?.modelCalls == 1)
             let toolReply = try await session.prompt(#"CALL test__echo {"text":"hi"}"#).result
             #expect(toolReply.toolCalls.contains { $0.status == "completed" })
+            #expect(session.capabilities.media?.image == true)
+            let artwork = try await session.prompt(#"CALL test__swatch {}"#).result.artwork
+            let swatch = try #require(artwork.first)
+            #expect(swatch.source == .tool && swatch.thumbnail() != nil)
+            let mixed = try await session.prompt([
+                .text("Check the attached samples"), .image(swatch.data),
+                .transcript("Welcome"), .videoFrame(swatch.data, atMs: 200)
+            ]).result
+            #expect(mixed.media.map(\.representation) == ["image", "transcript", "frame"])
             if let model = session.model?.currentValue {
                 _ = try await session.setConfigOption(session.model!.id, value: model)
             }

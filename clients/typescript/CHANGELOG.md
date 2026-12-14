@@ -2,6 +2,10 @@
 
 Notable changes to `@agneta-ai/client`, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, a minor version may change the API, and each change says how. Agneta's own changes are in [its changelog](https://github.com/olofd/agneta/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+- Added `image`, `transcript`, `videoFrame`, `artworkFrom`, `imageDataURL` and the Node helper `readImageFile`. Sessions expose media capabilities, turns collect artwork, and prompt replies report media delivery. Oversized requests fail locally.
+
 ## 0.4.0 (2026-12-10)
 
 - `Policy.deniedPatterns` passes path patterns to the macOS sandbox. Requires Agneta 0.11.0 or a build that advertises `policy.deniedPatterns` in `initialize`.

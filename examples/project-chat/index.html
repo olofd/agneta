@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
   <title>Project Chat</title>
   <link rel="stylesheet" href="styles.css">
   <script defer src="renderer.js"></script>
@@ -58,12 +58,19 @@
             data-prompt="Read the project brief. What is ready to announce?">What’s ready to announce?</button>
           <button class="quiet"
             data-prompt="Read the project brief, then draft a short release announcement and propose it as a note.">Draft a release announcement</button>
+          <button class="quiet" data-prompt="Use draw_cover to create a landscape cover for Field Notes in the dusk palette.">Draw a landscape cover</button>
         </div>
         <div class="composer-options">
           <label class="picker" id="model-picker" hidden>Model <select id="model"></select></label>
           <label class="picker" id="effort-picker" hidden>Effort <select id="effort"></select></label>
         </div>
+        <div id="image-preview" class="image-preview" hidden>
+          <img id="preview" alt="Selected image preview">
+          <span id="image-name"></span>
+          <button class="quiet" id="remove-image" type="button">Remove image</button>
+        </div>
         <form id="form">
+          <label class="quiet image-picker">Add image<input id="image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" class="sr-only"></label>
           <label class="sr-only" for="prompt">Message</label>
           <input id="prompt" maxlength="4000" placeholder="Ask about the project…" autocomplete="off">
           <button id="send" type="submit" disabled>Send</button>
