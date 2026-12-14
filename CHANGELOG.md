@@ -2,16 +2,23 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
-## Unreleased
+## 0.12.0 (2026-12-14)
 
-- Added `agneta/media`, session capabilities, ordered image prompts, labelled speech transcripts and sampled video frames, validation errors and delivery receipts. Unsupported recordings now fail before a turn starts. New traces omit recognized media payloads.
-- Added Swift and TypeScript helpers for inline agent and tool artwork. Project Chat can send an image and display the result of a local drawing tool.
-- Reuse an unchanged, verified Codex runtime across repackaged releases. Download the missing component, respect an explicit supported external CLI selection and keep failed downloads available for retry.
-- Save plan accounts before reporting sign-in success. API keys can be replaced without removing app access. Long menu bar panels scroll with the actions still visible.
+**For you**
 
+- Agneta reuses a verified Codex runtime when a release only repackages the same components. Downloads now follow the missing component, respect your choice of an external Codex install and wait for you to retry after a failure.
+- Replace an API key in Settings → Providers without removing the account or its app access. Close the provider’s sessions before replacing the key. A plan sign-in now reports success only after Agneta saves the account.
+- On a verified app’s first pairing, Return chooses **Always Allow**. Choose **Allow Once** for a single connection. Unverified apps and requests to replace saved access require an explicit choice.
+- Long menu bar panels scroll while Settings and Activity remain accessible.
+
+**For apps**
+
+- Send pictures, transcripts and sampled video frames with [`agneta/media`](https://github.com/olofd/agneta/blob/v0.12.0/docs/APP_PROTOCOL.md#media-and-artwork). Check the session’s capabilities, handle validation errors by attachment index and read delivery receipts. Agneta rejects original recordings before the turn starts. New diagnostic traces omit recognized media payloads.
+- Display inline images from assistant messages and tools with the Swift and TypeScript clients. Try the drawing tool in Project Chat and the residual plot in Replica Bench. The Swift client can extract movie frames and transcribe speech with an installed language model on macOS 26.
+- Apps can use `deniedPatterns` to exclude matching paths from the session’s filesystem access. This version includes the changes from the unpublished 0.11.0 build.
 - Fixed a Codex adapter issue that could reject structured responses and app tools when an approval request identified the tool call only by ID.
 
-## 0.11.0 (2026-12-10)
+## 0.11.0 (2026-12-10, unpublished)
 
 **For you**
 
@@ -19,7 +26,7 @@ Notable changes to Agneta, newest first. Versions follow [semantic versioning](h
 
 **For apps**
 
-- `agneta/policy` accepts `deniedPatterns` for filesystem access. Apps can keep matching paths, such as other project packages, out of a session even when they are created later. Check `policy.deniedPatterns` in `initialize` before sending the field. The Swift client and TypeScript client 0.4.0 expose the field. [App protocol](https://github.com/olofd/agneta/blob/v0.11.0/docs/APP_PROTOCOL.md#agnetapolicy)
+- `agneta/policy` accepts `deniedPatterns` for filesystem access. Apps can keep matching paths, such as other project packages, out of a session even when they are created later. Check `policy.deniedPatterns` in `initialize` before sending the field. The Swift client and TypeScript client 0.5.0 expose the field. [App protocol](https://github.com/olofd/agneta/blob/v0.11.0/docs/APP_PROTOCOL.md#agnetapolicy)
 
 ## 0.10.1 (2026-12-08)
 
