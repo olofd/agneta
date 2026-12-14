@@ -2,6 +2,11 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
+## Unreleased
+
+- Swift and TypeScript apps can start Agneta in the background without opening its panel and ask it to quit if idle when they leave. A manually opened Agneta stays running.
+- The menu sizes its cards before showing the first frame.
+
 ## 0.12.0 (2026-12-14)
 
 **For you**

@@ -235,7 +235,7 @@ export interface InitializeParams {
 
 /** Agneta's extensions, listed in `initialize`. */
 export type AgnetaExtension =
-  | 'agneta/policy' | 'agneta/access' | 'agneta/catalog' | 'agneta/setup' | 'agneta/task' | 'agneta/instructions'
+  | 'agneta/policy' | 'agneta/leave' | 'agneta/access' | 'agneta/catalog' | 'agneta/setup' | 'agneta/task' | 'agneta/instructions'
   | 'agneta/steer' | 'agneta/usage' | 'agneta/limit' | 'agneta/queue' | 'agneta/fork' | 'agneta/rateLimited' | 'agneta/trace'
   | 'agneta/appLimits' | 'agneta/appTools' | 'agneta/result' | 'agneta/requestAccess'
   | (string & {});
@@ -743,6 +743,7 @@ export interface AgnetaRequests {
   'agneta/setup': { params: SetupParams; result: { shown: boolean } };
   'agneta/pair': { params: PairParams; result: PairResult };
   'initialize': { params: InitializeParams; result: InitializeResult };
+  'agneta/leave': { params: { ifIdle: 'stay' | 'quit' }; result: Record<string, never> };
   'agneta/access': { params: Record<string, never>; result: Access };
   'agneta/requestAccess': { params: RequestAccessParams; result: RequestAccessResult };
   'session/new': { params: NewSessionParams; result: SessionResult };

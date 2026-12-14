@@ -1679,6 +1679,40 @@ actor FakeEngines: EngineSource {
         }
     }
 
+    @Test func leaveIsAdvisoryAndOnlyForTheLastPairedConnection() async throws {
+        let stack = try await Stack.start(port: 47689)
+        defer { stack.stop() }
+        let requests = OSAllocatedUnfairLock(initialState: 0)
+        await stack.router.observe { event in
+            if case .quitIfIdle = event { requests.withLock { $0 += 1 } }
+        }
+        let first = AppClient(port: stack.port), last = AppClient(port: stack.port)
+        defer { first.close(); last.close() }
+        await #expect(throws: RPCError.self) {
+            _ = try await first.request("agneta/leave", ["ifIdle": "quit"])
+        }
+        try await first.pairAndInitialize("First")
+        try await last.pairAndInitialize("Last")
+        await #expect(throws: RPCError.self) {
+            _ = try await first.request("agneta/leave", ["ifIdle": "force"])
+        }
+        _ = try await first.request("agneta/leave", ["ifIdle": "quit"])
+        first.close()
+        for _ in 0..<200 {
+            if await stack.router.apps.count == 1 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await stack.router.apps.count == 1)
+        _ = try await last.request("agneta/leave", ["ifIdle": "quit"])
+        #expect(requests.withLock { $0 } == 0)
+        last.close()
+        for _ in 0..<200 {
+            if requests.withLock({ $0 }) > 0 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(requests.withLock { $0 } == 1)
+    }
+
     /// Reset's shutdown closes every app connection, paired or not, and the router answers nothing more.
     @Test func shutdownClosesEveryConnection() async throws {
         let stack = try await Stack.start(port: 47603)

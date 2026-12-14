@@ -11,32 +11,16 @@ struct PanelView: View {
     var resized: () -> Void = {}
     var maxPanelHeight: CGFloat = NSScreen.main?.visibleFrame.height ?? 800
     @State private var confirmStop: AppModel.Task?
-    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            ScrollView {
-                GlassGroup(spacing: 12) {
-                    VStack(spacing: 12) {
-                        if let problem = model.attentionMessage { attention(problem) }
-                        if let update = updateMessage { notice(update) }
-                        if let answer = recentToolAnswer { notice(answer, icon: "hammer.circle.fill") }
-                        ForEach(model.library.downloads.values.sorted { $0.engine < $1.engine }, id: \.engine) {
-                            download in
-                            downloadCard(download)
-                        }
-                        if !model.tasks.isEmpty { tasksCard }
-                        accountsCard
-                    }
-                }
-                .background(
-                    GeometryReader { proxy in
-                        Color.clear.onAppear { contentHeight = proxy.size.height }
-                            .onChange(of: proxy.size.height) { _, height in contentHeight = height }
-                    })
+            // Size the first frame from the cards. A post-appearance measurement first showed an empty viewport.
+            ViewThatFits(in: .vertical) {
+                cards.fixedSize(horizontal: false, vertical: true)
+                ScrollView { cards }.frame(height: viewport)
             }
-            .frame(height: min(contentHeight, max(100, maxPanelHeight - 130)))
+            .frame(maxHeight: viewport)
             footer
         }
         .padding(14)
@@ -57,6 +41,24 @@ struct PanelView: View {
         } message: {
             if let task = confirmStop {
                 Text("It has run for \(task.started.elapsed). \(task.stopWarning ?? "The app keeps the work so far.")")
+            }
+        }
+    }
+
+    private var viewport: CGFloat { max(100, maxPanelHeight - 130) }
+
+    private var cards: some View {
+        GlassGroup(spacing: 12) {
+            VStack(spacing: 12) {
+                if let problem = model.attentionMessage { attention(problem) }
+                if let update = updateMessage { notice(update) }
+                if let answer = recentToolAnswer { notice(answer, icon: "hammer.circle.fill") }
+                ForEach(model.library.downloads.values.sorted { $0.engine < $1.engine }, id: \.engine) {
+                    download in
+                    downloadCard(download)
+                }
+                if !model.tasks.isEmpty { tasksCard }
+                accountsCard
             }
         }
     }

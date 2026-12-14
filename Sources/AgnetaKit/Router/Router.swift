@@ -122,6 +122,8 @@ public actor Router {
         case planUsage(account: String, limits: JSONValue)
         /// The app behind a pairing request still waiting for the user went away: stop asking.
         case pairingWithdrawn(UUID)
+        /// The last client left and invited a background host to quit if idle.
+        case quitIfIdle
         /// A task asked for an engine that isn't here yet but can be downloaded (or failed to): the host downloads it.
         case engineWanted(String)
         /// What an engine offered on an account when a session opened (its config options: models, efforts), for
@@ -211,6 +213,7 @@ public actor Router {
         var peer: RPCPeer
         var grant: Grant?
         var revoked = false
+        var quitIfIdle = false
         /// The connection's ports (the app's, Agneta's), to find the processes holding it (ToolReach).
         var ports: (client: Int, server: Int)?
         /// Closes the connection itself, not only the peer: a closed peer on a live socket would leave

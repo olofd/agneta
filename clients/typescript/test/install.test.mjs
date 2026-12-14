@@ -369,3 +369,30 @@ test('waiting for Agneta while something else opens the connection leaves one so
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(agneta.peers.length, 1);
 });
+
+test('background launch requires the guide and a saved token for quiet restore, separate from presentation', async (t) => {
+  const port = await freePort();
+  const env = environment({ handler: installed });
+  const launched = [];
+  env.openInBackground = async (build) => {
+    launched.push(build);
+    const host = await standIn(agnetaLike().answer, { port });
+    t.after(() => host.close());
+    return true;
+  };
+  const tokens = memoryTokenStore();
+  const app = client(t, port, env, { tokens });
+  const options = { launch: 'background', pair: 'never' };
+  const asked = [];
+  await assert.rejects(app.connect({ ...options, guide: yes(asked) }), NotRunningError);
+  await tokens.save('kept-token');
+  await assert.rejects(app.connect(options), NotRunningError);
+  assert.deepEqual(launched, []);
+  await app.connect({ ...options, guide: yes(asked) });
+  assert.deepEqual(asked.map(q => q.kind), ['open']);
+  assert.deepEqual(launched, ['release']);
+  assert.deepEqual(env.opened, []);
+  await app.openAgneta();
+  assert.deepEqual(env.opened, ['agneta://open']);
+  app.close();
+});

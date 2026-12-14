@@ -80,6 +80,24 @@ try await client.connect(connect)
 
 The library never opens Agneta or a browser automatically without this agreement. `openAgneta()` and `openInstallPage()` are explicit actions for your own user-initiated buttons. `presence()` inspects availability, and `waitForAgneta()` waits for a running host. Installation has no deadline; waiting after opening defaults to five minutes. Cancel the calling task to stop waiting. `minimumVersion` in `ClientOptions` checks installed and connected versions; development builds are exempt.
 
+### Background launch and departure
+
+When the user chose to reconnect at startup, try this once. Offer a Connect action if their token is missing or revoked.
+
+```swift
+var restore = ConnectOptions(pair: .never)
+restore.launch = .background
+restore.guide = { $0.kind == .open }
+_ = try await client.connect(restore)
+
+// At application shutdown, after closing any other clients
+await client.leave(ifIdle: .quit)
+```
+
+`await client.openAgneta(launch: .background)` starts Agneta separately without activation. The default launch is foreground. Custom environments implement `openInBackground` for quiet launch. Never auto-open on a later socket drop. Setup and approval remain visible when requested.
+
+`leave()` defaults to staying open. A quit request is advisory and waits up to 750 ms for acknowledgement. Agneta checks for other clients, work and windows on disconnect. An independently opened host stays open. Older hosts just disconnect. See [the lifecycle contract](../../docs/APP_PROTOCOL.md#background-launch-and-departure).
+
 For Agneta Dev use `build: .dev` (47331); releases use 47321. `ClientOptions.url` selects an isolated host; guided installation is disabled for a custom URL. `catalog()` works before pairing, `setup(kind:)` shows Agneta's provider window, and `waitForProvider(kind:timeout:)` waits for it. `ConnectOptions.setup` combines those before pairing. `ClientOptions.environment` can replace native discovery and opening.
 
 ## Sessions, policy and tools

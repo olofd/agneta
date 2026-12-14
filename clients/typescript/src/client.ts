@@ -158,6 +158,8 @@ export interface ConnectOptions {
    * only to open Agneta, and only when a token is kept (someone who has used the app before).
    */
   guide?: Guide;
+  /** How to open an installed, compatible Agneta after guide approves it. Defaults to foreground. */
+  launch?: 'foreground' | 'background';
   /** Each step, as the `progress` event. */
   onProgress?: (progress: ConnectProgress) => void;
   signal?: AbortSignal;
@@ -432,7 +434,8 @@ export class AgnetaClient extends Emitter<ClientEvents> {
       if (!await this.#ask(guide, this.#question('open'), signal)) throw new DeclinedError('open');
     }
     stopIfAborted(signal);
-    if (!await this.openAgneta()) throw notRunning;
+    const background = options.launch === 'background' && !this.#flow?.updateAsked;
+    if (!await this.openAgneta(background ? { launch: 'background', ...(signal ? { signal } : {}) } : {})) throw notRunning;
     return this.waitForAgneta({ opened: true, ...(signal ? { signal } : {}) });
   }
 
@@ -461,9 +464,16 @@ export class AgnetaClient extends Emitter<ClientEvents> {
   }
 
   /** Opens Agneta (`openURL`). Only after the user asked: quitting Agneta is how they stop all of it. Resolves to whether it opened. */
-  async openAgneta(): Promise<boolean> {
+  async openAgneta(options: Pick<ConnectOptions, 'launch' | 'signal'> = {}): Promise<boolean> {
     const environment = this.#environment('openAgneta');
     if (!this.openURL) return false;
+    if (options.signal?.aborted) return false;
+    if (options.launch === 'background') {
+      const build = (Object.keys(builds) as Build[]).find((key) =>
+        builds[key].openURL === this.openURL && builds[key].bundleIdentifier === this.bundleIdentifier);
+      if (!build || !environment.openInBackground) return false;
+      return environment.openInBackground(build, options.signal).catch(() => false);
+    }
     return environment.openURL(this.openURL);
   }
 
@@ -706,6 +716,19 @@ export class AgnetaClient extends Emitter<ClientEvents> {
     this.#token = null;
     this.#remembered = false;
     await this.tokens.clear();
+  }
+
+  /** Disconnect, optionally inviting a background Agneta to quit if idle. Older hosts just disconnect. */
+  async leave({ ifIdle = 'stay' }: { ifIdle?: 'stay' | 'quit' } = {}): Promise<void> {
+    const connection = this.#connection;
+    if (ifIdle === 'quit' && connection?.isOpen && this.#access && this.extensions.includes('agneta/leave')) {
+      this.#closing = true;
+      try {
+        await connection.request('agneta/leave', { ifIdle }, { timeout: 750 });
+      } catch { /* Departure is best effort, even when the host is shutting down. */ }
+      if (this.#connection !== connection) return;
+    }
+    this.close();
   }
 
   /** Disconnects. Open sessions end; no reconnect follows. */

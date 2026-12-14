@@ -269,6 +269,16 @@ public enum ClientEvent: Sendable, Equatable {
         return result
     }
     public func forgetToken() async throws { remembered = false; try await options.tokens.clear() }
+    /// Disconnect, optionally inviting a background Agneta to quit if idle. Older hosts just disconnect.
+    public func leave(ifIdle: IdlePreference = .stay) async {
+        if ifIdle == .quit, let connection, connection.isOpen, access != nil, extensions.contains("agneta/leave") {
+            intentionalClose = true
+            _ = try? await connection.request(
+                "agneta/leave", params: ["ifIdle": .string(ifIdle.rawValue)], options: .init(timeout: 0.75))
+            guard self.connection === connection else { return }
+        }
+        close()
+    }
     public func close() {
         intentionalClose = true; generation = UUID()
         opening?.1.cancel(); opening = nil
@@ -562,7 +572,10 @@ public enum ClientEvent: Sendable, Equatable {
             return options.url == nil ? await options.environment.lookup(options.build) : .unknown
         }
     }
-    @discardableResult public func openAgneta() async -> Bool { await options.environment.open(options.build) }
+    @discardableResult public func openAgneta(launch: AgnetaLaunch = .foreground) async -> Bool {
+        if launch == .background { return await options.environment.openInBackground(options.build) }
+        return await options.environment.open(options.build)
+    }
     @discardableResult public func openInstallPage() async -> Bool {
         await options.environment.openInstallPage(options.build)
     }
@@ -643,7 +656,7 @@ public enum ClientEvent: Sendable, Equatable {
                     confirm: "Open", connect: connect)
                 try ensure(epoch)
                 if outdated { flow?.updateAsked = true }
-                guard await openAgneta() else { throw error }
+                guard await openAgneta(launch: outdated ? .foreground : connect.launch) else { throw error }
             default: throw error
             }
             try ensure(epoch)

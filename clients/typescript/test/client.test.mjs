@@ -583,3 +583,17 @@ test('a fresh manual connect owns the cycle after an automatic attempt fails', {
   assert.equal(client.state, 'connected');
   assert.equal(loads, 3);
 });
+
+test('leave requests idle shutdown only when explicitly requested and advertised', async (t) => {
+  for (const [supported, quit] of [[true, true], [true, false], [false, true]]) {
+    const { agneta } = await setUp(t, {
+      extensions: supported ? ['agneta/leave'] : [],
+      handlers: { 'agneta/leave': () => ({ result: {} }) }
+    });
+    const app = new AgnetaClient({ name: 'Example', port: agneta.port });
+    await app.connect();
+    await app.leave(quit ? { ifIdle: 'quit' } : {});
+    assert.equal(app.state, 'disconnected');
+    assert.deepEqual(agneta.calls('agneta/leave').map(call => call.params), supported && quit ? [{ ifIdle: 'quit' }] : []);
+  }
+});

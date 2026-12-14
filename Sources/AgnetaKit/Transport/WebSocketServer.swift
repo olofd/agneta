@@ -5,6 +5,7 @@
 // in the first ACP message (Router), so any WebSocket client can use it.
 import Foundation
 import Network
+import os
 
 public final class WebSocketServer: @unchecked Sendable {
     /// One accepted app connection.
@@ -26,7 +27,10 @@ public final class WebSocketServer: @unchecked Sendable {
         private let maxQueued: Int
         private let maxQueuedBytes: Int
 
-        init(_ connection: NWConnection, maxQueued: Int, maxQueuedBytes: Int) {
+        private let admissions: Admissions
+
+        fileprivate init(_ connection: NWConnection, maxQueued: Int, maxQueuedBytes: Int, admissions: Admissions) {
+            self.admissions = admissions
             self.connection = connection
             self.maxQueued = maxQueued
             self.maxQueuedBytes = maxQueuedBytes
@@ -107,6 +111,7 @@ public final class WebSocketServer: @unchecked Sendable {
             lock.withLock { closed = true }
             connection.cancel()
             input.finish()
+            admissions.remove(id)
         }
     }
 
@@ -117,6 +122,30 @@ public final class WebSocketServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "agneta.websocket")
     public let connections: AsyncStream<Connection>
     private let accepted: AsyncStream<Connection>.Continuation
+
+    /// Includes handshakes and queued connections. Closing admission and checking for idle are one operation,
+    /// so a second app cannot be admitted between deciding to quit and cancelling the listener.
+    final class Admissions: Sendable {
+        private let clients = OSAllocatedUnfairLock(initialState: Set<UUID>?.some([]))
+
+        func admit(_ id: UUID) -> Bool {
+            clients.withLock { $0?.insert(id).inserted == true }
+        }
+
+        func remove(_ id: UUID) {
+            clients.withLock { _ = $0?.remove(id) }
+        }
+
+        func closeIfIdle() -> Bool {
+            clients.withLock {
+                guard $0?.isEmpty == true else { return false }
+                $0 = nil
+                return true
+            }
+        }
+    }
+
+    private let admissions = Admissions()
 
     /// What may wait for an app to read before it's taken to have stopped and is disconnected: generous for a burst
     /// (a long reply streams thousands of small updates), bounded so one stalled app can't grow memory without limit.
@@ -143,8 +172,10 @@ public final class WebSocketServer: @unchecked Sendable {
         // docs/PRIVACY.md); raw BSD sockets with SO_REUSEPORT would. Keep it on Network.framework.
         listener = try NWListener(using: parameters)
         (connections, accepted) = AsyncStream<Connection>.makeStream()
-        listener.newConnectionHandler = { [accepted, queue] raw in
-            let connection = Connection(raw, maxQueued: maxQueued, maxQueuedBytes: maxQueuedBytes)
+        listener.newConnectionHandler = { [accepted, queue, admissions] raw in
+            let connection = Connection(
+                raw, maxQueued: maxQueued, maxQueuedBytes: maxQueuedBytes, admissions: admissions)
+            guard admissions.admit(connection.id) else { raw.cancel(); return }
             connection.localPort = Int(port)
             raw.stateUpdateHandler = { state in
                 switch state {
@@ -152,6 +183,7 @@ public final class WebSocketServer: @unchecked Sendable {
                     connection.start()
                     accepted.yield(connection)
                 case .failed, .cancelled:
+                    admissions.remove(connection.id)
                     raw.cancel()
                 default: break
                 }
@@ -172,6 +204,13 @@ public final class WebSocketServer: @unchecked Sendable {
             }
             listener.start(queue: queue)
         }
+    }
+
+    /// Stop only if there are no other apps, including ones still connecting.
+    public func stopIfIdle() -> Bool {
+        guard admissions.closeIfIdle() else { return false }
+        stop()
+        return true
     }
 
     public func stop() {

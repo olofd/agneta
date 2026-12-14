@@ -3,6 +3,19 @@ import Testing
 
 @testable import AgnetaKit
 
+@Test func backgroundShutdownProtectsOtherConnectionsAndClosesAdmission() {
+    let clients = WebSocketServer.Admissions()
+    let first = UUID(), other = UUID()
+    #expect(clients.admit(first))
+    #expect(clients.admit(other))
+    clients.remove(first)
+    clients.remove(first)
+    #expect(!clients.closeIfIdle())
+    clients.remove(other)
+    #expect(clients.closeIfIdle())
+    #expect(!clients.admit(UUID()))
+}
+
 @Suite struct LineSplitterTests {
     @Test func splitsAcrossChunksAndDropsCarriageReturns() throws {
         var splitter = LineSplitter(limit: 100)

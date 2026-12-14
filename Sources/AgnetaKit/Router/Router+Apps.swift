@@ -45,8 +45,10 @@ extension Router {
         }
         await peer.run(messages)
         relay.cancel()
+        let requested = apps[id]?.quitIfIdle == true && apps[id]?.grant != nil && apps[id]?.revoked == false
         await disconnect(id)
-        connection.close() // whatever ended it, the connection itself goes too
+        connection.close()
+        if requested, !shutDown, apps.isEmpty, sessions.isEmpty { onEvent(.quitIfIdle) }
     }
 
     /// What of a pairing ask the grant doesn't give, each with why: a provider kind not connected or not ticked, an
@@ -95,6 +97,7 @@ extension Router {
     /// the connection, and nothing else would stop them when that grant is removed or narrowed.
     func move(_ appID: UUID, to grant: Grant) async {
         let earlier = apps[appID]?.grant?.id
+        apps[appID]?.quitIfIdle = false
         apps[appID]?.grant = grant
         guard let earlier, earlier != grant.id else { return }
         await stop(sessions.filter { $0.value.app == appID && $0.value.grant != grant.id }.map(\.key))
@@ -489,6 +492,13 @@ extension Router {
         }
         guard let grant = app.grant else { return .failure(Self.notPaired) }
         if method == "agneta/access" { return .success(access(grant)) }
+        if method == "agneta/leave" {
+            guard let preference = params?["ifIdle"]?.stringValue, ["quit", "stay"].contains(preference) else {
+                return .failure(RPCError(code: RPCError.invalidParams, message: "ifIdle must be quit or stay"))
+            }
+            apps[appID]?.quitIfIdle = preference == "quit"
+            return .success([:])
+        }
         if method == "agneta/requestAccess" {
             return await requestAccess(appID, grant: grant, port: port, serverPort: serverPort, params: params)
         }
@@ -1022,7 +1032,7 @@ extension Router {
         SessionPolicy.key, "agneta/access", "agneta/catalog", "agneta/setup", "agneta/task", "agneta/instructions",
         "agneta/steer", "agneta/usage",
         "agneta/trace", "agneta/limit", "agneta/queue", "agneta/rateLimited", "agneta/fork", "agneta/appLimits",
-        "agneta/requestAccess", AppToolsLoad.key, ResultDeclaration.key, PromptMedia.key
+        "agneta/requestAccess", "agneta/leave", AppToolsLoad.key, ResultDeclaration.key, PromptMedia.key
     ]
 
     static func newToken() -> String { SecureRandom.token() }

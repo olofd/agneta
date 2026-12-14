@@ -8,8 +8,8 @@ import { randomUUID } from 'node:crypto';
 import { access, open, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { homedir, machine } from 'node:os';
-import { dirname, join } from 'node:path';
-import { lookUpAgneta, type AgnetaEnvironment, type AgnetaHandler, type Architecture } from './install.js';
+import { dirname, isAbsolute, join } from 'node:path';
+import { lookUpAgneta, placement, type AgnetaEnvironment, type AgnetaHandler, type Architecture } from './install.js';
 import { builds, type Build } from './protocol.js';
 import type { TokenStore } from './tokens.js';
 import { image } from './media.js';
@@ -132,6 +132,16 @@ function run(file: string, args: string[], timeout = 5000): Promise<string | nul
   });
 }
 
+async function openInBackground(this: AgnetaEnvironment, build: Build, signal?: AbortSignal): Promise<boolean> {
+  const target = builds[build];
+  const handler = await this.findHandler(target.openURL);
+  if (!handler || !isAbsolute(handler.path) || !handler.path.endsWith('.app')
+    || placement(handler.path, this.home, handler.readOnly) === 'diskImage') return false;
+  const bundle = await readBundle(handler.path);
+  if (signal?.aborted || bundle?.identifier !== target.bundleIdentifier) return false;
+  return (await run('/usr/bin/open', ['-g', '-a', handler.path, '--args', '--agneta-background'], 15_000)) !== null;
+}
+
 /** The Applications folders, in the order LaunchServices prefers them. */
 function applicationsFolders(home: string): string[] {
   return ['/Applications', join(home, 'Applications')];
@@ -215,6 +225,7 @@ export function nodeEnvironment(options: { home?: string; folders?: string[] } =
   const open = async (target: string) => (await run('/usr/bin/open', [target], 15_000)) !== null;
   return {
     home,
+    openInBackground,
     lookupInterval: 2000,
     async findHandler(url) {
       // Off a Mac there's no LaunchServices: say nothing is known (the client then reports `unknown`).
@@ -257,6 +268,7 @@ export function electronEnvironment({ app, shell }: { app: ElectronAppLike; shel
   const folders = options.folders ?? applicationsFolders(home);
   return {
     home,
+    openInBackground,
     lookupInterval: 1000,
     async findHandler(url) {
       if (!onMac()) throw new Error('Finding Agneta needs macOS.');

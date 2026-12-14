@@ -1,7 +1,7 @@
 // Finding Agneta on this Mac before connecting (docs/APP_PROTOCOL.md, Getting Agneta): whether it's installed, where,
 // and its version, through an environment the app provides (`@agneta-ai/client/node` has one for Node and one for
 // Electron's main process), so the core needs nothing from Node. Also the guided connect's questions and progress.
-import type { ProviderKind } from './protocol.js';
+import type { Build, ProviderKind } from './protocol.js';
 
 /** The app that handles a URL scheme, as LaunchServices (or a look in the Applications folders) found it. */
 export interface AgnetaHandler {
@@ -23,6 +23,8 @@ export interface AgnetaEnvironment {
   readBundle?(path: string): Promise<{ identifier: string | null; version: string | null } | null>;
   /** Opens a URL with its default handler (a browser for `https`). Resolves to whether it opened. */
   openURL(url: string): Promise<boolean>;
+  /** Launch a verified build without activation or a presentation URL. */
+  openInBackground?(build: Build, signal?: AbortSignal): Promise<boolean>;
   /** The Mac's architecture (not this process's, which may run under Rosetta), for the install page. */
   architecture?(): Promise<Architecture | null>;
   /** The user's home folder, to tell `~/Applications` apart. */

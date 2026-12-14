@@ -288,6 +288,23 @@ final class AppModel {
         }
     }
 
+    /// Only the launching process can opt in. A URL or a later client cannot change an existing app's lifetime.
+    let backgroundLaunch = CommandLine.arguments.dropFirst().contains("--agneta-background")
+
+    /// A departing app can express a preference. Decide once, after its sessions have ended, without interrupting
+    /// another client, a window the user is working in, or maintenance. No deferred quit if the host is busy.
+    private func considerQuitting() {
+        guard backgroundLaunch, !stoppingDiagnostics, !resetting, tasks.isEmpty, approvals.current == nil,
+            signIn.state == nil, library.downloads.isEmpty, updates.waitingToInstall == nil,
+            NSApp.modalWindow == nil,
+            !NSApp.windows.contains(where: {
+                ($0.isVisible || $0.isMiniaturized) && ($0 is GlassPanel || $0.styleMask.contains(.titled))
+            }), server?.stopIfIdle() == true
+        else { return }
+        log.log("idle-quit")
+        NSApp.terminate(nil)
+    }
+
     /// Quitting: stops listening now, and returns the rest (stopping engines and recording their tasks), which needs
     /// nothing from the main actor. AppKit may wait for the quit's answer inside a main-queue job (when terminate
     /// was called from one: a menu action, Sparkle), and there no main-actor work can run until it's answered.
@@ -497,6 +514,8 @@ final class AppModel {
             log.log("task-ended", ["task": .string(id), "ending": .string(ending.rawValue)])
         case .planUsage(let account, let limits):
             planUsage[account] = PlanUsage.describe(limits)
+        case .quitIfIdle:
+            considerQuitting()
         case .pairingWithdrawn(let request):
             approvals.settle(request, with: nil)
         case .needsSignIn(let account):

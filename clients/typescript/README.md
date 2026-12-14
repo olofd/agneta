@@ -82,11 +82,12 @@ const client = new AgnetaClient({
 | `pair` | `'if-needed'` (the default) pairs when there's no usable token. `'never'` stops with `NeedsPairingError` instead: a quiet connect at launch, which never opens the approval window. `'always'` pairs even with a usable token, to change the scope |
 | `setup` | `true` or a provider kind: before pairing, when no provider (of that kind) is connected in Agneta, show Agneta's window for connecting one (`agneta/setup`) and wait until one is (event `setup`). Off by default: the approval window lets the user connect one in place too |
 | `scope` | A scope for this pairing instead of the client's |
+| `launch` | `'background'` opens an installed compatible host without showing the panel after the guide agrees. The default is `'foreground'`. |
 | `guide` | Asks the user each question only they may answer (get Agneta, open it, update it, connect a provider): [Getting Agneta](#getting-agneta) |
 | `onProgress` | Each step of the connect, in words (also the `progress` event) |
 | `signal` | An `AbortSignal` |
 
-**When Agneta isn't running**, the connection is refused. Without a `guide`, `connect()` rejects with what it found: `NotInstalledError` (`kind: 'notInstalled'`, with `installURL` and `homebrew`; `onDiskImage` when it's only on its disk image), `OutdatedError` (`kind: 'outdated'`), or `NotRunningError` (`kind: 'notRunning'`, with `openURL`). Without an `environment` it can only say `NotRunningError`. With a `guide`, it asks the user and carries on: [Getting Agneta](#getting-agneta). Never open Agneta without asking: quitting it is how the user stops all of it.
+**When Agneta isn't running**, the connection is refused. Without a `guide`, `connect()` rejects with what it found: `NotInstalledError` (`kind: 'notInstalled'`, with `installURL` and `homebrew`; `onDiskImage` when it's only on its disk image), `OutdatedError` (`kind: 'outdated'`), or `NotRunningError` (`kind: 'notRunning'`, with `openURL`). Without an `environment` it can only say `NotRunningError`. With a `guide`, it asks the user and carries on: [Getting Agneta](#getting-agneta). Only authorize opening on a user action or a saved startup preference.
 
 A connection that something answered but refused is `ConnectionRefusedError` (`kind: 'refused'`): a web page, an Electron renderer, or a program other than Agneta on the port. One this app may not make at all is `NetworkBlockedError` (`kind: 'blocked'`): a sandboxed app without `com.apple.security.network.client`. One that was open and closed is `ConnectionClosedError` (`kind: 'connectionClosed'`).
 
@@ -131,6 +132,25 @@ await client.connect({
 - **At launch** (`pair: 'never'`), the guide is asked only to open Agneta, and only when a token is kept: someone who has used the app before. Nothing else is shown; a quiet reconnect never asks anything.
 - **`minimumVersion`** (up to three numbers, `"0.5.0"`; anything else is a `TypeError`) is compared with the installed bundle's version before opening it, and with `agneta/catalog`'s `version` once connected. Versions compare by their numbers only (`0.5.0-beta` is `0.5.0`). An Agneta without `agneta/catalog` counts as 0.4.0, the last release without it. A development build of 0.10 or later says the version it's heading for (`0.10.0-dev`), compared by its numbers; an earlier one (`0.0.0`) or one without a bundle (`dev`) is never too old.
 - **Timeouts:** `timeouts.open` (5 minutes; 0 for none) after opening, `timeouts.slow` (15 s) and `timeouts.keepWaiting` (60 s) for the `slow` steps. Installing has no timeout: the user cancels (`signal`). After a cancel nothing more is opened, and a question still on screen stops counting: a late yes does nothing. Should opening Agneta fail once it's installed, it's tried again at the next look.
+
+### Background launch and departure
+
+Give the client `nodeEnvironment()` or `electronEnvironment({ app, shell })`. When the user chose to reconnect at startup, try this once. A missing token or revoked grant should lead to a Connect action.
+
+```ts
+await client.connect({
+  pair: 'never',
+  launch: 'background',
+  guide: question => question.kind === 'open'
+})
+
+// At application shutdown, after closing any other clients
+await client.leave({ ifIdle: 'quit' })
+```
+
+Use `client.openAgneta({ launch: 'background' })` to start the host separately, or `client.openAgneta()` to show it. Custom environments implement `openInBackground` for quiet launch. A missing implementation returns false. Never auto-open on a later socket drop. Setup and approval remain visible when requested.
+
+`leave()` defaults to staying open. A quit request is advisory and waits up to 750 ms for acknowledgement. Agneta checks for other clients, work and windows on disconnect. An independently opened host stays open. Older hosts just disconnect. See [the lifecycle contract](../../docs/APP_PROTOCOL.md#background-launch-and-departure).
 
 **The parts, for a flow of your own.** `client.presence()` says where Agneta is, without its path: `running`, `notRunning` (with `location`, `applications` or `elsewhere`, and `version`), `onDiskImage`, `notInstalled`, `blocked` (this app may not connect at all) or `unknown` (no environment). `client.openInstallPage({ architecture })` and `client.openAgneta()` open, only after the user asked. `client.waitForAgneta({ installing, openWhenInstalled, opened, timeout, signal, onProgress })` resolves with the connection once Agneta answers. `client.installURL` and `client.homebrew` say where to get it; for Agneta Dev, `installURL` is the README's Build and run.
 

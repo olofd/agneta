@@ -51,6 +51,8 @@ public struct ReconnectOptions: Sendable {
         environment = MacEnvironment()
     }
 }
+public enum AgnetaLaunch: Sendable { case foreground, background }
+public enum IdlePreference: String, Sendable { case stay, quit }
 public enum PairMode: Sendable { case ifNeeded, never, always }
 @MainActor public struct ConnectOptions {
     public var pair: PairMode = .ifNeeded
@@ -60,6 +62,8 @@ public enum PairMode: Sendable { case ifNeeded, never, always }
     public var providerKind: String?
     /// The library opens Agneta or its install page only after this guide returns true.
     public var guide: Guide?
+    /// Presentation after the guide agrees to open an installed, compatible Agneta.
+    public var launch: AgnetaLaunch = .foreground
     public var onProgress: (@MainActor (ConnectProgress) -> Void)?
     public init(pair: PairMode = .ifNeeded) { self.pair = pair }
 }

@@ -34,6 +34,7 @@ public struct ConnectProgress: Sendable, Equatable {
 @MainActor public protocol AgnetaEnvironment: Sendable {
     func lookup(_ build: AgnetaBuild) async -> AgnetaPresence
     func open(_ build: AgnetaBuild) async -> Bool
+    func openInBackground(_ build: AgnetaBuild) async -> Bool
     func openInstallPage(_ build: AgnetaBuild) async -> Bool
 }
 
@@ -69,10 +70,21 @@ public struct ConnectProgress: Sendable, Equatable {
         return candidates.isEmpty ? .notInstalled : .onDiskImage
     }
     public func open(_ build: AgnetaBuild) async -> Bool {
+        await launch(build, background: false)
+    }
+    public func openInBackground(_ build: AgnetaBuild) async -> Bool {
+        await launch(build, background: true)
+    }
+    private func launch(_ build: AgnetaBuild, background: Bool) async -> Bool {
         guard !Task.isCancelled, let installed = candidates(build).first(where: { !onImage($0) }) else { return false }
         // Open the verified bundle, rather than allowing an unrelated app to claim the URL scheme.
+        let configuration = NSWorkspace.OpenConfiguration()
+        if background {
+            configuration.activates = false
+            configuration.arguments = ["--agneta-background"]
+        }
         return await withCheckedContinuation { continuation in
-            NSWorkspace.shared.openApplication(at: installed, configuration: NSWorkspace.OpenConfiguration()) {
+            NSWorkspace.shared.openApplication(at: installed, configuration: configuration) {
                 application, error in
                 continuation.resume(returning: application != nil && error == nil)
             }
@@ -115,4 +127,9 @@ public func compareVersions(_ version: String?, _ needed: String?) -> Comparison
     guard let left = parts(version), let right = parts(needed) else { return nil }
     for (a, b) in zip(left, right) { if a < b { return .orderedAscending }; if a > b { return .orderedDescending } }
     return .orderedSame
+}
+
+extension AgnetaEnvironment {
+    /// Custom environments must explicitly support launching without activation.
+    public func openInBackground(_ build: AgnetaBuild) async -> Bool { false }
 }

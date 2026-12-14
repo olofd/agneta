@@ -4,6 +4,24 @@ import Testing
 @testable import AgnetaClient
 
 @Suite @MainActor struct ClientTests {
+    @Test func launchAndLeave() async throws {
+        for supported in [false, true] {
+            let host = StandIn(), environment = FakeEnvironment()
+            if supported { host.extensions.append("agneta/leave") }
+            let client = try host.client { $0.environment = environment }
+            #expect(await client.openAgneta(launch: .background))
+            #expect(environment.backgroundCount == 1 && environment.openCount == 0)
+            #expect(await client.openAgneta())
+            #expect(environment.openCount == 1)
+            _ = try await client.connect()
+            await client.leave(ifIdle: .quit)
+            #expect(client.state == .disconnected)
+            let calls = host.transport.calls("agneta/leave")
+            #expect(calls.count == (supported ? 1 : 0))
+            if supported { #expect(calls.first?["params"]?["ifIdle"] == "quit") }
+        }
+    }
+
     @Test func pairingAndStoredAccess() async throws {
         let host = StandIn(), tokens = MemoryTokenStore()
         let client = try host.client(tokens: tokens)
@@ -216,7 +234,8 @@ import Testing
 
 @MainActor final class FakeEnvironment: AgnetaEnvironment {
     var state: AgnetaPresence = .notRunning(version: "0.8.0", placement: .applications)
-    var openCount = 0, installCount = 0
+    var openCount = 0, installCount = 0, backgroundCount = 0
+    func openInBackground(_ build: AgnetaBuild) async -> Bool { backgroundCount += 1; return true }
     func lookup(_ build: AgnetaBuild) async -> AgnetaPresence { state }
     func open(_ build: AgnetaBuild) async -> Bool { openCount += 1; return true }
     func openInstallPage(_ build: AgnetaBuild) async -> Bool { installCount += 1; return true }

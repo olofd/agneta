@@ -150,6 +150,8 @@ python3 site/build.py && python3 -m http.server 8642 --bind 127.0.0.1 --director
 
 ## For app developers
 
+Both client libraries support [background launch and graceful departure](docs/APP_PROTOCOL.md#background-launch-and-departure). Restore a saved connection without presenting a panel and invite Agneta to quit when your app exits. Agneta checks for other clients and work first.
+
 **Building a native Mac app?** Use the [Swift client](clients/swift/README.md), available as the `AgnetaClient` Swift package product: async turns and streaming, Keychain pairing tokens, policies, tools and typed structured results.
 
 **[Send media and display artwork](docs/APP_PROTOCOL.md#media-and-artwork).** Send pictures, speech transcripts and selected video frames alongside text. Both SDKs collect inline images from assistant messages and tools in `result.artwork`. Try **Add image** and **Draw a landscape cover** in Project Chat.

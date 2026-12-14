@@ -116,6 +116,7 @@ let catalogFixture: JSONValue = ["providers": [], "engines": [], "connected": tr
                             "agneta": ["extensions": .array(extensions.map(JSONValue.string)), "access": accessFixture]
                         ]
                     ])
+            case "agneta/leave": transport.reply(message, result: [:])
             case "agneta/access": transport.reply(message, result: accessFixture)
             case "session/new", "session/load", "agneta/fork":
                 count += 1
