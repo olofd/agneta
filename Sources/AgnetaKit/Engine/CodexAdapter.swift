@@ -220,6 +220,10 @@ public struct CodexAdapter: EngineAdapter {
                 features["goals"] = false
                 features["sleep_tool"] = false
                 config["tools"] = ["experimental_request_user_input": ["enabled": false]]
+            } else {
+                // Codex's plan tool, off unless configured (`[tools] update_plan`, 0.174.0), which codex-acp turns
+                // into ACP `plan` updates.
+                config["tools"] = ["update_plan": ["enabled": true]]
             }
         }
         if !features.isEmpty { config["features"] = .object(features) }

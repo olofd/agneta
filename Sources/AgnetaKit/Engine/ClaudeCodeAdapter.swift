@@ -224,6 +224,9 @@ public struct ClaudeCodeAdapter: EngineAdapter {
         // Bash (and stopping its background commands) only through the broker; Monitor never on this path.
         if shellBrokered(policy) { tools += ["Bash", "TaskStop"] }
         if policy.tools != .appOnly, policy.allows(.subagents) { tools.append("Agent") }
+        // The to-do, task and plan tools run nothing; offered when a narrowing keeps them, never by default, so an app
+        // that doesn't ask sees nothing change. claude-agent-acp turns the task list into ACP `plan` updates.
+        if policy.builtins?.contains(.planning) == true { tools += developerTools[.planning] ?? [] }
         return tools
     }
 

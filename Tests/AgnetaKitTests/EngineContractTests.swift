@@ -415,15 +415,28 @@ import Testing
         #expect(ClaudeCodeAdapter.tools(try narrowed([])) == ["ToolSearch"])
         #expect(ClaudeCodeAdapter.tools(try narrowed([], developer: true)) == ["ToolSearch"])
         #expect(!ClaudeCodeAdapter.shellBrokered(try narrowed([.read, .edit])))
-        // Kept groups beyond what a contained session gets add nothing.
+        // Kept groups beyond what a contained session gets add nothing, but planning, whose tools run nothing.
         #expect(
-            ClaudeCodeAdapter.tools(try narrowed(BuiltinGroup.allCases)) == ClaudeCodeAdapter.tools(try policies.last!))
+            ClaudeCodeAdapter.tools(try narrowed(BuiltinGroup.allCases))
+                == (ClaudeCodeAdapter.tools(try policies.last!) ?? [])
+                + (ClaudeCodeAdapter.developerTools[.planning] ?? []))
         let opened = adapter.newSession(
             cwd: URL(filePath: "/tmp/w"), servers: [], policy: developer, title: nil, instructions: nil)
         let loaded = adapter.loadSession(
             "s1", cwd: URL(filePath: "/tmp/w"), servers: [], policy: developer, instructions: nil)
         #expect(opened["_meta"] == loaded["_meta"])
         #expect(loaded["_meta"]?["claudeCode"]?["options"]?["tools"] == .array(exact.map(JSONValue.string)))
+    }
+
+    /// Claude Code in its sandbox: `planning` kept offers its to-do, task and plan tools, which run nothing; left out,
+    /// or with no narrowing, none of them (measured on 2.1.x: a contained session asked to keep a task list found none).
+    @Test func claudeCodeOffersPlanningInItsSandboxWhenKept() throws {
+        let kept = try #require(ClaudeCodeAdapter.tools(try narrowed([.read, .edit, .execute, .planning])))
+        #expect(["TodoWrite", "TaskCreate", "TaskUpdate"].allSatisfy(kept.contains))
+        let left = try #require(ClaudeCodeAdapter.tools(try narrowed([.read, .edit, .execute])))
+        #expect(!left.contains { BuiltinGroup.named[$0] == .planning })
+        let plain = try #require(ClaudeCodeAdapter.tools(try policies.last!))
+        #expect(!plain.contains { BuiltinGroup.named[$0] == .planning })
     }
 
     /// Codex: each group left out is a setting off (measured on 0.167.0); the shell goes with `execute`; `apply_patch`
@@ -465,6 +478,13 @@ import Testing
                 + #""goals":false,"multi_agent":false,"shell_tool":false,"sleep_tool":false,"unified_exec":false},"#
                 + #""skills":{"bundled":{"enabled":false},"include_instructions":false},"#
                 + #""tools":{"experimental_request_user_input":{"enabled":false}},"web_search":"disabled"}"#)
+        // `planning` kept: Codex's plan tool on, which its own settings leave off (`[tools] update_plan`), and the
+        // planning features stay as they are.
+        let planning: JSONValue = try JSONCoding.decode(
+            Data(try #require(CodexAdapter.overrides(try narrowed([.read, .edit, .execute, .planning]))).utf8))
+        #expect(planning["tools"]?["update_plan"]?["enabled"] == true)
+        #expect(planning["tools"]?["experimental_request_user_input"] == nil && planning["features"]?["goals"] == nil)
+        #expect(config["tools"]?["update_plan"] == nil)
         // Without a broker (tests only: every Codex session has one) and without `builtins`, nothing, as before.
         #expect(CodexAdapter.overrides(plain, shell: false) == nil)
         let web: JSONValue = try JSONCoding.decode(
