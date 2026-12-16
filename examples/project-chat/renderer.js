@@ -73,7 +73,7 @@ function render(state) {
       messages.append(row);
     }
     row.className = message.role;
-    const label = { user: 'You', assistant: 'Agent', tool: 'Project tool', notice: 'Session' }[message.role];
+    const label = { user: 'You', assistant: 'Agent', thinking: 'Thinking', tool: 'Project tool', notice: 'Session' }[message.role];
     if (row.firstChild.textContent !== label) row.firstChild.textContent = label;
     if (row.children[1].textContent !== message.text) row.children[1].textContent = message.text;
     const picture = row.children[2];
@@ -224,7 +224,7 @@ chat.onChange(render);
 chat.onReplyText(({ index, offset, text }) => {
   const row = messages.children[index];
   const node = row?.children[1]?.firstChild;
-  if (row?.className !== 'assistant' || node?.length !== offset) {
+  if (!['assistant', 'thinking'].includes(row?.className) || node?.length !== offset) {
     // A reloaded window can subscribe halfway through a reply. Its snapshot includes all text so far.
     if (!refreshingReply) {
       refreshingReply = true;

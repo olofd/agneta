@@ -64,6 +64,41 @@ test('streaming a reply sends just the appended text between view changes', asyn
   assert.equal(deltas, count - 1);
 });
 
+test('the agent\'s reasoning streams as a thinking message ahead of its reply', async (t) => {
+  const update = (sessionUpdate, text) => ({ sessionUpdate, content: { type: 'text', text } });
+  const behaviour = agnetaLike({ handlers: {
+    'session/prompt': (request, peer) => {
+      const send = (u) => peer.notify('session/update', { sessionId: request.params.sessionId, update: u });
+      send(update('agent_thought_chunk', 'Weighing the '));
+      send(update('agent_thought_chunk', 'two filters.'));
+      send(update('agent_message_chunk', 'About '));
+      send(update('agent_message_chunk', '3 dB.'));
+      return { result: { stopReason: 'end_turn' } };
+    }
+  } });
+  const server = await standIn(behaviour.answer);
+  const chat = new ProjectChat(server.port);
+  t.after(async () => { chat.disconnect(); await server.close(); });
+  await chat.connect();
+  const statuses = [];
+  let displayed = [];
+  chat.on('change', (state, append) => {
+    if (append) {
+      assert.equal(displayed[append.index].text.length, append.offset);
+      displayed[append.index].text += append.text;
+    } else {
+      displayed = structuredClone(state.messages);
+      statuses.push(state.status);
+    }
+  });
+  await chat.send('How much at 1 kHz?');
+  assert.deepEqual(displayed.slice(1).map(({ role, text }) => ({ role, text })), [
+    { role: 'thinking', text: 'Weighing the two filters.' },
+    { role: 'assistant', text: 'About 3 dB.' }
+  ]);
+  assert.ok(statuses.indexOf('Thinking…') < statuses.indexOf('Receiving reply…'), statuses.join(' / '));
+});
+
 test('chosen image is validated and sent as an ordered prompt, and artwork reaches the view', async (t) => {
   const { drawCover } = await import('../project-tools.mjs');
   const bytes = drawCover();

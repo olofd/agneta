@@ -11,6 +11,12 @@ const instructions = [
 ].join(' ');
 
 /** What to show for an error from Agneta (`@agneta-ai/client` types each one by `kind`). */
+/** What each streamed update becomes in the conversation, and the status while it streams. */
+const STREAMED = {
+  agent_message_chunk: { role: 'assistant', status: 'Receiving reply…' },
+  agent_thought_chunk: { role: 'thinking', status: 'Thinking…' }
+};
+
 function describeError(error) {
   switch (error?.kind) {
     case 'blocked': return 'Project Chat may not connect to Agneta here (a sandbox without the network client entitlement).';
@@ -396,20 +402,25 @@ export class ProjectChat extends EventEmitter {
       }
       this.#update({ phase: 'running', status: 'Waiting for the agent…' });
       const turn = session.prompt(picture ? [{ type: 'text', text }, picture] : text);
-      let reply = null;
-      for await (const piece of turn.textStream()) {
+      // The reply and the agent's reasoning as they stream (ACP's `agent_message_chunk` and `agent_thought_chunk`),
+      // each in a message of its own: a piece that continues the latest message is sent on its own.
+      let open = null;
+      for await (const update of turn.updates()) {
         if (this.#session !== session || this.view.phase !== 'running') continue;
-        if (reply !== this.view.messages.at(-1)) reply = null;
-        if (reply) {
-          const offset = reply.text.length;
-          reply.text += piece;
-          if (this.view.status === 'Receiving reply…') {
+        const kind = STREAMED[update.sessionUpdate];
+        const piece = update.content?.type === 'text' ? update.content.text : '';
+        if (!kind || !piece) continue;
+        if (open !== this.view.messages.at(-1) || open?.role !== kind.role) open = null;
+        if (open) {
+          const offset = open.text.length;
+          open.text += piece;
+          if (this.view.status === kind.status) {
             this.emit('change', this.view, { index: this.view.messages.length - 1, offset, text: piece });
           } else {
-            this.#update({ status: 'Receiving reply…' });
+            this.#update({ status: kind.status });
           }
         } else {
-          reply = this.#message('assistant', piece, { status: 'Receiving reply…' });
+          open = this.#message(kind.role, piece, { status: kind.status });
         }
       }
       const result = await turn;
