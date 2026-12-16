@@ -191,6 +191,9 @@ import Testing
         #expect(loaded["_meta"]?["claudeCode"]?["options"]?["tools"]?.arrayValue?.contains("Monitor") == false)
         #expect(loaded["_meta"]?["claudeCode"]?["options"]?["disallowedTools"]?.arrayValue?.contains("Monitor") == true)
         #expect(loaded["_meta"]?["systemPrompt"] == "Be brief")
+        // The model's thinking reaches the app, summarized; whether it thinks is the model's.
+        #expect(loaded["_meta"]?["claudeCode"]?["options"]?["settings"]?["showThinkingSummaries"] == true)
+        #expect(loaded["_meta"]?["claudeCode"]?["options"]?["thinking"] == nil)
         let prepared = adapter.prepareSession("s1")
         #expect(prepared.map(\.method) == ["session/set_mode"] && prepared.first?.params["modeId"] == "default")
     }

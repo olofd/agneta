@@ -178,3 +178,13 @@ Left for later:
 - **Shared engines' conversations.** Done after 0.4.0: Goose 1.59.2 has `session/delete`, so the engine is asked, then its database is rewritten so no file keeps the words, and a session id it was asked to delete is never used again in that process (Goose reuses them broken). Left: that holds only within one process. A conversation still queued when Agneta restarts is asked for by its id, which the new Goose process may meanwhile have given to a new session (it numbers a new one after the highest id left); Agneta would then delete that one instead. See [ENGINES.md](ENGINES.md).
 - **From the review's product ideas:** a support matrix (plan × engine × what works), an operator runbook, more end-to-end tests against the real engines. The matrix is now the capability matrix of the example app [Replica Bench](../examples/replica-bench/README.md).
 - **API keys out of engines' environments.** An engine on an API-key account gets its key in its environment (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_API_KEY`, and OpenCode's `OPENCODE_CONFIG_CONTENT` for a custom endpoint), and macOS lets another process of the user's read a process's arguments and environment (`KERN_PROCARGS2`) whatever sandbox either runs in: `(deny process-info*)` doesn't stop it (verified with Agneta's own engine binary). So a task's commands, or another task's, can read the key. Plans aren't affected: their sign-ins are in the Keychain. The fix is per engine and needs a real round on each: pass the key in a file only that engine's sandbox profile reads (Claude Code's `apiKeyHelper` reading it, Codex's own key store in its `CODEX_HOME`, OpenCode's config from a file, Goose's provider config), never in the environment; and a test that a sandboxed process can't read it, by `KERN_PROCARGS2` or otherwise. Until then it's documented as a known limit ([APP_PROTOCOL.md](APP_PROTOCOL.md#sandbox)).
+
+## Codex reasoning summaries
+
+Apps see no reasoning from Codex on the models measured (ENGINES.md, "Reasoning"), where Claude Code's summaries stream.
+`codex-acp` 2.13.0 sets every turn's `summary` itself (`"auto"`, or `"none"` on an API key or a model without
+reasoning), and Codex resolves `"auto"` to the model's catalog default (`none` for `gpt-6-luna`, `gpt-6.1-terra`,
+`gpt-6.3-astra`, measured from the rollouts' `turn_context` on 16 December 2026), so `model_reasoning_summary` in the
+account's config.toml, set to `detailed`, changed nothing. The fix belongs upstream: `codex-acp` leaving `summary` out
+of `turn/start` unless it disables it, so Codex's own setting decides; then Agneta writes `model_reasoning_summary` in
+config.toml and measures again.

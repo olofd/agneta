@@ -299,7 +299,11 @@ public struct ClaudeCodeAdapter: EngineAdapter {
             // servers handed over at start rather than as command-line arguments (where other users could read bearers).
             "settingSources": [], "strictMcpConfig": true, "promptSuggestions": false,
             "mcpServersDelivery": "initialize",
-            "disallowedTools": .array(Self.disallowed(policy).map(JSONValue.string))
+            "disallowedTools": .array(Self.disallowed(policy).map(JSONValue.string)),
+            // The model's thinking, summarized, streamed to the app as `agent_thought_chunk` (ENGINES.md, "Reasoning"):
+            // newer models omit it unless summaries are asked for, so no thinking reached an app (measured on Haiku,
+            // default and high effort). Only what is shown changes: whether and how much the model thinks stays its own.
+            "settings": ["showThinkingSummaries": true]
         ]
         if let tools = Self.tools(policy) { options["tools"] = .array(tools.map(JSONValue.string)) }
         let environment = Self.environment(policy)
