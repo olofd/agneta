@@ -156,14 +156,14 @@ final class AppClient: @unchecked Sendable {
     private let port: UInt16
 
     /// Pairs with the scope registered for this port (`scope` overrides it).
-    func pairAndInitialize(_ name: String, scope: JSONValue? = nil) async throws {
+    func pairAndInitialize(_ name: String, scope: JSONValue? = nil, capabilities: JSONValue = [:]) async throws {
         let scope = scope ?? Self.scopesLock.withLock { Self.scopes[port] } ?? .null
         let paired = try await request("agneta/pair", ["name": .string(name), "scope": scope])
         let token = try #require(paired["token"]?.stringValue)
         lock.withLock { self.token = token }
         _ = try await request(
             "initialize",
-            ["protocolVersion": 1, "clientCapabilities": [:], "_meta": ["agneta": ["token": .string(token)]]])
+            ["protocolVersion": 1, "clientCapabilities": capabilities, "_meta": ["agneta": ["token": .string(token)]]])
     }
 
     /// `sandbox`: the app's ask, or nil for the grant's (full power by default).

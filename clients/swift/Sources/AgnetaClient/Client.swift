@@ -216,7 +216,9 @@ public enum ClientEvent: Sendable, Equatable {
         let result = try await connection.request(
             "initialize",
             params: [
-                "protocolVersion": .integer(Int64(protocolVersion)), "clientCapabilities": [:],
+                "protocolVersion": .integer(Int64(protocolVersion)),
+                "clientCapabilities": options.shows.isEmpty
+                    ? [:] : ["session": .object(Dictionary(uniqueKeysWithValues: options.shows.sorted().map { ($0, [:]) }))],
                 "clientInfo": ["name": .string(options.name), "version": .string(options.version)],
                 "_meta": ["agneta": ["token": .string(token)]]
             ])

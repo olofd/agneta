@@ -321,6 +321,8 @@ A turn is a promise of its result and an async iterable of its events. Events ar
 | Add input while it runs | `await turn.steer('Also…', { messageId })` (`agneta/steer`): `{ delivery: 'accepted', runId, messageId }`; the same `messageId` again in the session is `{ delivery: 'duplicate' }`, never delivered twice; `NoTurnRunningError` when no turn took it (its data says `no-turn` or `turn-ended`): send it as the next prompt |
 | Wait for room | nothing: a queued turn just returns later (`queued` events say its place) |
 
+Updates beyond ACP v1's core come typed only to an app that says it shows them: `new AgnetaClient({ …, shows: ['compaction', 'notices'] })` gets `compaction_update` (with `compaction_summary_chunk`) when the engine condenses the conversation, and `notice` for a warning or a note. Without `shows`, a compaction is a "Compact conversation" tool call and a notice a line of the reply. `usage_update` (`used` of `size` tokens) comes to every app.
+
 One turn at a time: `prompt()` while one runs throws `TurnBusyError`. A prompt has no timeout by default (`timeouts.prompt`); a policy's `maxSeconds` limits it. A provider's limit fails the turn with `RateLimitedError` (`resetsAt`, `account`, `providerMessage`); a paused account with `PausedError`; an account that must sign in again with `NeedsSignInError`.
 
 ## Media and artwork

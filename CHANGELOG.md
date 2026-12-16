@@ -2,6 +2,13 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
+## Unreleased
+
+**For apps**
+
+- An app can declare at `initialize` that it shows compactions and notices (`clientCapabilities.session.compaction`, `.notices`; the clients' `shows`). Agneta now declares both to the engines, so they arrive typed; an app that didn't declare them gets the engines' own fallback, as before.
+- Claude Code shares its thinking summaries; with `planning` kept, both engines send their plans.
+
 ## 0.13.1 (2026-12-14)
 
 - Fixed an issue where Agneta’s menu bar panel could show only the Providers card. The status, menu, Settings, and Activity are visible again, including when the panel needs to scroll.

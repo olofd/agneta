@@ -27,6 +27,14 @@ async function narrowing(client: AgnetaClient, connection: Connection) {
         const used: number = update.used;
         void used;
       }
+      if (update.sessionUpdate === 'notice') {
+        const title: string = update.title;
+        void title;
+      }
+      if (update.sessionUpdate === 'compaction_update') {
+        const id: string = update.compactionId;
+        void id;
+      }
     } else if (event.type === 'queued') {
       const position: number = event.position;
       void position;

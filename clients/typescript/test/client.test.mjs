@@ -71,6 +71,15 @@ test('first connect pairs with the scope, shows the code, keeps a remembered tok
   assert.equal(agneta.calls('agneta/pair').length, 1);
 });
 
+test('an app declares the updates beyond ACP v1\'s core it shows (shows), and nothing by default', async (t) => {
+  const { agneta } = await setUp(t);
+  const client = new AgnetaClient({ name: 'Example', port: agneta.port, tokens: memoryTokenStore(), shows: ['compaction', 'notices'] });
+  t.after(() => client.close());
+  await client.connect();
+  const [init] = agneta.calls('initialize');
+  assert.deepEqual(init.params.clientCapabilities, { session: { compaction: {}, notices: {} } });
+});
+
 test('Allow Once keeps nothing', async (t) => {
   const { agneta } = await setUp(t, { remembered: false });
   const tokens = memoryTokenStore();

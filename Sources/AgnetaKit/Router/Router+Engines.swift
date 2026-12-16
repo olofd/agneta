@@ -74,7 +74,8 @@ extension Router {
         // trace and its live delivery hold only what the turns sent to the task do.
         if session.replaying {
             let tagged = method == "session/update" ? tagResultCall(id, params, session: session) : params
-            try? await app.peer.notify(method, tagged?.setting("sessionId", to: .string(id)))
+            guard let shown = presented(method, tagged, session: id, app: app) else { return }
+            try? await app.peer.notify(method, shown.setting("sessionId", to: .string(id)))
             return
         }
         if let call = session.lease.engine.modelCall(fromNotification: method, params: params) {
@@ -101,7 +102,18 @@ extension Router {
             }
         }
         let tagged = method == "session/update" ? tagResultCall(id, params, session: session) : params
-        try? await app.peer.notify(method, tagged?.setting("sessionId", to: .string(id)))
+        guard let shown = presented(method, tagged, session: id, app: app) else { return }
+        try? await app.peer.notify(method, shown.setting("sessionId", to: .string(id)))
+    }
+
+    /// A notification's params as this app gets them: a `session/update` it didn't declare it shows given the
+    /// engine's fallback (SessionPresentation); nil when it gets nothing. The trace keeps the update as the engine sent it.
+    func presented(_ method: String, _ params: JSONValue?, session id: String, app: App) -> JSONValue? {
+        guard method == "session/update", let update = params?["update"] else { return params ?? .object([:]) }
+        var compactions = sessions[id]?.compactions ?? []
+        let shown = SessionPresentation.present(update, to: app.presents, compactions: &compactions)
+        sessions[id]?.compactions = compactions
+        return shown.map { params?.setting("update", to: $0) ?? .object(["update": $0]) }
     }
 
     func engineRequest(lease: String, method: String, params: JSONValue?) async -> Result<JSONValue, RPCError> {

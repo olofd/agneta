@@ -219,6 +219,10 @@ public actor Router {
         /// Closes the connection itself, not only the peer: a closed peer on a live socket would leave
         /// the app connected.
         var close: @Sendable () -> Void = {}
+        /// The session updates beyond ACP v1's core this app declared it shows (`clientCapabilities.session`):
+        /// "compaction" and "notices". Agneta declares them to every engine and gives an app that didn't the
+        /// engine's own fallback (SessionPresentation).
+        var presents: Set<String> = []
     }
 
     struct Session {
@@ -245,6 +249,8 @@ public actor Router {
         /// so none of it is taken for the task's own work; an update sent just after the answer may still count as
         /// replay, and history an engine sent after its answer would be traced.
         var replaying = false
+        /// Compactions shown as tool calls to an app that didn't declare `session.compaction` (SessionPresentation).
+        var compactions: Set<String> = []
         /// Live trace delivery, when the app asked for it.
         var forwarder: TraceForwarder?
         /// The limit that stopped the current turn, if one did: the app's policy's, or one the user set for the app.

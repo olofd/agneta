@@ -149,7 +149,22 @@ export type SessionUpdate =
   | { sessionUpdate: 'config_option_update'; configOptions: SessionConfigOption[]; _meta?: Meta | null }
   | { sessionUpdate: 'session_info_update'; title?: string | null; updatedAt?: string | null; _meta?: Meta | null }
   /** Context window use, cumulative: `used` of `size` tokens, and the engine's cost when it sends one. */
-  | { sessionUpdate: 'usage_update'; used: number; size: number; cost?: { amount: number; currency: string } | null; _meta?: Meta | null };
+  | { sessionUpdate: 'usage_update'; used: number; size: number; cost?: { amount: number; currency: string } | null; _meta?: Meta | null }
+  /** Only to an app that `shows` notices: a warning or a note from the engine (a model rerouted, a hook that stopped the turn). */
+  | { sessionUpdate: 'notice'; severity: 'info' | 'warning' | 'error'; title: string; description?: string | null; _meta?: Meta | null }
+  /**
+   * Only to an app that `shows` compaction: the engine condensing the conversation to fit its context window, by
+   * `compactionId`; a `summary` of what it kept may come with the end, or before it as `compaction_summary_chunk`s.
+   */
+  | {
+      sessionUpdate: 'compaction_update';
+      compactionId: string;
+      status?: 'in_progress' | 'completed' | 'failed' | 'cancelled' | null;
+      summary?: ContentBlock[] | null;
+      error?: string | null;
+      _meta?: Meta | null;
+    }
+  | { sessionUpdate: 'compaction_summary_chunk'; compactionId: string; content: ContentBlock; _meta?: Meta | null };
 
 /** The `sessionUpdate` values ACP v1 defines. */
 export type SessionUpdateKind = SessionUpdate['sessionUpdate'];

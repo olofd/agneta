@@ -489,6 +489,7 @@ extension Router {
                 }
             }
             traces?.mask.register(token)
+            apps[appID]?.presents = SessionPresentation.declared(params?["clientCapabilities"])
             await move(appID, to: grant)
             return .success(initializeResult(grant))
         }

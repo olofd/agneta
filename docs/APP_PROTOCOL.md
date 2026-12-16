@@ -153,6 +153,12 @@ The developer lists the checkout once in Agneta Dev's **Settings → Developer**
 {"protocolVersion": 1, "clientCapabilities": {}, "_meta": {"agneta": {"token": "…"}}}
 ```
 
+- **`clientCapabilities.session`:** the updates beyond ACP v1's core the app shows, each an object: `compaction`
+  (`compaction_update`, `compaction_summary_chunk`) and `notices` (`notice`). Agneta declares both to every engine, so
+  the adapters send them typed; an app that didn't declare one gets the adapter's own fallback instead, a compaction as
+  a `tool_call` titled "Compact conversation" (`kind: "think"`, its summary left out) and a notice as an
+  `agent_message_chunk` ("title: description"). Clients: `shows` ([TypeScript](../clients/typescript/README.md),
+  Swift `ClientOptions.shows`).
 - **Result:** standard `agentCapabilities` (`loadSession: true`, images in prompts, HTTP MCP servers, `session/close`), plus:
   - `_meta.agneta.extensions`: the extensions below;
   - `_meta.agneta.access`: what the app may use ([Access](#access));
@@ -520,6 +526,8 @@ While the turn runs, the engine's `session/update` notifications arrive unchange
 - `agent_message_chunk` and `agent_thought_chunk`;
 - `tool_call` and `tool_call_update` (upserts by `toolCallId`; the first sighting may be a placeholder);
 - `usage_update` (cumulative context size and used);
+- `notice`, `compaction_update` and `compaction_summary_chunk`, to an app that declared them at `initialize` (others
+  get them as a reply line and a tool call);
 - `plan`;
 - `session_info_update`.
 

@@ -617,7 +617,10 @@ public actor EngineSupervisor: EngineSource {
             initialized = try await Self.within(configuration.startDeadline) {
                 try await peer.request(
                     "initialize",
-                    ["protocolVersion": 1, "clientCapabilities": [:], "clientInfo": ["name": "agneta", "version": "0"]])
+                    [
+                        "protocolVersion": 1, "clientCapabilities": SessionPresentation.engineCapabilities,
+                        "clientInfo": ["name": "agneta", "version": "0"]
+                    ])
             }
         } catch {
             await discard()

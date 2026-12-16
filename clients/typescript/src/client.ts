@@ -89,6 +89,13 @@ export interface AgnetaClientOptions {
   tokens?: TokenStore;
   /** Sent in `initialize`. Default: the app's name. */
   clientInfo?: Implementation;
+  /**
+   * The session updates beyond ACP v1's core the app shows, declared in `initialize` (`clientCapabilities.session`):
+   * `compaction` (`compaction_update` and `compaction_summary_chunk`) and `notices` (`notice`). An app that doesn't
+   * declare one gets the engine's own fallback instead: a compaction as a tool call, a notice as a line of the reply.
+   * Default: neither.
+   */
+  shows?: readonly ('compaction' | 'notices')[];
   /** Answers permission requests (`approval: "ask-app"`) for sessions without their own handler. Default: declined. */
   permissions?: PermissionHandler;
   /** Reconnect by itself, quietly, when a connection with a remembered token drops. Default off. */
@@ -670,7 +677,12 @@ export class AgnetaClient extends Emitter<ClientEvents> {
     const connection = await this.open(options);
     const clientInfo = this.options.clientInfo ?? { name: this.options.name, version: '0.0.0' };
     const result = await connection.request('initialize', {
-      protocolVersion, clientCapabilities: {}, clientInfo, _meta: { agneta: { token } }
+      protocolVersion,
+      clientCapabilities: this.options.shows?.length
+        ? { session: Object.fromEntries(this.options.shows.map((k) => [k, {}])) }
+        : {},
+      clientInfo,
+      _meta: { agneta: { token } }
     }, options.signal ? { signal: options.signal } : {});
     const access = result?._meta?.agneta?.access;
     if (result?.protocolVersion !== protocolVersion || !access || !Array.isArray(access.providers)) {

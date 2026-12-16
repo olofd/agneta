@@ -290,6 +290,18 @@ actor FakeEngines: EngineSource {
                     "usage": ["inputTokens": 5, "outputTokens": 1]
                 ])
             }
+            if text == "health" {
+                await update([
+                    "sessionUpdate": "notice", "severity": "warning", "title": "Model rerouted",
+                    "description": "Switched to a smaller model."
+                ])
+                await update(["sessionUpdate": "compaction_update", "compactionId": "c1", "status": "in_progress"])
+                await update([
+                    "sessionUpdate": "compaction_summary_chunk", "compactionId": "c1",
+                    "content": ["type": "text", "text": "The work so far."]
+                ])
+                await update(["sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed"])
+            }
             if text.hasPrefix("permission ") {
                 let kind = String(text.dropFirst("permission ".count))
                 await update([
@@ -1904,6 +1916,46 @@ actor FakeEngines: EngineSource {
         try await Task.sleep(for: .milliseconds(300))
         let leftover = await stack.router.runningTurns.keys.sorted()
         #expect(leftover.isEmpty, "turns still holding a slot: \(leftover)")
+    }
+
+    /// A notice and a compaction (sent by an engine only to a client that declared it shows them: Agneta declares both
+    /// to every engine) reach an app that declared them as they are, and an app that didn't as the engine's own
+    /// fallback: the notice a line of the reply, the compaction a "think" tool call, its summary not at all.
+    @Test func noticesAndCompactionsAsEachAppShowsThem() async throws {
+        #expect(SessionPresentation.engineCapabilities["session"]?["compaction"]?.objectValue == [:])
+        #expect(SessionPresentation.engineCapabilities["session"]?["notices"]?.objectValue == [:])
+        let stack = try await Stack.start(port: 47714)
+        defer { stack.stop() }
+        let typed = AppClient(port: stack.port)
+        defer { typed.close() }
+        try await typed.pairAndInitialize(
+            "Typed", capabilities: ["session": ["compaction": [:], "notices": [:]]])
+        let plain = AppClient(port: stack.port)
+        defer { plain.close() }
+        try await plain.pairAndInitialize("Plain")
+        let a = try await stack.session(typed, account: "brokered")
+        let b = try await stack.session(plain, account: "brokered")
+        _ = try await typed.prompt(a, "health")
+        _ = try await plain.prompt(b, "health")
+        try await Task.sleep(for: .milliseconds(200))
+        func kinds(_ updates: [JSONValue]) -> [String] {
+            updates.compactMap { $0["sessionUpdate"]?.stringValue }.filter {
+                !["available_commands_update", "usage_update", "agent_message_chunk"].contains($0)
+            }
+        }
+        #expect(
+            kinds(typed.updates(a))
+                == ["notice", "compaction_update", "compaction_summary_chunk", "compaction_update"])
+        let shown = plain.updates(b)
+        #expect(kinds(shown) == ["tool_call", "tool_call_update"])
+        let call = try #require(shown.first { $0["sessionUpdate"]?.stringValue == "tool_call" })
+        #expect(call["title"]?.stringValue == "Compact conversation" && call["kind"]?.stringValue == "think")
+        #expect(call["toolCallId"]?.stringValue == "c1" && call["status"]?.stringValue == "in_progress")
+        #expect(shown.last { $0["sessionUpdate"]?.stringValue == "tool_call_update" }?["status"] == "completed")
+        let said = shown.compactMap {
+            $0["sessionUpdate"]?.stringValue == "agent_message_chunk" ? $0["content"]?["text"]?.stringValue : nil
+        }
+        #expect(said.contains("Model rerouted: Switched to a smaller model.\n\n"))
     }
 
     /// A resumed task's stream holds only what its new turns do. The engine replays the loaded conversation's history

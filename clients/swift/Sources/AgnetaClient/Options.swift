@@ -42,6 +42,10 @@ public struct ReconnectOptions: Sendable {
     public var reconnect: ReconnectOptions?
     public var minimumVersion: String?
     public var timeouts = Timeouts()
+    /// The session updates beyond ACP v1's core the app shows, declared in `initialize`: "compaction"
+    /// (`compaction_update`, `compaction_summary_chunk`) and "notices" (`notice`). Without one, the engine's fallback:
+    /// a compaction as a tool call, a notice as a line of the reply.
+    public var shows: Set<String> = []
     public var buffers = BufferLimits()
     public var environment: any AgnetaEnvironment
     /// Receives the selected endpoint; must return a fresh transport for each connection.
