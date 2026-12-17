@@ -182,7 +182,10 @@ extension Router {
 
     /// A stop after the tool calls whose deadline came first: the turn stops now (unless it ended, or that stop did).
     func stopDeadline(_ id: String, _ stop: UUID) async {
-        guard runningTurns[id]?.stopAfterTools?.stop == stop, let session = sessions[id] else { return }
+        // Its calls all ended: that stop's cancel is on its way already; the deadline adds no second one.
+        guard let stopping = runningTurns[id]?.stopAfterTools, stopping.stop == stop, !stopping.calls.isEmpty,
+            let session = sessions[id]
+        else { return }
         runningTurns[id]?.stopAfterTools = nil
         await cancelTurn(id, session: session, reason: "after-tool-deadline", trace: traces?.session(id))
     }
