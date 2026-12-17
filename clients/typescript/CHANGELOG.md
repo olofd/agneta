@@ -6,7 +6,8 @@ Notable changes to `@agneta-ai/client`, newest first. Versions follow [semantic 
 
 - `client.onNotification('agneta/steerRead', …)`: a named steering message the engine took in (`steer.read`).
 - `MediaDelivery` includes a file link (`{ source: 'file', representation: 'link' }`).
-- `turn.stop({ after: 'tool' })` and `session.stop()` (`agneta/stop`): end a turn once no tool call is in progress; the answer says whether it waits (`stopping: 'afterTool'`) or stopped now.
+- `turn.stop({ after: 'tool', withinMs? })` and `session.stop()` (`agneta/stop`): end a turn once the tool calls in progress have ended (at most `withinMs`); the answer says whether it waits (`stopping: 'afterTool'`) or stopped now.
+- `SteerResult.receipt`: `true` when `agneta/steerRead` will come for this named message.
 
 ## 0.6.0 (2026-12-14)
 

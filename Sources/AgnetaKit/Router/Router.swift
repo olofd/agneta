@@ -367,8 +367,9 @@ public actor Router {
         var modelCalls = 0
         /// Its tool calls in progress, by the engine's call id, from the engine's updates.
         var openTools: Set<String> = []
-        /// `agneta/stop` with `after: "tool"`: the turn is cancelled once no tool call is in progress.
-        var stopAfterTool = false
+        /// `agneta/stop` with `after: "tool"`: the calls in progress then, and the stop's own id (its deadline's). The
+        /// turn is cancelled once they've ended, or at the deadline.
+        var stopAfterTools: (calls: Set<String>, stop: UUID)?
     }
     var runningTurns: [String: RunningTurn] = [:] // session → its turn
     /// Each app's usage, by the grant its tasks count toward (Grant.meter).

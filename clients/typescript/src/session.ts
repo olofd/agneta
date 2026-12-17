@@ -202,7 +202,7 @@ export class Turn implements PromiseLike<TurnResult>, AsyncIterable<TurnEvent> {
    * Ends the turn (`agneta/stop`), with `after: 'tool'` once no tool call is in progress, so a call is never cut in
    * half; the answer says which (`stopping: 'now' | 'afterTool'`). `cancel()` meanwhile stops at once.
    */
-  stop(options?: { after?: 'tool' } & RequestOptions): Promise<StopResult> {
+  stop(options?: { after?: 'tool'; withinMs?: number } & RequestOptions): Promise<StopResult> {
     if (this.#done || this.session.turn !== this) {
       return Promise.reject(new NoTurnRunningError({ code: -32010, message: 'This turn has ended' }, 'agneta/stop'));
     }
@@ -564,15 +564,20 @@ export class Session extends Emitter<SessionEvents> {
   }
 
   /**
-   * Ends the running turn (`agneta/stop`): now, or with `after: 'tool'` once no tool call is in progress. Rejects with
-   * `NoTurnRunningError` when none runs; an Agneta without `agneta/stop` gets `UnsupportedByAgnetaError` (use `cancel`).
+   * Ends the running turn (`agneta/stop`): now, or with `after: 'tool'` once the tool calls in progress have ended (at
+   * most `withinMs`). A turn waiting in the queue is taken out. Rejects with `NoTurnRunningError` when none runs or
+   * waits; an Agneta without `agneta/stop` gets `UnsupportedByAgnetaError` (use `cancel`).
    */
-  stop(options: { after?: 'tool' } & RequestOptions = {}): Promise<StopResult> {
+  stop(options: { after?: 'tool'; withinMs?: number } & RequestOptions = {}): Promise<StopResult> {
     if (!this.#host.supports('agneta/stop')) {
       return Promise.reject(new UnsupportedByAgnetaError('agneta/stop', 'stopping after a tool call'));
     }
-    const { after, ...request } = options;
-    return this.#request('agneta/stop', { sessionId: this.id, ...(after ? { after } : {}) }, request);
+    const { after, withinMs, ...request } = options;
+    return this.#request(
+      'agneta/stop',
+      { sessionId: this.id, ...(after ? { after } : {}), ...(withinMs !== undefined ? { withinMs } : {}) },
+      request
+    );
   }
 
   /** Ends the running turn (`session/cancel`); it finishes as `cancelled`. A turn waiting in the queue is taken out. */

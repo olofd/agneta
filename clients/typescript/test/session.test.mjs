@@ -190,6 +190,26 @@ test('steering a running turn, and NoTurnRunningError without one', async (t) =>
   await next;
 });
 
+test('a stop after the tool calls sends its bound, and a steer\'s reply carries its receipt', async (t) => {
+  let finish;
+  const { agneta, client } = await setUp(t, {
+    extensions: ['agneta/policy', 'agneta/access', 'agneta/stop', 'agneta/steer'],
+    handlers: {
+      'session/prompt': () => new Promise((resolve) => { finish = () => resolve({ result: { stopReason: 'cancelled' } }); }),
+      'agneta/steer': () => ({ result: { delivery: 'accepted', runId: 'r1', messageId: 'm-1', receipt: true } }),
+      'agneta/stop': () => ({ result: { stopping: 'afterTool', toolCalls: ['c1'] } })
+    }
+  });
+  const session = await client.newSession();
+  const turn = session.prompt('Build it');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal((await turn.steer('Also this', { messageId: 'm-1' })).receipt, true);
+  assert.deepEqual(await turn.stop({ after: 'tool', withinMs: 30000 }), { stopping: 'afterTool', toolCalls: ['c1'] });
+  assert.deepEqual(agneta.calls('agneta/stop').at(-1).params, { sessionId: 's1', after: 'tool', withinMs: 30000 });
+  finish();
+  await turn;
+});
+
 test('the user\'s Stop ends the session; the turn ends with stoppedBy', async (t) => {
   const { client } = await setUp(t, {
     handlers: {

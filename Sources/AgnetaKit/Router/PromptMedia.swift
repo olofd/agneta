@@ -60,12 +60,16 @@ struct PromptMedia {
             // A file link: the file stays where it is, in the session's folders, and the engine opens it with its own
             // tools (a picture or a recording too, large or many, without its bytes in the prompt). Named in the report.
             if type == "resource_link", let uri = block["uri"]?.stringValue, let url = URL(string: uri), url.isFileURL {
-                guard marker == nil else { throw refuse("invalidMarker", "A file link carries no agneta/media description.") }
+                guard marker == nil else {
+                    throw refuse("invalidMarker", "A file link carries no agneta/media description.")
+                }
                 guard let links, links(url) else {
                     throw refuse("outsideFolders", "Link only to a file in the session's folders.")
                 }
                 var isFolder: ObjCBool = false
-                guard FileManager.default.fileExists(atPath: url.realFileURL.path(percentEncoded: false), isDirectory: &isFolder),
+                guard
+                    FileManager.default.fileExists(
+                        atPath: url.realFileURL.path(percentEncoded: false), isDirectory: &isFolder),
                     !isFolder.boolValue
                 else { throw refuse("notFound", "The linked file isn't there.") }
                 blocks.append(block)

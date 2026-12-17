@@ -11,6 +11,8 @@ import Darwin
 import Foundation
 
 final class CodexRolloutLedger: UsageLedger, @unchecked Sendable {
+    /// Its rollout keeps the person's words (`response_item` messages of role user).
+    var readsUserWords: Bool { true }
     let codexHome: URL
     let session: String
     /// Bytes read in one read, and the longest line kept.
@@ -100,7 +102,8 @@ final class CodexRolloutLedger: UsageLedger, @unchecked Sendable {
                         plan = limits
                         if !usage.isEmpty { usage[usage.count - 1]["plan"] = limits }
                     }
-                case "response_item" where payload["type"]?.stringValue == "message"
+                case "response_item"
+                where payload["type"]?.stringValue == "message"
                     && payload["role"]?.stringValue == "user":
                     // The person's words as the session took them in (a prompt's, a steer's): text only.
                     let text = (payload["content"]?.arrayValue ?? [])

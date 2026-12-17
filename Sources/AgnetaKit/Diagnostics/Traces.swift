@@ -678,6 +678,11 @@ public final class TraceSession: @unchecked Sendable {
         lock.withLock { userListener = listener }
     }
 
+    /// Whether the person's words reach `onUserMessage`: someone listens, and the engine's records it follows keep them.
+    public var hearsUserWords: Bool {
+        lock.withLock { userListener != nil && (ledger?.readsUserWords ?? false) }
+    }
+
     /// Hears the plan's usage when the engine's records carry it (Codex: used percent per limit window).
     public func onPlanUsage(_ listener: @escaping @Sendable (JSONValue) -> Void) {
         lock.withLock { planListener = listener }

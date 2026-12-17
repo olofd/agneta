@@ -111,6 +111,9 @@ actor FakeEngines: EngineSource {
     func beforeResultReply(_ action: @escaping @Sendable () async -> Void) { onResult = action }
     private var onOpen: (@Sendable () async -> Void)?
     func beforeOpeningReply(_ action: @escaping @Sendable () async -> Void) { onOpen = action }
+    /// Runs with a steer's words before the engine answers it (an engine that records them at once).
+    private var onSteer: (@Sendable (String) async -> Void)?
+    func beforeSteerReply(_ action: @escaping @Sendable (String) async -> Void) { onSteer = action }
     /// Whether engines export and import conversations (Goose's fork). Off by default: tests that need a fork to fail
     /// (one that isn't counted, AppLimitsContractTests) rely on an engine that can't export.
     private var exports = false
@@ -238,6 +241,7 @@ actor FakeEngines: EngineSource {
             return .success([:])
         case "_goose/unstable/session/steer":
             steers.append(params ?? .null)
+            await onSteer?(params?["prompt"]?.arrayValue?.first?["text"]?.stringValue ?? "")
             if let session = params?["sessionId"]?.stringValue { wakeAll(session) }
             return .success(["runId": params?["expectedRunId"] ?? .null])
         case "session/prompt":
@@ -352,6 +356,16 @@ actor FakeEngines: EngineSource {
                 try? await Task.sleep(for: .milliseconds(600))
                 tooling.append("tool done")
                 await update(["sessionUpdate": "tool_call_update", "toolCallId": "call-build", "status": "completed"])
+                for _ in 0..<60 where !cancelled.contains(session.stringValue ?? "") {
+                    await update(["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "and "]])
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            } else if text == "hung tool" {
+                // A tool call that never ends (no final status ever comes), words meanwhile, until cancelled (or 3 s).
+                await update([
+                    "sessionUpdate": "tool_call", "toolCallId": "call-hung", "title": "Hung", "kind": "execute",
+                    "status": "in_progress"
+                ])
                 for _ in 0..<60 where !cancelled.contains(session.stringValue ?? "") {
                     await update(["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "and "]])
                     try? await Task.sleep(for: .milliseconds(50))
@@ -1185,6 +1199,103 @@ actor FakeEngines: EngineSource {
         }
         let records = try stack.records(session)
         #expect(records.contains { $0["event"]?.stringValue == "stop-after-tool" })
+    }
+
+    /// A stop after the tool call is bounded: a call that never ends (no final status comes) doesn't keep the turn
+    /// running; at `withinMs` it stops anyway, and says so in the trace.
+    @Test func aStopAfterTheToolCallHasADeadline() async throws {
+        let stack = try await Stack.start(port: 47401)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Contract")
+        let session = try await stack.session(app, account: "brokered")
+        let turn = Task { try await app.prompt(session, "hung tool") }
+        try await Task.sleep(for: .milliseconds(200))
+        let stop = try await app.request(
+            "agneta/stop", ["sessionId": .string(session), "after": "tool", "withinMs": 300])
+        #expect(stop["stopping"]?.stringValue == "afterTool")
+        let started = ContinuousClock.now
+        #expect(try await turn.value["stopReason"]?.stringValue == "cancelled")
+        #expect(ContinuousClock.now - started < .seconds(2))
+        let records = try stack.records(session)
+        #expect(
+            records.contains {
+                $0["event"]?.stringValue == "stop" && $0["reason"]?.stringValue == "after-tool-deadline"
+            })
+        await #expect(throws: RPCError.self) {
+            _ = try await app.request(
+                "agneta/stop", ["sessionId": .string(session), "after": "tool", "withinMs": -1])
+        }
+    }
+
+    /// A stop of a turn still waiting in the queue takes it out of the queue, as `session/cancel` does: the turn
+    /// answers cancelled and never reaches the engine.
+    @Test func aStopOfAQueuedTurnTakesItOutOfTheQueue() async throws {
+        let stack = try await Stack.start(port: 47402, concurrency: .init(global: 8, perAccount: 1, queue: 8))
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port), other = AppClient(port: stack.port)
+        defer { app.close(); other.close() }
+        try await app.pairAndInitialize("Busy")
+        try await other.pairAndInitialize("Waiting")
+        let running = try await stack.session(app, account: "brokered")
+        let waiting = try await stack.session(other, account: "brokered")
+        let first = Task { try await app.prompt(running, "slow") } // brokered: 1 of 1
+        try await Task.sleep(for: .milliseconds(150))
+        let queued = Task { try await other.prompt(waiting, "queued words") }
+        try await Task.sleep(for: .milliseconds(150))
+        let stop = try await other.request("agneta/stop", ["sessionId": .string(waiting)])
+        #expect(stop["stopping"]?.stringValue == "now")
+        #expect(try await queued.value["stopReason"]?.stringValue == "cancelled")
+        _ = try await app.request(
+            "agneta/steer", ["sessionId": .string(running), "prompt": [["type": "text", "text": "done"]]])
+        _ = try await first.value
+        let texts = await stack.engines.prompts.flatMap { $0.compactMap { $0["text"]?.stringValue } }
+        #expect(!texts.contains("queued words"), "\(texts)")
+    }
+
+    /// A named steering message is known as read once the engine's records show its words, said to the app
+    /// (`agneta/steerRead`) even when the engine records them before it has answered the steer; the steer's reply
+    /// promises that receipt (`receipt`) only for a session whose engine's records Agneta reads the person's words in.
+    @Test func aSteeredMessagesReceiptIsPromisedOnlyWhereItComes() async throws {
+        let stack = try await Stack.start(port: 47403)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Receipts")
+        func steer(_ session: String, _ id: String) async throws -> JSONValue {
+            try await app.request(
+                "agneta/steer",
+                [
+                    "sessionId": .string(session), "prompt": [["type": "text", "text": "Keep the air."]],
+                    "messageId": .string(id)
+                ])
+        }
+        // An engine whose records Agneta can't read the person's words in: no receipt promised, none sent.
+        let deaf = try await stack.session(app, account: "brokered")
+        let first = Task { try await app.prompt(deaf, "slow") }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try await steer(deaf, "m-0")["receipt"] == nil)
+        _ = try await first.value
+
+        let hearing = try await stack.session(app, account: "brokered")
+        let heard = HeardWords()
+        let trace = try #require(stack.traces.session(hearing))
+        trace.follow(heard)
+        // The engine records the words and Agneta reads them before the engine answers the steer.
+        await stack.engines.beforeSteerReply { words in
+            heard.say(words)
+            await trace.pollLedger()
+        }
+        let turn = Task { try await app.prompt(hearing, "slow") }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try await steer(hearing, "m-1")["receipt"] == true)
+        _ = try await turn.value
+        for _ in 0..<200 where app.notifications("agneta/steerRead").isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(app.notifications("agneta/steerRead").map { $0["messageId"]?.stringValue } == ["m-1"])
+        #expect(try stack.records(hearing).contains { $0["event"]?.stringValue == "steer-read" })
     }
 
     /// A gateway names each steering message: the reply and the trace carry its id; a retry while the first is in
@@ -2788,5 +2899,20 @@ extension Router {
     /// What `disconnect` does first: the app's connection is gone, its sessions not ended yet.
     func forgetConnection(of session: String) {
         if let app = sessions[session]?.app { apps.removeValue(forKey: app) }
+    }
+}
+
+/// An engine's records that hold the person's words (as Claude Code's transcript and Codex's rollout do), said to them
+/// by the test as the engine would write them.
+final class HeardWords: UsageLedger, @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting: [[String: JSONValue]] = []
+    func say(_ words: String) { lock.withLock { waiting.append(["role": "user", "content": .string(words)]) } }
+    var readsUserWords: Bool { true }
+    func read() -> (messages: [[String: JSONValue]], usage: [[String: JSONValue]], problem: String?) {
+        lock.withLock {
+            defer { waiting = [] }
+            return (waiting, [], nil)
+        }
     }
 }

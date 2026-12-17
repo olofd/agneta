@@ -520,7 +520,7 @@ extension Router {
         let generation = session.generation
         let trace = traces?.session(id)
         if method == "agneta/stop" {
-            let result = await stop(id, session: session, after: params?["after"]?.stringValue, trace: trace)
+            let result = await stop(id, session: session, params: params, trace: trace)
             record(method, params: params, result: result, in: trace)
             return result
         }
@@ -627,6 +627,13 @@ extension Router {
         defer { if method == "session/prompt" { discardResult(id, generation: generation) } }
         // Agneta's own methods, so apps never need an engine's names.
         var steerID: String?
+        // A named steering message whose read receipt is promised: waiting to be read from its send on, and forgotten
+        // if it isn't delivered.
+        var receiptFor: String?
+        var receiptKept = false
+        defer {
+            if let receiptFor, !receiptKept { sessions[id]?.unread.removeAll { $0.id == receiptFor } }
+        }
         var engineMethod = method
         var engineParams = params?.setting("sessionId", to: .string(session.engineSession))
         // Agneta's own field never reaches the engine, a turn that asks nothing (`false`) included.
@@ -681,6 +688,16 @@ extension Router {
                 return .failure(error)
             }
             (engineMethod, engineParams) = (request.method, request.params)
+            // Known as unread before the engine has it: its records may show the words before it answers the steer.
+            // Only where they will (`hearsUserWords`): elsewhere no receipt comes, and none is promised.
+            let words = Self.words(of: params?["prompt"])
+            if let steerID, !words.isEmpty, trace?.hearsUserWords == true {
+                sessions[id]?.unread.append((steerID, words))
+                if let count = sessions[id]?.unread.count, count > Self.steersKept {
+                    sessions[id]?.unread.removeFirst()
+                }
+                receiptFor = steerID
+            }
         default:
             break
         }
@@ -755,15 +772,10 @@ extension Router {
                 result = [
                     "delivery": "accepted", "runId": (delivered.run ?? session.activeRun).map(JSONValue.string) ?? .null
                 ]
-                if let steerID {
-                    result = result.setting("messageId", to: .string(steerID))
-                    let words = Self.words(of: params?["prompt"])
-                    if !words.isEmpty {
-                        sessions[id]?.unread.append((steerID, words))
-                        if let count = sessions[id]?.unread.count, count > Self.steersKept {
-                            sessions[id]?.unread.removeFirst()
-                        }
-                    }
+                if let steerID { result = result.setting("messageId", to: .string(steerID)) }
+                if receiptFor != nil {
+                    receiptKept = true
+                    result = result.setting("receipt", to: true)
                 }
             }
             record(method, params: params, result: .success(result), in: trace)
@@ -847,29 +859,52 @@ extension Router {
         }
     }
 
-    /// A steering prompt's words as an engine's records keep them: its text blocks, joined, trimmed, the start only.
+    /// A steering prompt's words as an engine's records keep them: its text blocks, joined, trimmed, as much as the
+    /// records keep (`maxUserText`).
     static func words(of prompt: JSONValue?) -> String {
         let text = (prompt?.arrayValue ?? [])
             .compactMap { $0["type"]?.stringValue == "text" ? $0["text"]?.stringValue : nil }
             .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        return String(text.prefix(2000))
+        return String(text.prefix(ClaudeCodeTranscriptLedger.maxUserText))
     }
 
-    /// Which waiting steering message these words, as the engine's records keep them, are: the first whose words
-    /// they hold.
-    static func unreadIndex(_ unread: [(id: String, words: String)], in words: String) -> Int? {
-        unread.firstIndex { !$0.words.isEmpty && words.contains($0.words) }
+    /// Which waiting steering messages these words, as the engine's records keep them, are: the whole of them, one
+    /// message or several the engine took in as one (in order; its whitespace its own). Never a part: a short steer
+    /// ("ok") isn't read in longer words that hold it (a summary, the next prompt). Words the records cut at their
+    /// length are read as the start of the message they begin.
+    static func readIDs(_ unread: [(id: String, words: String)], in words: String) -> [String] {
+        let cut = words.count >= ClaudeCodeTranscriptLedger.maxUserText
+        var rest = Substring(spaced(words))
+        var read: [String] = []
+        for entry in unread {
+            let wanted = spaced(entry.words)
+            guard !wanted.isEmpty, !rest.isEmpty else { continue }
+            if cut, wanted.hasPrefix(rest) { return read + [entry.id] }
+            guard rest.hasPrefix(wanted) else { continue }
+            let after = rest.dropFirst(wanted.count)
+            guard after.isEmpty || after.first == " " else { continue }
+            read.append(entry.id)
+            rest = after.drop { $0 == " " }
+        }
+        return rest.isEmpty ? read : []
     }
+
+    /// Text with each run of whitespace one space, trimmed: how two records of the same words compare.
+    static func spaced(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
 
     /// The engine's records show it took in the person's words: a named steering message among them is read, said
     /// to the app once (`agneta/steerRead`) and traced. Matched by its words, the only thing both sides have.
     func tookIn(_ id: String, words: String) async {
-        guard let unread = sessions[id]?.unread, let index = Self.unreadIndex(unread, in: words) else { return }
-        let messageId = unread[index].id
-        sessions[id]?.unread.remove(at: index)
-        traces?.session(id)?.writer.record("lifecycle", ["event": "steer-read", "messageId": .string(messageId)])
-        guard let app = sessions[id].flatMap({ apps[$0.app] }) else { return }
-        try? await app.peer.notify("agneta/steerRead", ["sessionId": .string(id), "messageId": .string(messageId)])
+        guard let unread = sessions[id]?.unread else { return }
+        let read = Self.readIDs(unread, in: words)
+        guard !read.isEmpty else { return }
+        sessions[id]?.unread.removeAll { read.contains($0.id) }
+        let app = sessions[id].flatMap { apps[$0.app] }
+        for messageId in read {
+            traces?.session(id)?.writer.record("lifecycle", ["event": "steer-read", "messageId": .string(messageId)])
+            try? await app?.peer.notify(
+                "agneta/steerRead", ["sessionId": .string(id), "messageId": .string(messageId)])
+        }
     }
 
     /// `-32010`: the input went into no turn, so the app sends it as the next prompt. `data.agneta.steer` says why:

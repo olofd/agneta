@@ -14,6 +14,8 @@ import Darwin
 import Foundation
 
 final class ClaudeCodeTranscriptLedger: UsageLedger, @unchecked Sendable {
+    /// Its transcript keeps the person's words (`user` lines of text).
+    var readsUserWords: Bool { true }
     let config: URL
     let session: String
     /// The project folder Claude Code names after the session's workspace, tried before the others.
@@ -240,26 +242,44 @@ final class ClaudeCodeTranscriptLedger: UsageLedger, @unchecked Sendable {
     }
 
     private static let userMarker = Data(#""type":"user""#.utf8)
+    private static let queuedMarker = Data(#""queued_command""#.utf8)
     private static let toolResultMarker = Data(#""tool_result""#.utf8)
     /// The most of one message's words kept: enough to know a steered message by (Router, `steer.read`).
     static let maxUserText = 8000
 
     /// Whether a line can be the person's words: tool results, also `user` lines, are never decoded.
     static func mayBeUserText(_ line: Data) -> Bool {
-        line.range(of: userMarker) != nil && line.range(of: toolResultMarker) == nil
+        line.range(of: queuedMarker) != nil
+            || (line.range(of: userMarker) != nil && line.range(of: toolResultMarker) == nil)
     }
 
     /// One transcript line as the person's words the session took in (text only, never a picture's bytes), or nil:
-    /// `role` user, `content` the text (at most `maxUserText` characters), `messageId` Claude Code's uuid.
+    /// `role` user, `content` the text (at most `maxUserText` characters), `messageId` Claude Code's uuid. Two forms:
+    /// a `user` line (a prompt; a message that came in between model calls), and a `queued_command` attachment from a
+    /// person (`origin.kind` human), written as the model takes in a message that came in during a tool call (measured
+    /// 2026-12-17: a steer while a command ran was never a `user` line).
     static func userText(_ line: Data) -> [String: JSONValue]? {
-        guard let record = try? JSONCoding.decode(Data(line)), record["type"]?.stringValue == "user",
-            record["isMeta"]?.boolValue != true, record["isSidechain"]?.boolValue != true,
-            let message = record["message"], message["role"]?.stringValue == "user"
+        guard let record = try? JSONCoding.decode(Data(line)), record["isMeta"]?.boolValue != true,
+            record["isSidechain"]?.boolValue != true
         else { return nil }
+        let content: JSONValue?
+        switch record["type"]?.stringValue {
+        case "user":
+            guard let message = record["message"], message["role"]?.stringValue == "user" else { return nil }
+            content = message["content"]
+        case "attachment":
+            let attachment = record["attachment"]
+            guard attachment?["type"]?.stringValue == "queued_command",
+                attachment?["origin"]?["kind"]?.stringValue == "human"
+            else { return nil }
+            content = attachment?["prompt"]
+        default:
+            return nil
+        }
         let text: String
-        if let words = message["content"]?.stringValue {
+        if let words = content?.stringValue {
             text = words
-        } else if let blocks = message["content"]?.arrayValue {
+        } else if let blocks = content?.arrayValue {
             guard !blocks.contains(where: { $0["type"]?.stringValue == "tool_result" }) else { return nil }
             text = blocks.compactMap { $0["type"]?.stringValue == "text" ? $0["text"]?.stringValue : nil }
                 .joined(separator: "\n")

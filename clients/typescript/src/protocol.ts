@@ -591,16 +591,20 @@ export interface SteerResult {
   delivery: 'accepted' | 'duplicate';
   runId?: string | null;
   messageId?: string;
+  /** `true`: `agneta/steerRead` will say when the engine took this named message in (`steer.read`); absent: none comes. */
+  receipt?: boolean;
 }
 
 export interface StopParams {
   sessionId: string;
-  /** `tool`: once no tool call is in progress, so a call (a build, a write) is never cut in half. Absent: now. */
+  /** `tool`: once the tool calls in progress have ended, so a call (a build, a write) is never cut in half. Absent: now. */
   after?: 'tool';
+  /** With `after: 'tool'`: the longest it waits, in milliseconds (default 600000), before it stops anyway. */
+  withinMs?: number;
 }
 
 export interface StopResult {
-  /** `afterTool`: the turn ends once the calls in `toolCalls` have; `now`: it was cancelled at once. */
+  /** `afterTool`: the turn ends once the calls in `toolCalls` have (or at `withinMs`); `now`: it was cancelled at once. */
   stopping: 'now' | 'afterTool';
   /** The engine's ids of the tool calls the stop waits for. */
   toolCalls?: string[];

@@ -199,12 +199,16 @@ public protocol UsageLedger: Sendable {
     func startAfterExisting() -> Bool
     /// Something worth a trace record, given once (a reader that hit one of its limits).
     func takeNotice() -> String?
+    /// Whether these records hold the person's words as the engine took them in (`role` user messages whose
+    /// `content` is the text): what a steered message's read receipt (`steer.read`) is known by.
+    var readsUserWords: Bool { get }
 }
 
 extension UsageLedger {
     public var completesStreamRows: Bool { false }
     public func startAfterExisting() -> Bool { false }
     public func takeNotice() -> String? { nil }
+    public var readsUserWords: Bool { false }
 }
 
 extension EngineAdapter {

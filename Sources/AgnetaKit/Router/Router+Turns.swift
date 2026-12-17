@@ -99,12 +99,32 @@ extension Router {
         return admission == .admitted
     }
 
-    /// `agneta/stop`: ends the running turn now, or, with `after: "tool"`, once no tool call is in progress, so a call
-    /// (a build, a write) is never cut in half. Answers whether it stopped now or waits; a plain `session/cancel` while
-    /// it waits stops at once.
-    func stop(_ id: String, session: Session, after: String?, trace: TraceSession?) async -> Result<JSONValue, RPCError> {
+    /// How long a stop after the tool calls waits at most when the app names no `withinMs`: a call that never reports
+    /// its end (an engine that drops the final update) can't keep the turn running.
+    static let stopAfterToolsWithin: Duration = .seconds(600)
+
+    /// `agneta/stop`: ends the running turn now, or, with `after: "tool"`, once the tool calls in progress have ended,
+    /// so a call (a build, a write) is never cut in half: those in progress at the stop, not ones the agent starts
+    /// meanwhile, and at most `withinMs` (default 10 minutes). Answers whether it stopped now or waits; a plain
+    /// `session/cancel` while it waits stops at once. A turn still waiting in the queue is taken out of it, as
+    /// `session/cancel` does.
+    func stop(_ id: String, session: Session, params: JSONValue?, trace: TraceSession?) async -> Result<
+        JSONValue, RPCError
+    > {
+        let after = params?["after"]?.stringValue
         guard after == nil || after == "tool" else {
             return .failure(RPCError(code: RPCError.invalidParams, message: "after is \"tool\" or absent"))
+        }
+        var within = Self.stopAfterToolsWithin
+        if let ms = params?["withinMs"], ms != .null {
+            guard let value = ms.intValue, value > 0 else {
+                return .failure(RPCError(code: RPCError.invalidParams, message: "withinMs is a positive number"))
+            }
+            within = .milliseconds(value)
+        }
+        if cancelWaiting(id) {
+            trace?.writer.record("lifecycle", ["event": "stop", "by": "app", "reason": "queued"])
+            return .success(["stopping": "now"])
         }
         guard runningTurns[id]?.began == true else {
             return .failure(
@@ -114,21 +134,27 @@ extension Router {
         }
         let waiting = Array(runningTurns[id]?.openTools ?? []).sorted()
         if after == "tool", !waiting.isEmpty {
-            runningTurns[id]?.stopAfterTool = true
+            let stop = UUID()
+            runningTurns[id]?.stopAfterTools = (Set(waiting), stop)
             trace?.writer.record(
                 "lifecycle", ["event": "stop-after-tool", "waitingFor": .array(waiting.map(JSONValue.string))])
+            Task { [weak self] in
+                try? await Task.sleep(for: within)
+                await self?.stopDeadline(id, stop)
+            }
             return .success(["stopping": "afterTool", "toolCalls": .array(waiting.map(JSONValue.string))])
         }
         await cancelTurn(id, session: session, reason: after == "tool" ? "after-tool" : "stop", trace: trace)
         return .success(["stopping": "now"])
     }
 
-    /// A tool call of the running turn ended: a stop waiting for the turn's calls cancels it once none is in progress.
+    /// A tool call of the running turn ended: a stop waiting for the calls in progress at it cancels the turn once
+    /// they've all ended.
     func toolEnded(_ id: String, _ call: String) {
-        guard runningTurns[id]?.openTools.remove(call) != nil, runningTurns[id]?.stopAfterTool == true,
-            runningTurns[id]?.openTools.isEmpty == true, let session = sessions[id]
-        else { return }
-        runningTurns[id]?.stopAfterTool = false
+        runningTurns[id]?.openTools.remove(call)
+        guard var stopping = runningTurns[id]?.stopAfterTools, stopping.calls.remove(call) != nil else { return }
+        runningTurns[id]?.stopAfterTools = stopping.calls.isEmpty ? nil : stopping
+        guard stopping.calls.isEmpty, let session = sessions[id] else { return }
         let trace = traces?.session(id)
         Task {
             // The call's result is recorded already: written (the writer hands records to live delivery as it writes
@@ -137,6 +163,13 @@ extension Router {
             await session.forwarder?.flush()
             await self.cancelTurn(id, session: session, reason: "after-tool", trace: trace)
         }
+    }
+
+    /// A stop after the tool calls whose deadline came first: the turn stops now (unless it ended, or that stop did).
+    func stopDeadline(_ id: String, _ stop: UUID) async {
+        guard runningTurns[id]?.stopAfterTools?.stop == stop, let session = sessions[id] else { return }
+        runningTurns[id]?.stopAfterTools = nil
+        await cancelTurn(id, session: session, reason: "after-tool-deadline", trace: traces?.session(id))
     }
 
     /// The engine's cancel for the session's running turn, as an app's `session/cancel` sends it.

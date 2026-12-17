@@ -91,19 +91,30 @@ import Testing
         defer { account.remove() }
         let ledger = try account.ledger()
         let user = { (content: String, extra: String) in
-            #"{"parentUuid":"u1","isSidechain":false,"type":"user","message":{"role":"user","content":\#(content)},"uuid":"u-\#(content.count)","timestamp":"2026-11-20T11:26:00.000Z"\#(extra)}"# + "\n"
+            #"{"parentUuid":"u1","isSidechain":false,"type":"user","message":{"role":"user","content":\#(content)},"uuid":"u-\#(content.count)","timestamp":"2026-11-20T11:26:00.000Z"\#(extra)}"#
+                + "\n"
         }
         try account.append(
             user(#""Keep it warm.""#, "")
-                + user(#"[{"type":"text","text":"Also the knee"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBOR"}},{"type":"text","text":"softer."}]"#, "")
+                + user(
+                    #"[{"type":"text","text":"Also the knee"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBOR"}},{"type":"text","text":"softer."}]"#,
+                    "")
                 + Self.quotingUser
                 + user(#""<local-command-stdout>ok</local-command-stdout>""#, #","isMeta":true"#)
                 + user(#""A sidechain prompt""#, #","isSidechain":true"#)
+                // A message that arrived during a tool call, as Claude Code records it when the model takes it in
+                // (measured 2026-12-17, claude-code with Haiku): a queued command, not a user line.
+                + Self.queued(
+                    #"[{"type":"text","text":"While that runs,"},{"type":"text","text":"keep the air."}]"#, "human")
+                + Self.queued(#""And one in words.""#, "human")
+                + Self.queued(#""A background task finished.""#, "task-notification")
                 + Self.line("msg_a", output: 5),
             to: account.transcript)
         try account.append(user(#""A subagent's task""#, ""), to: account.subagent)
         let read = ledger.read()
-        #expect(read.messages.map { $0["content"]?.stringValue } == ["Keep it warm.", "Also the knee\nsofter."])
+        #expect(
+            read.messages.map { $0["content"]?.stringValue }
+                == ["Keep it warm.", "Also the knee\nsofter.", "While that runs,\nkeep the air.", "And one in words."])
         #expect(read.messages.allSatisfy { $0["role"] == "user" && $0["messageId"]?.stringValue != nil })
         #expect(read.usage.map { $0["id"]?.stringValue } == ["msg_a"])
         #expect(ledger.read().messages.isEmpty)
@@ -126,10 +137,22 @@ import Testing
 
         let steered = Router.words(of: [["type": "text", "text": "  Make the knee softer. "], ["type": "image"]])
         #expect(steered == "Make the knee softer.")
-        let unread = [(id: "m-1", words: "Keep the air."), (id: "m-2", words: steered)]
-        #expect(Router.unreadIndex(unread, in: "Make the knee softer.") == 1)
-        #expect(Router.unreadIndex(unread, in: "Something else entirely") == nil)
+        let unread = [(id: "m-1", words: "Keep the air."), (id: "m-2", words: steered), (id: "m-3", words: "ok")]
+        #expect(Router.readIDs(unread, in: "Make the knee softer.") == ["m-2"])
+        #expect(Router.readIDs(unread, in: "Something else entirely").isEmpty)
+        // The whole of the person's words, never a part: a short steer isn't read in longer words that hold it.
+        #expect(Router.readIDs(unread, in: "This session is being continued: ok, the summary follows.").isEmpty)
+        #expect(Router.readIDs(unread, in: "ok") == ["m-3"])
+        // Two steers the engine took in as one message (its whitespace its own): both read.
+        #expect(Router.readIDs(unread, in: "Keep the air.\n\nMake  the knee\tsofter.") == ["m-1", "m-2"])
+        #expect(try account.ledger().readsUserWords)
         #expect(Router.words(of: [["type": "image"]]).isEmpty)
+    }
+
+    /// A `queued_command` attachment line: a message that came in while the session worked, from `origin`.
+    static func queued(_ prompt: String, _ origin: String) -> String {
+        #"{"parentUuid":"u1","isSidechain":false,"type":"attachment","attachment":{"type":"queued_command","prompt":\#(prompt),"commandMode":"prompt","origin":{"kind":"\#(origin)"},"humanTurn":true},"uuid":"q-\#(prompt.count)","timestamp":"2026-11-20T11:26:01.000Z"}"#
+            + "\n"
     }
 
     final class Heard: @unchecked Sendable {
