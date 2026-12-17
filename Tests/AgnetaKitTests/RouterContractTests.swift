@@ -1216,6 +1216,11 @@ actor FakeEngines: EngineSource {
             "agneta/stop", ["sessionId": .string(session), "after": "tool", "withinMs": 300])
         #expect(stop["stopping"]?.stringValue == "afterTool")
         let started = ContinuousClock.now
+        // The same stop asked again (an app that re-sends it) keeps the first one's deadline: it never moves it on.
+        let again = try await app.request(
+            "agneta/stop", ["sessionId": .string(session), "after": "tool", "withinMs": 60_000])
+        #expect(again["stopping"]?.stringValue == "afterTool")
+        #expect(again["toolCalls"] == stop["toolCalls"])
         #expect(try await turn.value["stopReason"]?.stringValue == "cancelled")
         #expect(ContinuousClock.now - started < .seconds(2))
         let records = try stack.records(session)

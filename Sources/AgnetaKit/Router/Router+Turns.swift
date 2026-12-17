@@ -132,6 +132,13 @@ extension Router {
                     code: Self.noTurnRunning, message: "No turn is running to stop",
                     data: ["agneta": ["stop": ["reason": "no-turn"]]]))
         }
+        // Asked again while one waits (an app that re-sends it): that stop stands, its calls and its deadline; a later
+        // stop never moves the deadline on.
+        if after == "tool", let stopping = runningTurns[id]?.stopAfterTools {
+            return .success([
+                "stopping": "afterTool", "toolCalls": .array(stopping.calls.sorted().map(JSONValue.string))
+            ])
+        }
         let waiting = Array(runningTurns[id]?.openTools ?? []).sorted()
         if after == "tool", !waiting.isEmpty {
             let stop = UUID()
