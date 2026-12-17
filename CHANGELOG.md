@@ -2,15 +2,17 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
-## Unreleased
+## 0.14.0 (2026-12-17)
 
 **For apps**
 
+- [TypeScript client 0.7.0](https://www.npmjs.com/package/@agneta-ai/client/v/0.7.0) supports everything below. The Swift client gains `shows` and `MediaCapabilities.steering`; it sends `agneta/stop` and reads `agneta/steerRead` as any other request and notification.
 - An app can declare at `initialize` that it shows compactions and notices (`clientCapabilities.session.compaction`, `.notices`; the clients' `shows`). Agneta now declares both to the engines, so they arrive typed; an app that didn't declare them gets the engines' own fallback, as before.
 - Claude Code shares its thinking summaries; with `planning` kept, both engines send their plans.
+- A steering message on Claude Code or Codex may carry the same pictures as a prompt, within the same limits (`capabilities.media.steering`); elsewhere it is still refused as `steering`.
 - A prompt or a steer may name a file by a `resource_link` with a `file:` URI (a picture, a recording, anything large or many): the engine opens it with its own tools, and its bytes never travel in the prompt. Agneta sends it only when the file is there inside the session's folders, and reports it as a `link`. A file link elsewhere, which went to the engine unchecked before, is now refused (`outsideFolders`).
 - A named steering message is known as read: once the engine's own records show its words taken in (Claude Code's transcript, a message that arrived during a tool call included; Codex's rollout), Agneta sends `agneta/steerRead` with its `messageId` (feature `steer.read`). The steer's reply says `receipt: true` when one will come; elsewhere (another engine) none does, and the message stays only delivered. Words are matched whole, so a short message isn't read in longer words that hold it.
-- `agneta/stop` ends a running turn now, or with `after: "tool"` once the tool calls in progress have ended, so a build or a write is never cut in half; its answer says whether it waits. It waits at most `withinMs` (default ten minutes). Listed as the `stop.afterTool` feature. A stop of a turn still waiting in the queue takes it out of the queue, as `session/cancel` does.
+- [`agneta/stop`](https://github.com/olofd/agneta/blob/v0.14.0/docs/APP_PROTOCOL.md) ends a running turn now, or with `after: "tool"` once the tool calls in progress have ended, so a build or a write is never cut in half; its answer says whether it waits. It waits at most `withinMs` (default ten minutes). Listed as the `stop.afterTool` feature. A stop of a turn still waiting in the queue takes it out of the queue, as `session/cancel` does.
 
 ## 0.13.1 (2026-12-14)
 

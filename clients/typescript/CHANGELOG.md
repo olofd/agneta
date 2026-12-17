@@ -2,8 +2,10 @@
 
 Notable changes to `@agneta-ai/client`, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, a minor version may change the API, and each change says how. Agneta's own changes are in [its changelog](https://github.com/olofd/agneta/blob/main/CHANGELOG.md).
 
-## Unreleased
+## 0.7.0 (2026-12-17)
 
+- `shows: ['compaction', 'notices']` in the client's options declares the updates beyond ACP v1's core the app shows; it then gets `compaction_update`, `compaction_summary_chunk` and `notice`, typed. Without it, the engine's fallback: a compaction as a tool call, a notice as a line of the reply.
+- `MediaCapabilities.steering`: whether `agneta/steer` takes the same media as a prompt on this session.
 - `client.onNotification('agneta/steerRead', …)`: a named steering message the engine took in (`steer.read`).
 - `MediaDelivery` includes a file link (`{ source: 'file', representation: 'link' }`).
 - `turn.stop({ after: 'tool', withinMs? })` and `session.stop()` (`agneta/stop`): end a turn once the tool calls in progress have ended (at most `withinMs`); the answer says whether it waits (`stopping: 'afterTool'`) or stopped now.
