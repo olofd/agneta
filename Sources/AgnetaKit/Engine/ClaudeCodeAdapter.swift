@@ -366,6 +366,9 @@ public struct ClaudeCodeAdapter: EngineAdapter {
         (result["outcome"]?.stringValue.map { $0 != "promptRequired" } ?? true, nil)
     }
 
+    /// claude-agent-acp's `steer()` builds its input with `promptToClaude`, a prompt's own path: pictures go as in a prompt.
+    public var steersImages: Bool { true }
+
     public func activeRun(in update: JSONValue) -> String?? { nil }
 
     /// `_meta.claudeCode.toolName`: `Read`, or `mcp__app__echo` for an app's tool.

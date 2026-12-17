@@ -311,6 +311,10 @@ public struct CodexAdapter: EngineAdapter {
         (result["outcome"]?.stringValue.map { $0 != "promptRequired" } ?? true, nil)
     }
 
+    /// codex-acp checks steering input with `assertSteerInputSupported`, which takes images when the model has image
+    /// input, as a prompt does.
+    public var steersImages: Bool { true }
+
     // codex-acp exposes MCP results under rawOutput. Move image bytes to standard content so
     // consumers need no adapter-specific parser and the update doesn't double in size.
     public func presentingArtwork(in update: JSONValue) -> JSONValue {

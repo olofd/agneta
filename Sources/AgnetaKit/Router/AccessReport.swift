@@ -125,7 +125,7 @@ public struct SessionCapabilities: Codable, Sendable, Equatable {
     public init(_ engine: any EngineAdapter) {
         let c = engine.capabilities
         self.engine = engine.id
-        media = MediaCapabilities(image: c.images)
+        media = MediaCapabilities(image: c.images, steering: engine.steersImages)
         steer = c.steer
         fork = c.fork
         instructionsBetweenTurns = c.instructionsBetweenTurns

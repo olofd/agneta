@@ -536,7 +536,7 @@ extension Router {
             do {
                 media = try PromptMedia(
                     params?["prompt"], engine: session.lease.engine.id, acceptsImages: session.lease.acceptsImages,
-                    steering: method == "agneta/steer")
+                    steering: method == "agneta/steer", steersImages: session.lease.engine.steersImages)
             } catch { return .failure(error) }
         }
         // The result the prompt asks for (agneta/result), checked before it waits for room.
@@ -931,7 +931,7 @@ extension Router {
     /// What a session can do beyond plain ACP, so the app can offer it (SessionCapabilities).
     static func capabilities(_ lease: EngineLease) -> JSONValue {
         var capabilities = SessionCapabilities(lease.engine)
-        capabilities.media = MediaCapabilities(image: lease.acceptsImages)
+        capabilities.media = MediaCapabilities(image: lease.acceptsImages, steering: lease.engine.steersImages)
         return (try? JSONCoding.decode(JSONCoding.encode(capabilities))) ?? [:]
     }
 

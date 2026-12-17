@@ -11,10 +11,13 @@ public struct MediaCapabilities: Codable, Sendable, Equatable {
     public var imageTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"]
     public var maxImages = 8
     public var maxBytes = 8 << 20
+    /// Whether `agneta/steer` takes the same media as a prompt (images, frames, transcripts) on this engine.
+    public var steering: Bool
 
-    init(image: Bool) {
+    init(image: Bool, steering: Bool = false) {
         self.image = image
         self.videoFrame = image
+        self.steering = image && steering
     }
 }
 
@@ -23,8 +26,11 @@ struct PromptMedia {
     var blocks: [JSONValue] = []
     var report: [JSONValue] = []
 
-    init(_ prompt: JSONValue?, engine: String, acceptsImages: Bool, steering: Bool) throws(RPCError) {
-        let limits = MediaCapabilities(image: acceptsImages)
+    /// `steering`: the input is for `agneta/steer`; `steersImages`: the engine passes media in steering on.
+    init(_ prompt: JSONValue?, engine: String, acceptsImages: Bool, steering: Bool, steersImages: Bool = false)
+        throws(RPCError)
+    {
+        let limits = MediaCapabilities(image: acceptsImages, steering: steersImages)
         var images = 0, bytes = 0
         guard let input = prompt?.arrayValue else {
             throw RPCError(code: RPCError.invalidParams, message: "Expected an array of prompt content blocks.")
@@ -61,9 +67,9 @@ struct PromptMedia {
                 }
             }
             guard type == "image" || marker != nil else { blocks.append(block); continue }
-            guard !steering else {
+            guard !steering || steersImages else {
                 throw refuse(
-                    "steering", "Send media in the next prompt. Steering only supports text for media context.",
+                    "steering", "Send media in the next prompt. This engine's steering only takes text.",
                     unsupported: true)
             }
             var item: JSONValue = ["index": .int(Int64(index)), "source": "image", "representation": "image"]

@@ -11,6 +11,8 @@ export interface MediaCapabilities {
   imageTypes: string[];
   maxImages: number;
   maxBytes: number;
+  /** Whether `agneta/steer` takes the same media as a prompt on this session; absent on an older host (no). */
+  steering?: boolean;
 }
 export type MediaRepresentation =
   | { source: 'audio' | 'video'; representation: 'transcript' }

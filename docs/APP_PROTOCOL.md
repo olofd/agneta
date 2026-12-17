@@ -490,7 +490,8 @@ Check `initialize` for `agneta/media` in `_meta.agneta.extensions`. The top-leve
   "image": true, "audio": false, "video": false,
   "transcript": true, "videoFrame": true,
   "imageTypes": ["image/png", "image/jpeg", "image/webp", "image/gif"],
-  "maxImages": 8, "maxBytes": 8388608
+  "maxImages": 8, "maxBytes": 8388608,
+  "steering": true
 }
 ```
 
@@ -510,7 +511,7 @@ Send ordered ACP blocks in `session/prompt`. The example uses a complete 1×1 PN
 - **Pictures** use canonical base64 without a data URL prefix. Agneta checks the format signature against the MIME type and discards an image `uri`. Full decoding happens downstream. Count frames as images. The combined budget counts decoded picture bytes and UTF-8 bytes of marked transcripts. The entire JSON-RPC frame, including base64 and text, must fit in 16 MiB.
 - **Speech and movies** require explicit preparation by the app. For audio use `{"source":"audio","representation":"transcript"}` on a nonempty text block. Agneta labels transcripts and inserts a timestamp label immediately before each still, then strips the markers. Show users what will be sent. A transcript omits sound and tone. Stills omit motion between samples. No automatic transcription service, upload of originals, model change or extra folder permission is involved.
 - **Delivery** is reported on the prompt reply. For this example `_meta["agneta/media"]` is `[{"index":1,"source":"video","representation":"transcript"},{"index":2,"source":"video","representation":"frame","atMs":450}]`. Plain images have source and representation `image`. Indices start at zero in the original array. A receipt records what Agneta forwarded to the engine. It cannot certify what a model perceived. Text-only replies have no receipt. Structured results use the same path.
-- **Failures** reject the entire prompt before admission. `-32602` covers `invalidMarker`, `invalidTranscript`, `invalidFrame`, `invalidImage`, `tooManyImages` and `tooLarge`. `-32014` covers `unsupported` (including original audio, video, media resources or an engine without image input) and `steering`. Send media on the next turn. Use `data.agneta.media`, for example `{"index":2,"reason":"invalidImage"}`, to highlight the attachment. Oversized transport frames can fail before parsing. On an older host, disable marked media and receipts. Ordinary ACP images still work when advertised.
+- **Failures** reject the entire prompt before admission. `-32602` covers `invalidMarker`, `invalidTranscript`, `invalidFrame`, `invalidImage`, `tooManyImages` and `tooLarge`. `-32014` covers `unsupported` (including original audio, video, media resources or an engine without image input) and `steering`: `agneta/steer` takes the same media as a prompt, within the same limits, only where `capabilities.media.steering` is true (Claude Code and Codex, whose adapters hand steering input to the model as a prompt's); elsewhere send media on the next turn. Use `data.agneta.media`, for example `{"index":2,"reason":"invalidImage"}`, to highlight the attachment. Oversized transport frames can fail before parsing. On an older host, disable marked media and receipts. Ordinary ACP images still work when advertised.
 
 ### Receiving artwork
 

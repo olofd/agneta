@@ -108,6 +108,8 @@ import Testing
         for adapter in adapters {
             #expect(adapter.capabilities.cost == ProviderEngines.cost(adapter.id), "\(adapter.id)")
         }
+        // Pictures by steering: where the adapter's own source passes steering input on as a prompt's.
+        #expect(adapters.filter(\.steersImages).map(\.id).sorted() == ["claude-code", "codex"])
         for kind in AccountKind.allCases {
             let home = root.appending(path: kind.rawValue, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)

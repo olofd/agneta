@@ -78,14 +78,22 @@ struct MediaTests {
         let image: JSONValue = [
             "type": "image", "mimeType": "image/png", "data": .string(FakeServer.swatchPNG.base64EncodedString())
         ]
-        func rejection(_ input: [JSONValue], images: Bool = true, steering: Bool = false) -> String? {
+        func rejection(
+            _ input: [JSONValue], images: Bool = true, steering: Bool = false, steersImages: Bool = false
+        ) -> String? {
             do {
-                _ = try PromptMedia(.array(input), engine: "example", acceptsImages: images, steering: steering)
+                _ = try PromptMedia(
+                    .array(input), engine: "example", acceptsImages: images, steering: steering,
+                    steersImages: steersImages)
                 return nil
             } catch { return error.data?["agneta"]?["media"]?["reason"]?.stringValue }
         }
         #expect(rejection([image], images: false) == "unsupported")
         #expect(rejection([image], steering: true) == "steering")
+        // An engine whose steering takes a prompt's input takes its pictures too, within the same limits.
+        #expect(rejection([image], steering: true, steersImages: true) == nil)
+        #expect(rejection(Array(repeating: image, count: 9), steering: true, steersImages: true) == "tooManyImages")
+        #expect(rejection([image], images: false, steering: true, steersImages: true) == "unsupported")
         #expect(rejection(Array(repeating: image, count: 8)) == nil)
         #expect(rejection(Array(repeating: image, count: 9)) == "tooManyImages")
         let transcript: JSONValue = [

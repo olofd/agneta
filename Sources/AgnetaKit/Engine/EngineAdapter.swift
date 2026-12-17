@@ -209,6 +209,7 @@ extension UsageLedger {
 
 extension EngineAdapter {
     public func presentingArtwork(in update: JSONValue) -> JSONValue { update }
+    public var steersImages: Bool { false }
 
     public func prepareSession(_ engineSession: String) -> [EngineRequest] { [] }
     public func forkSession(
@@ -276,6 +277,9 @@ public protocol EngineAdapter: Sendable {
     func steer(_ engineSession: String, run: String?, prompt: JSONValue) -> EngineRequest?
     /// Whether the engine took the steering input, and the turn it went to.
     func steerResult(_ result: JSONValue) -> (accepted: Bool, run: String?)
+    /// Whether a steering message may carry pictures: true when the adapter hands steering input to the model as it
+    /// does a prompt's (read in its source, not assumed).
+    var steersImages: Bool { get }
     /// The running turn's id from an update: `.some(id)` while a turn runs, `.some(nil)` when the update
     /// says none runs, nil when the update doesn't say.
     func activeRun(in update: JSONValue) -> String??

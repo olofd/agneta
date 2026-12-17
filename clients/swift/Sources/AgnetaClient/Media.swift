@@ -13,6 +13,8 @@ public struct MediaCapabilities: Codable, Sendable, Equatable {
     public let image, audio, video, transcript, videoFrame: Bool
     public let imageTypes: [String]
     public let maxImages, maxBytes: Int
+    /// Whether `agneta/steer` takes the same media as a prompt on this session; nil on an older host (no).
+    public let steering: Bool?
 }
 
 public enum TranscriptSource: String, Sendable { case audio, video }
