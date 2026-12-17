@@ -10,13 +10,13 @@ const instructions = [
   'For a landscape cover, call draw_cover with dusk or forest. Keep replies brief.'
 ].join(' ');
 
-/** What to show for an error from Agneta (`@agneta-ai/client` types each one by `kind`). */
 /** What each streamed update becomes in the conversation, and the status while it streams. */
 const STREAMED = {
   agent_message_chunk: { role: 'assistant', status: 'Receiving reply…' },
   agent_thought_chunk: { role: 'thinking', status: 'Thinking…' }
 };
 
+/** What to show for an error from Agneta (`@agneta-ai/client` types each one by `kind`). */
 function describeError(error) {
   switch (error?.kind) {
     case 'blocked': return 'Project Chat may not connect to Agneta here (a sandbox without the network client entitlement).';
