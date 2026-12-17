@@ -99,6 +99,49 @@ extension Router {
         return admission == .admitted
     }
 
+    /// `agneta/stop`: ends the running turn now, or, with `after: "tool"`, once no tool call is in progress, so a call
+    /// (a build, a write) is never cut in half. Answers whether it stopped now or waits; a plain `session/cancel` while
+    /// it waits stops at once.
+    func stop(_ id: String, session: Session, after: String?, trace: TraceSession?) async -> Result<JSONValue, RPCError> {
+        guard after == nil || after == "tool" else {
+            return .failure(RPCError(code: RPCError.invalidParams, message: "after is \"tool\" or absent"))
+        }
+        guard runningTurns[id]?.began == true else {
+            return .failure(
+                RPCError(
+                    code: Self.noTurnRunning, message: "No turn is running to stop",
+                    data: ["agneta": ["stop": ["reason": "no-turn"]]]))
+        }
+        let waiting = Array(runningTurns[id]?.openTools ?? []).sorted()
+        if after == "tool", !waiting.isEmpty {
+            runningTurns[id]?.stopAfterTool = true
+            trace?.writer.record(
+                "lifecycle", ["event": "stop-after-tool", "waitingFor": .array(waiting.map(JSONValue.string))])
+            return .success(["stopping": "afterTool", "toolCalls": .array(waiting.map(JSONValue.string))])
+        }
+        await cancelTurn(id, session: session, reason: after == "tool" ? "after-tool" : "stop", trace: trace)
+        return .success(["stopping": "now"])
+    }
+
+    /// A tool call of the running turn ended: a stop waiting for the turn's calls cancels it once none is in progress.
+    func toolEnded(_ id: String, _ call: String) {
+        guard runningTurns[id]?.openTools.remove(call) != nil, runningTurns[id]?.stopAfterTool == true,
+            runningTurns[id]?.openTools.isEmpty == true, let session = sessions[id]
+        else { return }
+        runningTurns[id]?.stopAfterTool = false
+        let trace = traces?.session(id)
+        Task { await self.cancelTurn(id, session: session, reason: "after-tool", trace: trace) }
+    }
+
+    /// The engine's cancel for the session's running turn, as an app's `session/cancel` sends it.
+    func cancelTurn(_ id: String, session: Session, reason: String, trace: TraceSession?) async {
+        trace?.writer.record("lifecycle", ["event": "stop", "by": "app", "reason": .string(reason)])
+        let peer = session.lease.peer
+        await Self.bounded(seconds: 1) {
+            try? await peer.notify("session/cancel", ["sessionId": .string(session.engineSession)])
+        }
+    }
+
     /// A turn ended: its usage joins its app's meter, and waiting turns may run.
     func finishTurn(_ id: String) {
         guard let turn = runningTurns.removeValue(forKey: id) else { return }

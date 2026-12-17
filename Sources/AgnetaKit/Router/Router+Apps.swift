@@ -235,7 +235,7 @@ extension Router {
     /// are reached through Agneta's own methods, which the engine's adapter maps.
     static let sessionMethods: Set<String> = [
         "session/prompt", "session/close", "session/set_mode", "session/set_config_option",
-        "session/set_model", "agneta/steer", "agneta/instructions/set"
+        "session/set_model", "agneta/steer", "agneta/instructions/set", "agneta/stop"
     ]
     /// The only notification an app may send on a session.
     static let sessionNotifications: Set<String> = ["session/cancel"]
@@ -519,6 +519,11 @@ extension Router {
         }
         let generation = session.generation
         let trace = traces?.session(id)
+        if method == "agneta/stop" {
+            let result = await stop(id, session: session, after: params?["after"]?.stringValue, trace: trace)
+            record(method, params: params, result: result, in: trace)
+            return result
+        }
         if method == "session/close" {
             // The session ends whatever the engine answers, and if it doesn't answer at all.
             trace?.writer.record("lifecycle", ["event": "stop", "by": "app", "reason": "closed"])
@@ -1014,7 +1019,8 @@ extension Router {
                     "extensions": .array(Self.extensions.map(JSONValue.string)),
                     // What extensions gained since they were listed, so a client needn't compare versions.
                     "features": [
-                        "steer.messageId", "limits.maxOutputTokens", "fork.everyEngine", "policy.deniedPatterns"
+                        "steer.messageId", "limits.maxOutputTokens", "fork.everyEngine", "policy.deniedPatterns",
+                        "stop.afterTool"
                     ],
                     "access": access(grant),
                     // What structured results can do here, so a client can tell before it sends what this Agneta
@@ -1033,7 +1039,7 @@ extension Router {
     /// Agneta's additions to ACP, listed in `initialize` (docs/APP_PROTOCOL.md).
     static let extensions = [
         SessionPolicy.key, "agneta/access", "agneta/catalog", "agneta/setup", "agneta/task", "agneta/instructions",
-        "agneta/steer", "agneta/usage",
+        "agneta/steer", "agneta/stop", "agneta/usage",
         "agneta/trace", "agneta/limit", "agneta/queue", "agneta/rateLimited", "agneta/fork", "agneta/appLimits",
         "agneta/requestAccess", "agneta/leave", AppToolsLoad.key, ResultDeclaration.key, PromptMedia.key
     ]

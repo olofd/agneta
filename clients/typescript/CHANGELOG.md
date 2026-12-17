@@ -2,6 +2,10 @@
 
 Notable changes to `@agneta-ai/client`, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, a minor version may change the API, and each change says how. Agneta's own changes are in [its changelog](https://github.com/olofd/agneta/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+- `turn.stop({ after: 'tool' })` and `session.stop()` (`agneta/stop`): end a turn once no tool call is in progress; the answer says whether it waits (`stopping: 'afterTool'`) or stopped now.
+
 ## 0.6.0 (2026-12-14)
 
 - Choose `launch: 'background'` in `connect` or `client.openAgneta` to start Agneta without showing its panel. A guided connection still needs permission to open Agneta. The Node and Electron environments verify the release signature before background launch.

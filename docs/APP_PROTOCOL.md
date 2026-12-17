@@ -162,7 +162,7 @@ The developer lists the checkout once in Agneta Dev's **Settings → Developer**
 - **Result:** standard `agentCapabilities` (`loadSession: true`, images in prompts, HTTP MCP servers, `session/close`), plus:
   - `_meta.agneta.extensions`: the extensions below;
   - `_meta.agneta.access`: what the app may use ([Access](#access));
-  - `_meta.agneta.features`: refinements of the extensions that a client may need to know of without comparing versions: `steer.messageId` (a named steering message is delivered once), `limits.maxOutputTokens` (the policy's output cap), `fork.everyEngine` (every engine forks), `policy.deniedPatterns` (the policy's `deniedPatterns`);
+  - `_meta.agneta.features`: refinements of the extensions that a client may need to know of without comparing versions: `steer.messageId` (a named steering message is delivered once), `limits.maxOutputTokens` (the policy's output cap), `fork.everyEngine` (every engine forks), `policy.deniedPatterns` (the policy's `deniedPatterns`), `stop.afterTool` (`agneta/stop` ends a turn after its tool call in progress);
   - `_meta.agneta.results`: what [structured results](#structured-results) can do in this Agneta, `{"mechanisms": ["tool"], "followUps": false, "adHoc": false}`: the result tool only, no follow-up prompt for a missing value, no schema given ad hoc in a prompt.
 - **Error `-32001`** with `data.agneta.needsPairing: true` means the token is unknown, access was removed, an Allow Once grant has ended, or (for a verified app) the connecting program isn't the one that paired. Pair again.
 
@@ -205,6 +205,7 @@ What the user allows an app is two lists: the **providers** (each an account: a 
 | `agneta/appTools` | The app's MCP tools in the model's context from the first request, on every engine ([`agneta/appTools`](#agnetaapptools)) |
 | `agneta/result` | A value checked against the app's JSON Schema, from a turn ([Structured results](#structured-results)) |
 | `agneta/steer` | `agneta/steer` during a turn |
+| `agneta/stop` | `agneta/stop` ends a turn now, or once no tool call is in progress |
 | `agneta/media` | [Media and artwork](#media-and-artwork), with per-session input capabilities, marked transcripts, sampled frames, indexed validation errors and delivery receipts |
 | `agneta/usage` | Each prompt result's usage: model calls, tokens, cost, and what the numbers mean |
 | `agneta/limit` | Which limit stopped a turn: the policy's, or one the user set for the app |
@@ -555,6 +556,7 @@ The result:
 | Method | Effect |
 | --- | --- |
 | `agneta/steer {"sessionId", "prompt": [blocks], "messageId"?}` | Adds input to the running turn. Returns `{"delivery": "accepted", "runId", "messageId"}`. `messageId` (optional, a string of at most 200 characters) is the app's id for the message: kept in the trace, and the same id again in the session answers `{"delivery": "duplicate", "messageId"}` without delivering it twice (a retry while the first is still on its way waits for that one's outcome; the last 256 delivered ids are kept), so a gateway can retry a lost answer. One that wasn't delivered may be sent again. Error `-32010` when no turn is running (a turn still queued counts as none), or it ended before the input arrived; `data.agneta.steer` says which (`{"reason": "no-turn"}` or `"turn-ended"`, with the `messageId`): send it as the next prompt. On Claude Code a turn's end can take up to a second after its last answer, while Agneta reads that call's final usage from the session transcript: a steer then gets `-32010` |
+| `agneta/stop {"sessionId", "after"?: "tool"}` | Ends the running turn, which finishes as `cancelled`. With `after: "tool"`, once no tool call is in progress, so a call (a build, a write) is never cut in half: the answer `{"stopping": "afterTool", "toolCalls": [ids]}` says it waits for those calls (and any started meanwhile); `{"stopping": "now"}` that none was in progress and the turn was cancelled. Without `after`, it stops now, as `session/cancel`. A `session/cancel` while it waits stops at once. Error `-32010` (`data.agneta.stop.reason: "no-turn"`) when no turn runs; `-32602` for another `after` |
 | `agneta/instructions/set {"sessionId", "text", "mode": "replace" \| "append", "key"?}` | `replace` (the default) sets the instructions; `append` adds a named part (`key`, default `app`) that a later append with the same key replaces |
 | `session/cancel` (notification) | Ends the running turn with `cancelled` |
 | `session/close` | Ends the session and, if it has one of its own, its engine |

@@ -83,6 +83,8 @@ actor FakeEngines: EngineSource {
     private(set) var instructions: [JSONValue] = []
     /// Every notification the engines received, by method.
     private(set) var notifications: [String] = []
+    /// A "tooling" turn's moments in order: its tool call's end, and the cancel it got.
+    private(set) var tooling: [String] = []
     /// How engines answer `session/close`: normally, with an error, or never.
     enum Close { case answer, fail, hang }
     private(set) var closeRequests = 0
@@ -341,6 +343,19 @@ actor FakeEngines: EngineSource {
                 ]
                 if let meta = spec["_meta"] { request = request.setting("_meta", to: meta) }
                 permissionAnswers[label] = (try? await engine.request("session/request_permission", request)) ?? .null
+            } else if text == "tooling" {
+                // A tool call that runs its course whatever is cancelled (a build), then words until cancelled.
+                await update([
+                    "sessionUpdate": "tool_call", "toolCallId": "call-build", "title": "Build", "kind": "execute",
+                    "status": "in_progress"
+                ])
+                try? await Task.sleep(for: .milliseconds(600))
+                tooling.append("tool done")
+                await update(["sessionUpdate": "tool_call_update", "toolCallId": "call-build", "status": "completed"])
+                for _ in 0..<60 where !cancelled.contains(session.stringValue ?? "") {
+                    await update(["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "and "]])
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
             } else if text == "deaf" {
                 // Ignores cancel and never finishes on its own: stuck in a tool, as far as Agneta can tell.
                 try? await Task.sleep(for: .seconds(60))
@@ -432,6 +447,7 @@ actor FakeEngines: EngineSource {
     }
 
     private func cancel(_ session: String) {
+        tooling.append("cancel")
         cancelled.insert(session)
         wakeAll(session)
     }
@@ -1128,6 +1144,41 @@ actor FakeEngines: EngineSource {
             records.contains {
                 $0["type"]?.stringValue == "config" && $0["method"]?.stringValue == "agneta/instructions/set"
             })
+    }
+
+    /// `agneta/stop` after the current tool call: the turn's call runs its course and the turn is cancelled once it has
+    /// ended; with no call in progress it stops at once; with no turn there's nothing to stop.
+    @Test func aStopAfterTheToolCallLetsTheCallFinish() async throws {
+        let stack = try await Stack.start(port: 47400)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Contract")
+        let session = try await stack.session(app, account: "brokered")
+
+        await #expect(throws: RPCError.self) {
+            _ = try await app.request("agneta/stop", ["sessionId": .string(session), "after": "tool"])
+        }
+        let turn = Task { try await app.prompt(session, "tooling") }
+        try await Task.sleep(for: .milliseconds(200))
+        let stop = try await app.request("agneta/stop", ["sessionId": .string(session), "after": "tool"])
+        #expect(stop["stopping"]?.stringValue == "afterTool")
+        #expect(stop["toolCalls"] == ["call-build"])
+        let ended = try await turn.value
+        #expect(ended["stopReason"]?.stringValue == "cancelled")
+        #expect(await stack.engines.tooling == ["tool done", "cancel"])
+
+        // Between calls (the agent writing), it stops now.
+        let words = Task { try await app.prompt(session, "stream") }
+        try await Task.sleep(for: .milliseconds(200))
+        let now = try await app.request("agneta/stop", ["sessionId": .string(session), "after": "tool"])
+        #expect(now["stopping"]?.stringValue == "now")
+        #expect(try await words.value["stopReason"]?.stringValue == "cancelled")
+        await #expect(throws: RPCError.self) {
+            _ = try await app.request("agneta/stop", ["sessionId": .string(session), "after": "later"])
+        }
+        let records = try stack.records(session)
+        #expect(records.contains { $0["event"]?.stringValue == "stop-after-tool" })
     }
 
     /// A gateway names each steering message: the reply and the trace carry its id; a retry while the first is in

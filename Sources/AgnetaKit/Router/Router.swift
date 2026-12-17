@@ -362,6 +362,10 @@ public actor Router {
         var tokens = (input: 0, output: 0)
         /// Its model calls, from its summary.
         var modelCalls = 0
+        /// Its tool calls in progress, by the engine's call id, from the engine's updates.
+        var openTools: Set<String> = []
+        /// `agneta/stop` with `after: "tool"`: the turn is cancelled once no tool call is in progress.
+        var stopAfterTool = false
     }
     var runningTurns: [String: RunningTurn] = [:] // session → its turn
     /// Each app's usage, by the grant its tasks count toward (Grant.meter).

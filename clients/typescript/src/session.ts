@@ -17,7 +17,7 @@ import {
   type Policy, type PromptResult, type QueuedParams, type RateLimitDetails, type ResultAsk, type SandboxLevel,
   type SessionCapabilities, type SessionRequestMeta, type SessionResult, type SessionResultAgneta, type SessionResults,
   type SessionStoppedParams,
-  type SteerResult, type StoppedBy, type StructuredResult, type TaskInfo, type TraceDelivery, type TraceReadParams,
+  type SteerResult, type StopResult, type StoppedBy, type StructuredResult, type TaskInfo, type TraceDelivery, type TraceReadParams,
   type TraceReadResult, type TraceRecord, type TraceRecordType
 } from './protocol.js';
 import {
@@ -196,6 +196,17 @@ export class Turn implements PromiseLike<TurnResult>, AsyncIterable<TurnEvent> {
   /** Ends the turn (`session/cancel`): it finishes with `cancelled`. */
   cancel(): void {
     if (!this.#done) this.session.cancel();
+  }
+
+  /**
+   * Ends the turn (`agneta/stop`), with `after: 'tool'` once no tool call is in progress, so a call is never cut in
+   * half; the answer says which (`stopping: 'now' | 'afterTool'`). `cancel()` meanwhile stops at once.
+   */
+  stop(options?: { after?: 'tool' } & RequestOptions): Promise<StopResult> {
+    if (this.#done || this.session.turn !== this) {
+      return Promise.reject(new NoTurnRunningError({ code: -32010, message: 'This turn has ended' }, 'agneta/stop'));
+    }
+    return this.session.stop(options);
   }
 
   /**
@@ -552,6 +563,18 @@ export class Session extends Emitter<SessionEvents> {
     );
   }
 
+  /**
+   * Ends the running turn (`agneta/stop`): now, or with `after: 'tool'` once no tool call is in progress. Rejects with
+   * `NoTurnRunningError` when none runs; an Agneta without `agneta/stop` gets `UnsupportedByAgnetaError` (use `cancel`).
+   */
+  stop(options: { after?: 'tool' } & RequestOptions = {}): Promise<StopResult> {
+    if (!this.#host.supports('agneta/stop')) {
+      return Promise.reject(new UnsupportedByAgnetaError('agneta/stop', 'stopping after a tool call'));
+    }
+    const { after, ...request } = options;
+    return this.#request('agneta/stop', { sessionId: this.id, ...(after ? { after } : {}) }, request);
+  }
+
   /** Ends the running turn (`session/cancel`); it finishes as `cancelled`. A turn waiting in the queue is taken out. */
   cancel(): void {
     if (this.#ended) return;
@@ -689,7 +712,7 @@ export class Session extends Emitter<SessionEvents> {
     return this.setConfigOption(option.id, value, options);
   }
 
-  #request<M extends 'session/prompt' | 'agneta/steer' | 'session/close' | 'session/set_config_option' | 'session/set_mode' | 'agneta/instructions/set'>(
+  #request<M extends 'session/prompt' | 'agneta/steer' | 'agneta/stop' | 'session/close' | 'session/set_config_option' | 'session/set_mode' | 'agneta/instructions/set'>(
     method: M, params: AgnetaRequests[M]['params'], options?: RequestOptions
   ): Promise<AgnetaRequests[M]['result']> {
     if (this.#ended) {

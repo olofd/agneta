@@ -236,7 +236,7 @@ export interface InitializeParams {
 /** Agneta's extensions, listed in `initialize`. */
 export type AgnetaExtension =
   | 'agneta/policy' | 'agneta/leave' | 'agneta/access' | 'agneta/catalog' | 'agneta/setup' | 'agneta/task' | 'agneta/instructions'
-  | 'agneta/steer' | 'agneta/usage' | 'agneta/limit' | 'agneta/queue' | 'agneta/fork' | 'agneta/rateLimited' | 'agneta/trace'
+  | 'agneta/steer' | 'agneta/stop' | 'agneta/usage' | 'agneta/limit' | 'agneta/queue' | 'agneta/fork' | 'agneta/rateLimited' | 'agneta/trace'
   | 'agneta/appLimits' | 'agneta/appTools' | 'agneta/result' | 'agneta/requestAccess'
   | (string & {});
 
@@ -593,6 +593,19 @@ export interface SteerResult {
   messageId?: string;
 }
 
+export interface StopParams {
+  sessionId: string;
+  /** `tool`: once no tool call is in progress, so a call (a build, a write) is never cut in half. Absent: now. */
+  after?: 'tool';
+}
+
+export interface StopResult {
+  /** `afterTool`: the turn ends once the calls in `toolCalls` have; `now`: it was cancelled at once. */
+  stopping: 'now' | 'afterTool';
+  /** The engine's ids of the tool calls the stop waits for. */
+  toolCalls?: string[];
+}
+
 export interface InstructionsSetParams {
   sessionId: string;
   text: string;
@@ -755,6 +768,7 @@ export interface AgnetaRequests {
   'session/set_mode': { params: SetModeParams; result: Record<string, unknown> };
   'session/set_model': { params: SetModelParams; result: Record<string, unknown> };
   'agneta/steer': { params: SteerParams; result: SteerResult };
+  'agneta/stop': { params: StopParams; result: StopResult };
   'agneta/instructions/set': { params: InstructionsSetParams; result: Record<string, unknown> };
   'agneta/trace/read': { params: TraceReadParams; result: TraceReadResult };
 }

@@ -318,6 +318,7 @@ A turn is a promise of its result and an async iterable of its events. Events ar
 | To | Call |
 | --- | --- |
 | Stop the turn | `turn.cancel()` or `session.cancel()` (`session/cancel`); or pass `signal` to `prompt` |
+| Stop after the tool call in progress | `await turn.stop({ after: 'tool' })` (`agneta/stop`): `{ stopping: 'afterTool', toolCalls }` while a call runs (the turn then ends as `cancelled`), `{ stopping: 'now' }` when none did; `turn.cancel()` meanwhile stops at once |
 | Add input while it runs | `await turn.steer('Also…', { messageId })` (`agneta/steer`): `{ delivery: 'accepted', runId, messageId }`; the same `messageId` again in the session is `{ delivery: 'duplicate' }`, never delivered twice; `NoTurnRunningError` when no turn took it (its data says `no-turn` or `turn-ended`): send it as the next prompt |
 | Wait for room | nothing: a queued turn just returns later (`queued` events say its place) |
 

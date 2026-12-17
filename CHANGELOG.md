@@ -8,6 +8,7 @@ Notable changes to Agneta, newest first. Versions follow [semantic versioning](h
 
 - An app can declare at `initialize` that it shows compactions and notices (`clientCapabilities.session.compaction`, `.notices`; the clients' `shows`). Agneta now declares both to the engines, so they arrive typed; an app that didn't declare them gets the engines' own fallback, as before.
 - Claude Code shares its thinking summaries; with `planning` kept, both engines send their plans.
+- `agneta/stop` ends a running turn now, or with `after: "tool"` once no tool call is in progress, so a build or a write is never cut in half; its answer says whether it waits. Listed as the `stop.afterTool` feature.
 
 ## 0.13.1 (2026-12-14)
 

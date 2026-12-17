@@ -88,7 +88,9 @@ extension Router {
                 if ["completed", "failed"].contains(update["status"]?.stringValue ?? "") {
                     sessions[id]?.toolServers[call] = nil
                     sessions[id]?.toolNames[call] = nil
+                    toolEnded(id, call)
                 } else {
+                    if update["sessionUpdate"]?.stringValue == "tool_call" { runningTurns[id]?.openTools.insert(call) }
                     let identity = session.lease.engine.toolIdentity(in: update)
                     if let server = identity.server {
                         sessions[id]?.toolServers[call] = server
