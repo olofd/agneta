@@ -17,7 +17,12 @@ export interface MediaCapabilities {
 export type MediaRepresentation =
   | { source: 'audio' | 'video'; representation: 'transcript' }
   | { source: 'video'; representation: 'frame'; atMs: number };
-export type MediaDelivery = { index: number } & (MediaRepresentation | { source: 'image'; representation: 'image' });
+export type MediaDelivery = { index: number } & (
+  | MediaRepresentation
+  | { source: 'image'; representation: 'image' }
+  /** A file link (`resource_link` with a `file:` URI): the engine opens the file itself. */
+  | { source: 'file'; representation: 'link' }
+);
 export interface MediaIssue { index: number; reason: string }
 export interface Artwork {
   source: 'agent' | 'tool';

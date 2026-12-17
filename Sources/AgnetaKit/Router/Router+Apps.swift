@@ -539,9 +539,11 @@ extension Router {
         var media: PromptMedia?
         if method == "session/prompt" || method == "agneta/steer" {
             do {
+                let policy = session.policy
                 media = try PromptMedia(
                     params?["prompt"], engine: session.lease.engine.id, acceptsImages: session.lease.acceptsImages,
-                    steering: method == "agneta/steer", steersImages: session.lease.engine.steersImages)
+                    steering: method == "agneta/steer", steersImages: session.lease.engine.steersImages,
+                    links: { policy.allowsLink($0) })
             } catch { return .failure(error) }
         }
         // The result the prompt asks for (agneta/result), checked before it waits for room.
@@ -1020,7 +1022,7 @@ extension Router {
                     // What extensions gained since they were listed, so a client needn't compare versions.
                     "features": [
                         "steer.messageId", "limits.maxOutputTokens", "fork.everyEngine", "policy.deniedPatterns",
-                        "stop.afterTool"
+                        "stop.afterTool", "prompt.fileLinks"
                     ],
                     "access": access(grant),
                     // What structured results can do here, so a client can tell before it sends what this Agneta

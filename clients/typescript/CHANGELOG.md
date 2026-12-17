@@ -4,6 +4,7 @@ Notable changes to `@agneta-ai/client`, newest first. Versions follow [semantic 
 
 ## Unreleased
 
+- `MediaDelivery` includes a file link (`{ source: 'file', representation: 'link' }`).
 - `turn.stop({ after: 'tool' })` and `session.stop()` (`agneta/stop`): end a turn once no tool call is in progress; the answer says whether it waits (`stopping: 'afterTool'`) or stopped now.
 
 ## 0.6.0 (2026-12-14)

@@ -425,6 +425,20 @@ extension SessionPolicy {
     }
 }
 
+extension SessionPolicy {
+    /// Whether a prompt's file link (`resource_link` with a `file:` URI) may name this file, as the sandbox reads it:
+    /// its real path lies in the session's workspace or one of its readable or writable folders, and in none of its
+    /// denied folders. `deniedPatterns` don't apply: the sandbox allows the session's own folders back inside them
+    /// (SandboxProfile `sessionPatterns`). The engine opens the file with its own tools; a link elsewhere is refused.
+    public func allowsLink(_ url: URL) -> Bool {
+        let real = url.realFileURL
+        guard ([workspace] + readable + writable + readOnly).contains(where: { real.isInside($0.realFileURL) }) else {
+            return false
+        }
+        return !denied.contains { real.isInside($0.realFileURL, ignoringCase: true) }
+    }
+}
+
 extension URL {
     /// The real path with symlinks resolved by realpath(3). Foundation's
     /// resolvingSymlinksInPath maps /private/tmp to /tmp, which Seatbelt

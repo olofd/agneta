@@ -8,6 +8,7 @@ Notable changes to Agneta, newest first. Versions follow [semantic versioning](h
 
 - An app can declare at `initialize` that it shows compactions and notices (`clientCapabilities.session.compaction`, `.notices`; the clients' `shows`). Agneta now declares both to the engines, so they arrive typed; an app that didn't declare them gets the engines' own fallback, as before.
 - Claude Code shares its thinking summaries; with `planning` kept, both engines send their plans.
+- A prompt or a steer may name a file by a `resource_link` with a `file:` URI (a picture, a recording, anything large or many): the engine opens it with its own tools, and its bytes never travel in the prompt. Agneta sends it only when the file is there inside the session's folders, and reports it as a `link`. A file link elsewhere, which went to the engine unchecked before, is now refused (`outsideFolders`).
 - `agneta/stop` ends a running turn now, or with `after: "tool"` once no tool call is in progress, so a build or a write is never cut in half; its answer says whether it waits. Listed as the `stop.afterTool` feature.
 
 ## 0.13.1 (2026-12-14)

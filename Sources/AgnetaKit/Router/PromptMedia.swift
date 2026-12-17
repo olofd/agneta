@@ -26,10 +26,12 @@ struct PromptMedia {
     var blocks: [JSONValue] = []
     var report: [JSONValue] = []
 
-    /// `steering`: the input is for `agneta/steer`; `steersImages`: the engine passes media in steering on.
-    init(_ prompt: JSONValue?, engine: String, acceptsImages: Bool, steering: Bool, steersImages: Bool = false)
-        throws(RPCError)
-    {
+    /// `steering`: the input is for `agneta/steer`; `steersImages`: the engine passes media in steering on; `links`:
+    /// whether a file link may name a file (SessionPolicy.allowsLink), nil where none may.
+    init(
+        _ prompt: JSONValue?, engine: String, acceptsImages: Bool, steering: Bool, steersImages: Bool = false,
+        links: ((URL) -> Bool)? = nil
+    ) throws(RPCError) {
         let limits = MediaCapabilities(image: acceptsImages, steering: steersImages)
         var images = 0, bytes = 0
         guard let input = prompt?.arrayValue else {
@@ -54,6 +56,21 @@ struct PromptMedia {
                     "unsupported",
                     "Send an explicit transcript or sampled frames. Original audio and video aren't supported.",
                     unsupported: true)
+            }
+            // A file link: the file stays where it is, in the session's folders, and the engine opens it with its own
+            // tools (a picture or a recording too, large or many, without its bytes in the prompt). Named in the report.
+            if type == "resource_link", let uri = block["uri"]?.stringValue, let url = URL(string: uri), url.isFileURL {
+                guard marker == nil else { throw refuse("invalidMarker", "A file link carries no agneta/media description.") }
+                guard let links, links(url) else {
+                    throw refuse("outsideFolders", "Link only to a file in the session's folders.")
+                }
+                var isFolder: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: url.realFileURL.path(percentEncoded: false), isDirectory: &isFolder),
+                    !isFolder.boolValue
+                else { throw refuse("notFound", "The linked file isn't there.") }
+                blocks.append(block)
+                report.append(["index": .int(Int64(index)), "source": "file", "representation": "link"])
+                continue
             }
             if type == "resource" || type == "resource_link" {
                 let resource = block["resource"] ?? block

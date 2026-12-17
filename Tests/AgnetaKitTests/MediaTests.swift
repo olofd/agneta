@@ -101,8 +101,53 @@ struct MediaTests {
             "_meta": ["agneta/media": ["source": "video", "representation": "transcript"]]
         ]
         #expect(rejection([image, transcript]) == "tooLarge")
+        // A file link names a file in the session's folders; with none given, no file link goes.
         #expect(
-            rejection([["type": "resource_link", "mimeType": "video/mp4", "uri": "file:///movie"]]) == "unsupported")
+            rejection([["type": "resource_link", "mimeType": "video/mp4", "uri": "file:///movie"]]) == "outsideFolders")
+    }
+
+    /// A file link (a picture, a recording, any file) goes as a link the engine opens with its own tools, never its
+    /// bytes: only to a file that is there, inside the session's folders and outside its denied ones, through links too.
+    @Test func fileLinksNameOnlyTheSessionsOwnFiles() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "agneta-links-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let workspace = root.appending(path: "work"), outside = root.appending(path: "elsewhere")
+        let secret = workspace.appending(path: "secret")
+        for folder in [workspace, outside, secret] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let clip = workspace.appending(path: "take.wav"), hidden = secret.appending(path: "key.txt")
+        let away = outside.appending(path: "other.wav")
+        for file in [clip, hidden, away] { try Data("x".utf8).write(to: file) }
+        // A link inside the workspace that points out of it.
+        try FileManager.default.createSymbolicLink(
+            at: workspace.appending(path: "door.wav"), withDestinationURL: away)
+        var policy = SessionPolicy.fallback(workspace: workspace)
+        policy.denied = [secret]
+        // The session's own folders are allowed back inside its denied patterns, as the sandbox has them.
+        policy.deniedPatterns = [#"\.wav$"#]
+        func sent(_ file: URL, mime: String = "audio/wav") -> (reason: String?, report: [JSONValue]) {
+            let link: JSONValue = [
+                "type": "resource_link", "uri": .string(file.absoluteString), "name": .string(file.lastPathComponent),
+                "mimeType": .string(mime)
+            ]
+            do {
+                let media = try PromptMedia(
+                    [["type": "text", "text": "Listen:"], link], engine: "example", acceptsImages: true,
+                    steering: false, links: { policy.allowsLink($0) })
+                #expect(media.blocks.last == link)
+                return (nil, media.report)
+            } catch { return (error.data?["agneta"]?["media"]?["reason"]?.stringValue, []) }
+        }
+        let ok = sent(clip)
+        #expect(ok.reason == nil)
+        #expect(ok.report == [["index": 1, "source": "file", "representation": "link"]])
+        #expect(sent(clip, mime: "image/png").reason == nil)
+        #expect(sent(away).reason == "outsideFolders")
+        #expect(sent(hidden, mime: "text/plain").reason == "outsideFolders")
+        #expect(sent(workspace.appending(path: "door.wav")).reason == "outsideFolders")
+        #expect(sent(workspace.appending(path: "gone.wav")).reason == "notFound")
+        #expect(sent(workspace).reason == "notFound")
     }
 
     @Test func mediaResourceURIsCannotHideBehindOptionalMIME() {
