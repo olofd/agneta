@@ -1229,6 +1229,32 @@ actor FakeEngines: EngineSource {
         }
     }
 
+    /// A stop after the tool calls cancels the turn it was asked of only: if that turn ended by itself while the trace
+    /// was flushed and the session's next one began, the next one runs on.
+    @Test func aStopAfterTheToolCallsNeverCancelsTheNextTurn() async throws {
+        let stack = try await Stack.start(port: 47404)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Contract")
+        let session = try await stack.session(app, account: "brokered")
+        let opened = try #require(await stack.router.sessions[session])
+        let turn = Task { try await app.prompt(session, "slow") }
+        try await Task.sleep(for: .milliseconds(200))
+        // The cancel deferred for an earlier turn of this session: this one isn't stopped by it.
+        await stack.router.cancelAfterTools(session, turn: UUID(), session: opened, trace: nil)
+        _ = try await app.request(
+            "agneta/steer", ["sessionId": .string(session), "prompt": [["type": "text", "text": "done"]]])
+        #expect(try await turn.value["stopReason"]?.stringValue == "end_turn")
+        #expect(await !stack.engines.notifications.contains("session/cancel"))
+        // For this turn: it is.
+        let next = Task { try await app.prompt(session, "slow") }
+        try await Task.sleep(for: .milliseconds(200))
+        let serial = try #require(await stack.router.runningTurns[session]?.serial)
+        await stack.router.cancelAfterTools(session, turn: serial, session: opened, trace: nil)
+        #expect(try await next.value["stopReason"]?.stringValue == "cancelled")
+    }
+
     /// A stop of a turn still waiting in the queue takes it out of the queue, as `session/cancel` does: the turn
     /// answers cancelled and never reaches the engine.
     @Test func aStopOfAQueuedTurnTakesItOutOfTheQueue() async throws {

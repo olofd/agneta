@@ -353,6 +353,8 @@ public actor Router {
     let concurrency: Concurrency
     /// A turn holding a place in the queue's room: from its admission until it ends.
     struct RunningTurn {
+        /// This turn, among the session's turns: what a deferred cancel checks it still stops.
+        let serial = UUID()
         var account: String
         /// Whose usage it counts toward (Grant.meter).
         var meter: String

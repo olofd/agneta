@@ -154,15 +154,22 @@ extension Router {
         runningTurns[id]?.openTools.remove(call)
         guard var stopping = runningTurns[id]?.stopAfterTools, stopping.calls.remove(call) != nil else { return }
         runningTurns[id]?.stopAfterTools = stopping.calls.isEmpty ? nil : stopping
-        guard stopping.calls.isEmpty, let session = sessions[id] else { return }
+        guard stopping.calls.isEmpty, let session = sessions[id], let turn = runningTurns[id]?.serial else { return }
         let trace = traces?.session(id)
         Task {
             // The call's result is recorded already: written (the writer hands records to live delivery as it writes
             // them) and sent, so the app has it before the turn's cancelled reply.
             trace?.writer.flush()
             await session.forwarder?.flush()
-            await self.cancelTurn(id, session: session, reason: "after-tool", trace: trace)
+            await self.cancelAfterTools(id, turn: turn, session: session, trace: trace)
         }
+    }
+
+    /// A stop after the tool calls, once they've ended: the cancel, for the turn it was asked of only. While the trace
+    /// was flushed the turn may have ended by itself and the session's next one begun: that one isn't stopped.
+    func cancelAfterTools(_ id: String, turn: UUID, session: Session, trace: TraceSession?) async {
+        guard runningTurns[id]?.serial == turn else { return }
+        await cancelTurn(id, session: session, reason: "after-tool", trace: trace)
     }
 
     /// A stop after the tool calls whose deadline came first: the turn stops now (unless it ended, or that stop did).
