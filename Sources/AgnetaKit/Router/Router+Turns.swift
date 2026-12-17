@@ -160,7 +160,7 @@ extension Router {
     func toolEnded(_ id: String, _ call: String) {
         runningTurns[id]?.openTools.remove(call)
         guard var stopping = runningTurns[id]?.stopAfterTools, stopping.calls.remove(call) != nil else { return }
-        // Kept, its calls ended, until its cancel runs: a stop asked again meanwhile joins it, never waits anew.
+        // Kept, its calls ended, until its cancel has gone out: a stop asked again meanwhile joins it, never waits anew.
         runningTurns[id]?.stopAfterTools = stopping
         guard stopping.calls.isEmpty, let session = sessions[id], let turn = runningTurns[id]?.serial else { return }
         let trace = traces?.session(id)
@@ -178,6 +178,8 @@ extension Router {
     func cancelAfterTools(_ id: String, turn: UUID, session: Session, trace: TraceSession?) async {
         guard runningTurns[id]?.serial == turn else { return }
         await cancelTurn(id, session: session, reason: "after-tool", trace: trace)
+        // Spent: should the engine not end the turn (a cancel lost on its way), a stop asked again acts anew.
+        if runningTurns[id]?.serial == turn { runningTurns[id]?.stopAfterTools = nil }
     }
 
     /// A stop after the tool calls whose deadline came first: the turn stops now (unless it ended, or that stop did).

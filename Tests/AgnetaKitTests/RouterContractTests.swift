@@ -370,6 +370,15 @@ actor FakeEngines: EngineSource {
                     await update(["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "and "]])
                     try? await Task.sleep(for: .milliseconds(50))
                 }
+            } else if text == "deaf tool" {
+                // A tool call that ends, then an engine deaf to the cancel that follows (as if it were lost).
+                await update([
+                    "sessionUpdate": "tool_call", "toolCallId": "call-deaf", "title": "Deaf", "kind": "execute",
+                    "status": "in_progress"
+                ])
+                try? await Task.sleep(for: .milliseconds(300))
+                await update(["sessionUpdate": "tool_call_update", "toolCallId": "call-deaf", "status": "completed"])
+                try? await Task.sleep(for: .seconds(60))
             } else if text == "deaf" {
                 // Ignores cancel and never finishes on its own: stuck in a tool, as far as Agneta can tell.
                 try? await Task.sleep(for: .seconds(60))
@@ -1232,6 +1241,25 @@ actor FakeEngines: EngineSource {
             _ = try await app.request(
                 "agneta/stop", ["sessionId": .string(session), "after": "tool", "withinMs": -1])
         }
+    }
+
+    /// A stop whose cancel went out but didn't end the turn (an engine deaf to it, a cancel lost) is spent: a stop
+    /// asked again acts anew, never joins it and waits for nothing.
+    @Test func aStopAfterTheToolCallsActsAnewOnceItsCancelWentOut() async throws {
+        let stack = try await Stack.start(port: 47405)
+        defer { stack.stop() }
+        let app = AppClient(port: stack.port)
+        defer { app.close() }
+        try await app.pairAndInitialize("Contract")
+        let session = try await stack.session(app, account: "brokered")
+        _ = Task { try await app.prompt(session, "deaf tool") }
+        try await Task.sleep(for: .milliseconds(150))
+        let first = try await app.request("agneta/stop", ["sessionId": .string(session), "after": "tool"])
+        #expect(first["stopping"]?.stringValue == "afterTool")
+        try await Task.sleep(for: .milliseconds(700)) // the call ended, its cancel went out, the engine runs on
+        let again = try await app.request("agneta/stop", ["sessionId": .string(session), "after": "tool"])
+        #expect(again["stopping"]?.stringValue == "now")
+        #expect(await stack.engines.notifications.filter { $0 == "session/cancel" }.count == 2)
     }
 
     /// A stop after the tool calls cancels the turn it was asked of only: if that turn ended by itself while the trace
