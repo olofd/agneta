@@ -269,6 +269,9 @@ public actor Router {
         /// outcome, or delivered, with the answer (the last `steersKept`, oldest forgotten first).
         var steers: [String: SteerState] = [:]
         var steerOrder: [String] = []
+        /// Named steering messages delivered and not yet seen in the engine's records: their id and words (the start
+        /// of them). The engine's record of the person's words names one as read (`agneta/steerRead`).
+        var unread: [(id: String, words: String)] = []
         mutating func noteSteered(_ id: String, _ result: JSONValue) {
             steers[id] = .delivered(result)
             steerOrder.append(id)

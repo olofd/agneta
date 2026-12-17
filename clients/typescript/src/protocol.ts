@@ -236,7 +236,7 @@ export interface InitializeParams {
 /** Agneta's extensions, listed in `initialize`. */
 export type AgnetaExtension =
   | 'agneta/policy' | 'agneta/leave' | 'agneta/access' | 'agneta/catalog' | 'agneta/setup' | 'agneta/task' | 'agneta/instructions'
-  | 'agneta/steer' | 'agneta/stop' | 'agneta/usage' | 'agneta/limit' | 'agneta/queue' | 'agneta/fork' | 'agneta/rateLimited' | 'agneta/trace'
+  | 'agneta/steer' | 'agneta/stop' | 'agneta/usage' | 'agneta/limit' | 'agneta/queue' | 'agneta/fork' | 'agneta/rateLimited' | 'agneta/steerRead' | 'agneta/trace'
   | 'agneta/appLimits' | 'agneta/appTools' | 'agneta/result' | 'agneta/requestAccess'
   | (string & {});
 
@@ -790,6 +790,8 @@ export interface AgnetaNotifications {
   'agneta/queued': QueuedParams;
   'agneta/sessionStopped': SessionStoppedParams;
   'agneta/rateLimited': RateLimitedParams;
+  /** The engine took a named steering message in, as its own records show (`steer.read`). */
+  'agneta/steerRead': { sessionId: string; messageId: string };
   'agneta/trace': TraceParams;
 }
 

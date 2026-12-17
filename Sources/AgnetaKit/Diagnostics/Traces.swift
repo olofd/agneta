@@ -620,6 +620,12 @@ public final class TraceSession: @unchecked Sendable {
             writer.record("lifecycle", ["event": "engine-records-limited", "reason": .string(notice)])
         }
         for message in rows.messages { writer.record("engine.message", message) }
+        // The person's words as the engine took them in: the router knows a steered message by them (`steer.read`).
+        if let listener = lock.withLock({ userListener }) {
+            for message in rows.messages where message["role"]?.stringValue == "user" {
+                if let text = message["content"]?.stringValue { listener(text) }
+            }
+        }
         if !rows.usage.isEmpty {
             lock.withLock {
                 lastDelivery = ContinuousClock.now
@@ -665,6 +671,12 @@ public final class TraceSession: @unchecked Sendable {
 
     private var seenCalls: Set<String> = []
     private var planListener: (@Sendable (JSONValue) -> Void)?
+    private var userListener: (@Sendable (String) -> Void)?
+
+    /// Hears the person's words as the engine's records show it took them in (Claude Code's transcript, Codex's rollout).
+    public func onUserMessage(_ listener: @escaping @Sendable (String) -> Void) {
+        lock.withLock { userListener = listener }
+    }
 
     /// Hears the plan's usage when the engine's records carry it (Codex: used percent per limit window).
     public func onPlanUsage(_ listener: @escaping @Sendable (JSONValue) -> Void) {

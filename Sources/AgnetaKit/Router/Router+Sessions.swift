@@ -878,6 +878,7 @@ extension Router {
         trace.identify(with: lease.engine)
         let report = onEvent
         trace.onPlanUsage { limits in report(.planUsage(account: accountID, limits: limits)) }
+        trace.onUserMessage { [weak self] words in Task { await self?.tookIn(task, words: words) } }
         if let root = lease.stateRoot {
             trace.follow(
                 lease.engine.ledger(

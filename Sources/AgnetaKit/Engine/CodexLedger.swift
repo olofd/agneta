@@ -88,6 +88,7 @@ final class CodexRolloutLedger: UsageLedger, @unchecked Sendable {
             }
             partial.append(data)
             var usage: [[String: JSONValue]] = []
+            var messages: [[String: JSONValue]] = []
             while let newline = partial.firstIndex(of: UInt8(ascii: "\n")) {
                 let line = partial[partial.startIndex..<newline]
                 partial.removeSubrange(partial.startIndex...newline)
@@ -99,6 +100,19 @@ final class CodexRolloutLedger: UsageLedger, @unchecked Sendable {
                         plan = limits
                         if !usage.isEmpty { usage[usage.count - 1]["plan"] = limits }
                     }
+                case "response_item" where payload["type"]?.stringValue == "message"
+                    && payload["role"]?.stringValue == "user":
+                    // The person's words as the session took them in (a prompt's, a steer's): text only.
+                    let text = (payload["content"]?.arrayValue ?? [])
+                        .compactMap { $0["type"]?.stringValue == "input_text" ? $0["text"]?.stringValue : nil }
+                        .joined(separator: "\n")
+                    guard !text.isEmpty else { continue }
+                    messages.append([
+                        "role": "user",
+                        "content": .string(String(text.prefix(ClaudeCodeTranscriptLedger.maxUserText))),
+                        "messageId": payload["id"] ?? .null, "created": record["timestamp"] ?? .null,
+                        "row": .null, "meta": .null
+                    ])
                 case "turn_context":
                     if let turn = payload["turn_id"]?.stringValue, let model = payload["model"]?.stringValue {
                         models[turn] = model
@@ -135,7 +149,7 @@ final class CodexRolloutLedger: UsageLedger, @unchecked Sendable {
                 partial = Data()
                 discarding = true
             }
-            return ([], usage, nil)
+            return (messages, usage, nil)
         }
     }
 }

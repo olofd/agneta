@@ -47,6 +47,24 @@ import Testing
         try handle.close()
         let second = ledger.read().usage
         #expect(second.map { $0["id"]?.stringValue } == ["resp_2"]) // only the new call, the half line completed
+        // The person's words as the session took them in (`steer.read`): its text, never a picture.
+        let words = FileHandle(forWritingAtPath: file.path(percentEncoded: false))!
+        try words.seekToEnd()
+        try words.write(
+            contentsOf: Data(
+                line([
+                    "type": "response_item", "timestamp": "2026-11-17T16:56:12Z",
+                    "payload": [
+                        "type": "message", "id": "msg_9", "role": "user",
+                        "content": [
+                            ["type": "input_text", "text": "Also the knee"], ["type": "input_image", "image_url": "data:…"]
+                        ]
+                    ]
+                ]).utf8))
+        try words.close()
+        let took = ledger.read().messages
+        #expect(took.map { $0["content"]?.stringValue } == ["Also the knee"])
+        #expect(took.first?["messageId"]?.stringValue == "msg_9")
         #expect(ledger.read().usage.isEmpty)
 
         #expect(PlanUsage.describe(limits) == "57% of this week's limit used")

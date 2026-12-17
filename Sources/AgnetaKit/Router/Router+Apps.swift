@@ -755,7 +755,16 @@ extension Router {
                 result = [
                     "delivery": "accepted", "runId": (delivered.run ?? session.activeRun).map(JSONValue.string) ?? .null
                 ]
-                if let steerID { result = result.setting("messageId", to: .string(steerID)) }
+                if let steerID {
+                    result = result.setting("messageId", to: .string(steerID))
+                    let words = Self.words(of: params?["prompt"])
+                    if !words.isEmpty {
+                        sessions[id]?.unread.append((steerID, words))
+                        if let count = sessions[id]?.unread.count, count > Self.steersKept {
+                            sessions[id]?.unread.removeFirst()
+                        }
+                    }
+                }
             }
             record(method, params: params, result: .success(result), in: trace)
             return .success(result["sessionId"] == nil ? result : result.setting("sessionId", to: .string(id)))
@@ -836,6 +845,31 @@ extension Router {
             }
             return .failure(RPCError(code: RPCError.internalError, message: "The engine stopped", data: data))
         }
+    }
+
+    /// A steering prompt's words as an engine's records keep them: its text blocks, joined, trimmed, the start only.
+    static func words(of prompt: JSONValue?) -> String {
+        let text = (prompt?.arrayValue ?? [])
+            .compactMap { $0["type"]?.stringValue == "text" ? $0["text"]?.stringValue : nil }
+            .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(text.prefix(2000))
+    }
+
+    /// Which waiting steering message these words, as the engine's records keep them, are: the first whose words
+    /// they hold.
+    static func unreadIndex(_ unread: [(id: String, words: String)], in words: String) -> Int? {
+        unread.firstIndex { !$0.words.isEmpty && words.contains($0.words) }
+    }
+
+    /// The engine's records show it took in the person's words: a named steering message among them is read, said
+    /// to the app once (`agneta/steerRead`) and traced. Matched by its words, the only thing both sides have.
+    func tookIn(_ id: String, words: String) async {
+        guard let unread = sessions[id]?.unread, let index = Self.unreadIndex(unread, in: words) else { return }
+        let messageId = unread[index].id
+        sessions[id]?.unread.remove(at: index)
+        traces?.session(id)?.writer.record("lifecycle", ["event": "steer-read", "messageId": .string(messageId)])
+        guard let app = sessions[id].flatMap({ apps[$0.app] }) else { return }
+        try? await app.peer.notify("agneta/steerRead", ["sessionId": .string(id), "messageId": .string(messageId)])
     }
 
     /// `-32010`: the input went into no turn, so the app sends it as the next prompt. `data.agneta.steer` says why:
@@ -1022,7 +1056,7 @@ extension Router {
                     // What extensions gained since they were listed, so a client needn't compare versions.
                     "features": [
                         "steer.messageId", "limits.maxOutputTokens", "fork.everyEngine", "policy.deniedPatterns",
-                        "stop.afterTool", "prompt.fileLinks"
+                        "stop.afterTool", "prompt.fileLinks", "steer.read"
                     ],
                     "access": access(grant),
                     // What structured results can do here, so a client can tell before it sends what this Agneta
@@ -1042,7 +1076,8 @@ extension Router {
     static let extensions = [
         SessionPolicy.key, "agneta/access", "agneta/catalog", "agneta/setup", "agneta/task", "agneta/instructions",
         "agneta/steer", "agneta/stop", "agneta/usage",
-        "agneta/trace", "agneta/limit", "agneta/queue", "agneta/rateLimited", "agneta/fork", "agneta/appLimits",
+        "agneta/trace", "agneta/limit", "agneta/queue", "agneta/rateLimited", "agneta/steerRead", "agneta/fork",
+        "agneta/appLimits",
         "agneta/requestAccess", "agneta/leave", AppToolsLoad.key, ResultDeclaration.key, PromptMedia.key
     ]
 

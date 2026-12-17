@@ -84,6 +84,61 @@ import Testing
         #expect(ledger.read().usage.isEmpty)
     }
 
+    /// The person's words as the session took them in (`steer.read`): text only, from the session's own transcript;
+    /// tool results, Claude Code's own meta lines, a subagent's prompts and pictures' bytes are never given.
+    @Test func givesThePersonsWordsAsTheSessionTookThemIn() throws {
+        let account = try Account()
+        defer { account.remove() }
+        let ledger = try account.ledger()
+        let user = { (content: String, extra: String) in
+            #"{"parentUuid":"u1","isSidechain":false,"type":"user","message":{"role":"user","content":\#(content)},"uuid":"u-\#(content.count)","timestamp":"2026-11-20T11:26:00.000Z"\#(extra)}"# + "\n"
+        }
+        try account.append(
+            user(#""Keep it warm.""#, "")
+                + user(#"[{"type":"text","text":"Also the knee"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBOR"}},{"type":"text","text":"softer."}]"#, "")
+                + Self.quotingUser
+                + user(#""<local-command-stdout>ok</local-command-stdout>""#, #","isMeta":true"#)
+                + user(#""A sidechain prompt""#, #","isSidechain":true"#)
+                + Self.line("msg_a", output: 5),
+            to: account.transcript)
+        try account.append(user(#""A subagent's task""#, ""), to: account.subagent)
+        let read = ledger.read()
+        #expect(read.messages.map { $0["content"]?.stringValue } == ["Keep it warm.", "Also the knee\nsofter."])
+        #expect(read.messages.allSatisfy { $0["role"] == "user" && $0["messageId"]?.stringValue != nil })
+        #expect(read.usage.map { $0["id"]?.stringValue } == ["msg_a"])
+        #expect(ledger.read().messages.isEmpty)
+    }
+
+    /// The trace hands the person's words on as it reads them, and the router knows a named steering message by
+    /// them (`steer.read`): its words inside the row, the first one waiting; none for words it never sent.
+    @Test func theTraceHandsOnThePersonsWordsAndTheRouterKnowsASteerByThem() async throws {
+        let account = try Account()
+        defer { account.remove() }
+        let (traces, trace) = Self.trace(account)
+        let heard = Heard()
+        trace.onUserMessage { words in heard.add(words) }
+        try account.append(
+            #"{"type":"user","message":{"role":"user","content":"Make the knee softer."},"uuid":"u9"}"# + "\n",
+            to: account.transcript)
+        await trace.pollLedger()
+        #expect(heard.words == ["Make the knee softer."])
+        traces.close(task: "t1")
+
+        let steered = Router.words(of: [["type": "text", "text": "  Make the knee softer. "], ["type": "image"]])
+        #expect(steered == "Make the knee softer.")
+        let unread = [(id: "m-1", words: "Keep the air."), (id: "m-2", words: steered)]
+        #expect(Router.unreadIndex(unread, in: "Make the knee softer.") == 1)
+        #expect(Router.unreadIndex(unread, in: "Something else entirely") == nil)
+        #expect(Router.words(of: [["type": "image"]]).isEmpty)
+    }
+
+    final class Heard: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [String] = []
+        func add(_ words: String) { lock.withLock { all.append(words) } }
+        var words: [String] { lock.withLock { all } }
+    }
+
     /// The session's folder is the engine's to write: a FIFO (which would block an open), a link to a device, to
     /// another task's transcript or in place of a folder are all left alone, and reading never hangs.
     @Test(.timeLimit(.minutes(1))) func plantedFilesAreSkippedWithoutHanging() throws {

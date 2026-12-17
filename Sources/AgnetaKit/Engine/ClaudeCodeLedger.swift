@@ -160,6 +160,8 @@ final class ClaudeCodeTranscriptLedger: UsageLedger, @unchecked Sendable {
                 return ([], [], nil)
             }
             var usage: [[String: JSONValue]] = []
+            var messages: [[String: JSONValue]] = []
+            let own = "\(session).jsonl"
             var listed: Set<String> = []
             var budget = Self.maxReadPerPoll
             var buffered = files.values.reduce(0) { $0 + $1.partial.count }
@@ -194,7 +196,11 @@ final class ClaudeCodeTranscriptLedger: UsageLedger, @unchecked Sendable {
                     let newline = state.partial[from...].firstIndex(of: UInt8(ascii: "\n"))
                 {
                     let line = state.partial[start..<newline]
-                    if Self.mayBeCall(line) {
+                    // The person's words as the session took them in (a prompt's, a steer's): its own file only.
+                    if path == own, Self.mayBeUserText(line) {
+                        attempts += 1
+                        if let message = Self.userText(line) { messages.append(message) }
+                    } else if Self.mayBeCall(line) {
                         attempts += 1
                         if let row = Self.call(line), let id = row["id"]?.stringValue, reported.insert(id).inserted {
                             usage.append(row)
@@ -229,8 +235,43 @@ final class ClaudeCodeTranscriptLedger: UsageLedger, @unchecked Sendable {
                 buffered += state.partial.count
             }
             files = files.filter { listed.contains($0.key) } // files gone, or no longer read, are forgotten
-            return ([], usage, nil)
+            return (messages, usage, nil)
         }
+    }
+
+    private static let userMarker = Data(#""type":"user""#.utf8)
+    private static let toolResultMarker = Data(#""tool_result""#.utf8)
+    /// The most of one message's words kept: enough to know a steered message by (Router, `steer.read`).
+    static let maxUserText = 8000
+
+    /// Whether a line can be the person's words: tool results, also `user` lines, are never decoded.
+    static func mayBeUserText(_ line: Data) -> Bool {
+        line.range(of: userMarker) != nil && line.range(of: toolResultMarker) == nil
+    }
+
+    /// One transcript line as the person's words the session took in (text only, never a picture's bytes), or nil:
+    /// `role` user, `content` the text (at most `maxUserText` characters), `messageId` Claude Code's uuid.
+    static func userText(_ line: Data) -> [String: JSONValue]? {
+        guard let record = try? JSONCoding.decode(Data(line)), record["type"]?.stringValue == "user",
+            record["isMeta"]?.boolValue != true, record["isSidechain"]?.boolValue != true,
+            let message = record["message"], message["role"]?.stringValue == "user"
+        else { return nil }
+        let text: String
+        if let words = message["content"]?.stringValue {
+            text = words
+        } else if let blocks = message["content"]?.arrayValue {
+            guard !blocks.contains(where: { $0["type"]?.stringValue == "tool_result" }) else { return nil }
+            text = blocks.compactMap { $0["type"]?.stringValue == "text" ? $0["text"]?.stringValue : nil }
+                .joined(separator: "\n")
+        } else {
+            return nil
+        }
+        guard !text.isEmpty else { return nil }
+        return [
+            "role": "user", "content": .string(String(text.prefix(maxUserText))),
+            "messageId": record["uuid"]?.stringValue.map(JSONValue.string) ?? .null,
+            "created": record["timestamp"] ?? .null, "row": .null, "meta": .null
+        ]
     }
 
     private static let assistantMarker = Data(#""type":"assistant""#.utf8)
