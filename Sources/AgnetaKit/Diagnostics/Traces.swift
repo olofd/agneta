@@ -893,6 +893,8 @@ public final class TraceForwarder: @unchecked Sendable {
     private var finished = false
     private var overflowed = false
     private var loop: Task<Void, Never>?
+    /// Every send, in order: the loop's batches and `flush`'s, one after the other, so records never overtake.
+    private var sending: Task<Void, Never>?
 
     public init(
         include: Set<String>, limit: Int = 10_000, send: @escaping @Sendable ([JSONValue]) async -> Void,
@@ -907,9 +909,7 @@ public final class TraceForwarder: @unchecked Sendable {
                 try? await Task.sleep(for: .milliseconds(100))
                 guard let self else { return }
                 let (batch, done, overflowed) = self.take()
-                for start in stride(from: 0, to: batch.count, by: 64) {
-                    await self.send(Array(batch[start..<min(start + 64, batch.count)]))
-                }
+                await self.enqueue(batch).value
                 if overflowed {
                     await self.overflow(batch.last?["seq"]?.intValue ?? 0)
                     return
@@ -926,6 +926,29 @@ public final class TraceForwarder: @unchecked Sendable {
             if buffer.count >= limit { overflowed = true; return }
             buffer.append(record)
         }
+    }
+
+    /// Queues a batch's sends after every earlier one.
+    private func enqueue(_ batch: [JSONValue]) -> Task<Void, Never> {
+        lock.withLock {
+            let previous = sending
+            let send = self.send
+            let next = Task {
+                await previous?.value
+                for start in stride(from: 0, to: batch.count, by: 64) {
+                    await send(Array(batch[start..<min(start + 64, batch.count)]))
+                }
+            }
+            sending = next
+            return next
+        }
+    }
+
+    /// Sends what's waiting now, after anything already on its way, and returns once it has gone: what the app must
+    /// have before a reply that follows (a turn an app's stop ends right after a tool call's result).
+    public func flush() async {
+        let (batch, _, _) = take()
+        await enqueue(batch).value
     }
 
     private func take() -> ([JSONValue], Bool, Bool) {

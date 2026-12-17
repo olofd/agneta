@@ -130,7 +130,13 @@ extension Router {
         else { return }
         runningTurns[id]?.stopAfterTool = false
         let trace = traces?.session(id)
-        Task { await self.cancelTurn(id, session: session, reason: "after-tool", trace: trace) }
+        Task {
+            // The call's result is recorded already: written (the writer hands records to live delivery as it writes
+            // them) and sent, so the app has it before the turn's cancelled reply.
+            trace?.writer.flush()
+            await session.forwarder?.flush()
+            await self.cancelTurn(id, session: session, reason: "after-tool", trace: trace)
+        }
     }
 
     /// The engine's cancel for the session's running turn, as an app's `session/cancel` sends it.

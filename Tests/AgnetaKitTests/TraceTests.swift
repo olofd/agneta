@@ -552,4 +552,20 @@ import Testing
         await forwarder.finish()
         #expect(sent.all == ["1", "2", "3"] && stopped.all == ["3"])
     }
+
+    /// A flush sends what's waiting at once, not at the next batch (a stopped turn's last call result reaches the app
+    /// before the turn's reply), after anything already on its way and before what comes later, in order.
+    @Test func aFlushSendsWhatsWaitingNowInOrder() async throws {
+        let sent = Recorder()
+        let forwarder = TraceForwarder(
+            include: ["event"],
+            send: { records in for record in records { sent.add("\(record["seq"]?.intValue ?? 0)") } })
+        for seq in 1...3 { forwarder.accept(["type": "event", "seq": .int(Int64(seq))]) }
+        await forwarder.flush()
+        // The batch loop waits 100 ms before its first send: only the flush can have sent them.
+        #expect(sent.all == ["1", "2", "3"])
+        forwarder.accept(["type": "event", "seq": 4])
+        await forwarder.finish()
+        #expect(sent.all == ["1", "2", "3", "4"])
+    }
 }

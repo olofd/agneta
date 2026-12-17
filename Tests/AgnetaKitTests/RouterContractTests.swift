@@ -1154,7 +1154,7 @@ actor FakeEngines: EngineSource {
         let app = AppClient(port: stack.port)
         defer { app.close() }
         try await app.pairAndInitialize("Contract")
-        let session = try await stack.session(app, account: "brokered")
+        let session = try await stack.session(app, account: "brokered", meta: ["agneta/trace": ["live": true]])
 
         await #expect(throws: RPCError.self) {
             _ = try await app.request("agneta/stop", ["sessionId": .string(session), "after": "tool"])
@@ -1167,6 +1167,12 @@ actor FakeEngines: EngineSource {
         let ended = try await turn.value
         #expect(ended["stopReason"]?.stringValue == "cancelled")
         #expect(await stack.engines.tooling == ["tool done", "cancel"])
+        // The finished call's result reached the app live before the turn's cancelled reply did (an app shows the
+        // call as done, not stopped): the trace is flushed before the cancel.
+        #expect(
+            app.traceRecords(session).contains {
+                $0["kind"]?.stringValue == "tool-result" && $0["call"]?.stringValue == "c1"
+            })
 
         // Between calls (the agent writing), it stops now.
         let words = Task { try await app.prompt(session, "stream") }
