@@ -2,6 +2,13 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
+## Unreleased
+
+**For apps**
+
+- A steer's reply promises a read receipt (`receipt: true`) only once Agneta has found the engine's records, not by the engine's kind: where Claude Code's transcript was never found (another config folder), an app was told a receipt would come and none did.
+- The same `agneta/stop {after: "tool"}` asked again while one waits keeps that one's deadline; before, each request moved it on.
+
 ## 0.14.0 (2026-12-17)
 
 **For apps**

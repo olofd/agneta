@@ -200,7 +200,8 @@ public protocol UsageLedger: Sendable {
     /// Something worth a trace record, given once (a reader that hit one of its limits).
     func takeNotice() -> String?
     /// Whether these records hold the person's words as the engine took them in (`role` user messages whose
-    /// `content` is the text): what a steered message's read receipt (`steer.read`) is known by.
+    /// `content` is the text): what a steered message's read receipt (`steer.read`) is known by. True only once the
+    /// records are found: a receipt is promised where it will come, never by the engine's kind alone.
     var readsUserWords: Bool { get }
 }
 

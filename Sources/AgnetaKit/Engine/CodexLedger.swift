@@ -11,8 +11,8 @@ import Darwin
 import Foundation
 
 final class CodexRolloutLedger: UsageLedger, @unchecked Sendable {
-    /// Its rollout keeps the person's words (`response_item` messages of role user).
-    var readsUserWords: Bool { true }
+    /// Its rollout keeps the person's words (`response_item` messages of role user), once it is found.
+    var readsUserWords: Bool { lock.withLock { file != nil } }
     let codexHome: URL
     let session: String
     /// Bytes read in one read, and the longest line kept.

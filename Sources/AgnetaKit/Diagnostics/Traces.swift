@@ -678,9 +678,11 @@ public final class TraceSession: @unchecked Sendable {
         lock.withLock { userListener = listener }
     }
 
-    /// Whether the person's words reach `onUserMessage`: someone listens, and the engine's records it follows keep them.
+    /// Whether the person's words reach `onUserMessage`: someone listens, and the engine's records it follows, found,
+    /// keep them. The ledger is asked outside this lock: it takes its own.
     public var hearsUserWords: Bool {
-        lock.withLock { userListener != nil && (ledger?.readsUserWords ?? false) }
+        guard let ledger = lock.withLock({ userListener != nil ? self.ledger : nil }) else { return false }
+        return ledger.readsUserWords
     }
 
     /// Hears the plan's usage when the engine's records carry it (Codex: used percent per limit window).

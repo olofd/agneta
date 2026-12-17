@@ -31,9 +31,12 @@ import Testing
             ])
             + line(["type": "event_msg", "payload": ["type": "token_count", "rate_limits": limits]])
             + "{\"type\":\"token_usage").write(to: file, atomically: true, encoding: .utf8) // a line still being written
+        // The person's words are promised only from a rollout found: none is, before the first read (cold review L4).
         let ledger = CodexRolloutLedger(codexHome: home, session: "thread-1")
-        #expect(ledger.readsUserWords)
+        #expect(!ledger.readsUserWords)
+        #expect(!CodexRolloutLedger(codexHome: home, session: "thread-elsewhere").readsUserWords)
         let first = ledger.read().usage
+        #expect(ledger.readsUserWords)
         #expect(first.count == 1)
         #expect(first[0]["model"]?.stringValue == "gpt-6-luna" && first[0]["id"]?.stringValue == "resp_1")
         #expect(first[0]["input_tokens"]?.intValue == 3165 && first[0]["cache_read_tokens"]?.intValue == 11520) // uncached input

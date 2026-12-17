@@ -90,6 +90,10 @@ import Testing
         let account = try Account()
         defer { account.remove() }
         let ledger = try account.ledger()
+        // The person's words are promised only from a transcript found (cold review L4): an app told a read receipt
+        // would come where the transcript never was (another config folder) waited the whole turn for nothing.
+        _ = ledger.read()
+        #expect(!ledger.readsUserWords)
         let user = { (content: String, extra: String) in
             #"{"parentUuid":"u1","isSidechain":false,"type":"user","message":{"role":"user","content":\#(content)},"uuid":"u-\#(content.count)","timestamp":"2026-11-20T11:26:00.000Z"\#(extra)}"#
                 + "\n"
@@ -112,6 +116,7 @@ import Testing
             to: account.transcript)
         try account.append(user(#""A subagent's task""#, ""), to: account.subagent)
         let read = ledger.read()
+        #expect(ledger.readsUserWords)
         #expect(
             read.messages.map { $0["content"]?.stringValue }
                 == ["Keep it warm.", "Also the knee\nsofter.", "While that runs,\nkeep the air.", "And one in words."])
@@ -128,11 +133,13 @@ import Testing
         let (traces, trace) = Self.trace(account)
         let heard = Heard()
         trace.onUserMessage { words in heard.add(words) }
+        #expect(!trace.hearsUserWords) // its transcript not found yet: no receipt promised
         try account.append(
             #"{"type":"user","message":{"role":"user","content":"Make the knee softer."},"uuid":"u9"}"# + "\n",
             to: account.transcript)
         await trace.pollLedger()
         #expect(heard.words == ["Make the knee softer."])
+        #expect(trace.hearsUserWords)
         traces.close(task: "t1")
 
         let steered = Router.words(of: [["type": "text", "text": "  Make the knee softer. "], ["type": "image"]])
@@ -145,7 +152,6 @@ import Testing
         #expect(Router.readIDs(unread, in: "ok") == ["m-3"])
         // Two steers the engine took in as one message (its whitespace its own): both read.
         #expect(Router.readIDs(unread, in: "Keep the air.\n\nMake  the knee\tsofter.") == ["m-1", "m-2"])
-        #expect(try account.ledger().readsUserWords)
         #expect(Router.words(of: [["type": "image"]]).isEmpty)
     }
 

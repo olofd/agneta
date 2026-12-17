@@ -14,8 +14,8 @@ import Darwin
 import Foundation
 
 final class ClaudeCodeTranscriptLedger: UsageLedger, @unchecked Sendable {
-    /// Its transcript keeps the person's words (`user` lines of text).
-    var readsUserWords: Bool { true }
+    /// Its transcript keeps the person's words (`user` lines of text), once it is found.
+    var readsUserWords: Bool { lock.withLock { folder != nil } }
     let config: URL
     let session: String
     /// The project folder Claude Code names after the session's workspace, tried before the others.
