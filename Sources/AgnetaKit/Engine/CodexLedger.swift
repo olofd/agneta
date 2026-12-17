@@ -9,10 +9,13 @@
 // (EngineFiles), at most `chunk` bytes per read, and a line longer than `maxLine` is dropped.
 import Darwin
 import Foundation
+import os
 
 final class CodexRolloutLedger: UsageLedger, @unchecked Sendable {
-    /// Its rollout keeps the person's words (`response_item` messages of role user), once it is found.
-    var readsUserWords: Bool { lock.withLock { file != nil } }
+    /// Its rollout keeps the person's words (`response_item` messages of role user), once it is found. Asked by the
+    /// router while it answers a steer: a flag of its own, never the read's lock, which a poll holds for a whole read.
+    var readsUserWords: Bool { found.withLock { $0 } }
+    private let found = OSAllocatedUnfairLock(initialState: false)
     let codexHome: URL
     let session: String
     /// Bytes read in one read, and the longest line kept.
@@ -64,7 +67,10 @@ final class CodexRolloutLedger: UsageLedger, @unchecked Sendable {
     private func readNew() -> Data? {
         guard let (sessions, device) = EngineFiles.openRoot(codexHome.appending(path: "sessions")) else { return nil }
         defer { close(sessions) }
-        if file == nil { file = locate(sessions, device: device) }
+        if file == nil {
+            file = locate(sessions, device: device)
+            if file != nil { found.withLock { $0 = true } }
+        }
         guard let file else { return nil }
         var folder = dup(sessions)
         for name in file.folders {

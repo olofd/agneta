@@ -160,7 +160,8 @@ extension Router {
     func toolEnded(_ id: String, _ call: String) {
         runningTurns[id]?.openTools.remove(call)
         guard var stopping = runningTurns[id]?.stopAfterTools, stopping.calls.remove(call) != nil else { return }
-        runningTurns[id]?.stopAfterTools = stopping.calls.isEmpty ? nil : stopping
+        // Kept, its calls ended, until its cancel runs: a stop asked again meanwhile joins it, never waits anew.
+        runningTurns[id]?.stopAfterTools = stopping
         guard stopping.calls.isEmpty, let session = sessions[id], let turn = runningTurns[id]?.serial else { return }
         let trace = traces?.session(id)
         Task {

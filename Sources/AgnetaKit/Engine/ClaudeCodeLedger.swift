@@ -12,10 +12,13 @@
 // `maxLine` is dropped. Only lines that can be assistant messages are decoded.
 import Darwin
 import Foundation
+import os
 
 final class ClaudeCodeTranscriptLedger: UsageLedger, @unchecked Sendable {
-    /// Its transcript keeps the person's words (`user` lines of text), once it is found.
-    var readsUserWords: Bool { lock.withLock { folder != nil } }
+    /// Its transcript keeps the person's words (`user` lines of text), once it is found. Asked by the router while
+    /// it answers a steer: a flag of its own, never the read's lock, which a poll holds for a whole read.
+    var readsUserWords: Bool { found.withLock { $0 } }
+    private let found = OSAllocatedUnfairLock(initialState: false)
     let config: URL
     let session: String
     /// The project folder Claude Code names after the session's workspace, tried before the others.
@@ -93,6 +96,7 @@ final class ClaudeCodeTranscriptLedger: UsageLedger, @unchecked Sendable {
             defer { close(fd) }
             if Self.regularSize("\(session).jsonl", in: fd, device: device) != nil {
                 folder = name
+                found.withLock { $0 = true }
                 return name
             }
         }
