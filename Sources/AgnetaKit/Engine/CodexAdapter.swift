@@ -378,6 +378,11 @@ public struct CodexAdapter: EngineAdapter {
             else { return (nil, nil, nil) }
             return (tool, server, nil)
         }
+        // A file change carries no name and no input, only a display title and its diffs: Codex makes every one with
+        // its `apply_patch`.
+        if update["kind"]?.stringValue == "edit", update["rawInput"] == nil, !Traces.editedFiles(in: update).isEmpty {
+            return ("apply_patch", nil, nil)
+        }
         guard
             let name = update["_meta"]?["codex"]?["toolName"]?.stringValue ?? update["name"]?.stringValue
                 ?? update["title"]?.stringValue

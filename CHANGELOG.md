@@ -2,6 +2,12 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
+## Unreleased
+
+**For apps**
+
+- A Codex file change is recorded under its tool's own name (`tool: "apply_patch"`, before its display title, "Editing files"), and a `tool-call` or `tool-input` record whose call carries diffs names the files they change (`files`).
+
 ## 0.14.1 (2026-12-18)
 
 **For apps**
