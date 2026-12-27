@@ -335,6 +335,69 @@ import Testing
         #expect(try environment()["ENABLE_TOOL_SEARCH"] == "false")
     }
 
+    /// No session starts on Claude Code when managed settings that exist on the Mac can't be read: both engines that run
+    /// it may read them, never write them, and an engine that doesn't run it gets nothing.
+    @Test func enginesRunningClaudeCodeReadItsManagedSettings() throws {
+        let root = FileManager.default.temporaryDirectory.appending(
+            path: "agneta-contract-managed-\(UUID().uuidString.prefix(6))", directoryHint: .isDirectory)
+        let subscription = SubscriptionAccount(
+            route: .claudeCode, home: root.appending(path: "account", directoryHint: .isDirectory))
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: subscription.claudeTemp)
+        }
+        let policy = try #require(try policies.first { $0.tools == .appOnly })
+        func launch(_ adapter: any EngineAdapter, _ provider: ProviderSetup) throws -> EngineLaunch {
+            try adapter.launch(
+                EngineLaunchContext(
+                    home: root.appending(path: "engine-\(UUID().uuidString.prefix(6))", directoryHint: .isDirectory),
+                    provider: provider, shell: nil,
+                    session: EngineSessionSpec(policy: policy, servers: [], instructions: nil), loopbackPorts: []))
+        }
+        let goose = GooseAdapter(executable: URL(filePath: "/usr/bin/false"))
+        let claude = ClaudeCodeAdapter(executable: URL(filePath: "/usr/bin/false"), cli: Self.cli)
+        let plan = ProviderSetup(kind: .claudeCode, subscription: subscription)
+        let managed = ClaudeCodeSignIn.managedSettings
+        for launch in [try launch(claude, plan), try launch(goose, plan)] {
+            #expect(launch.readOnly.contains(managed))
+            #expect(!launch.writable.contains(managed))
+            var profile = SandboxProfile(kind: .engine, writable: launch.writable, denied: [], readable: [])
+            profile.readOnly = launch.readOnly
+            let rules = profile.render()
+            #expect(rules.contains(#"(deny file-write* (subpath "/Library/Application Support/ClaudeCode"))"#))
+            let reads = try #require(rules.split(separator: "\n").first { $0.hasPrefix("(deny file-read-data ") })
+            #expect(reads.contains(#"(require-not (subpath "/Library/Application Support/ClaudeCode"))"#))
+        }
+        #expect(!(try launch(goose, ProviderSetup(kind: .openAI, apiKey: "k")).readOnly.contains(managed)))
+    }
+
+    /// What `readOnly` means to macOS itself, on a folder given no other way: read, never written.
+    @Test func aReadOnlyFolderIsReadAndNeverWritten() throws {
+        let folder = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory).appending(
+            path: ".agneta-readonly-\(UUID().uuidString.prefix(6))", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let settings = folder.appending(path: "settings.json")
+        try Data("{}".utf8).write(to: settings)
+        func run(_ program: String, _ file: URL, readOnly: [URL]) throws -> Int32 {
+            var profile = SandboxProfile(kind: .engine, writable: [], denied: [], readable: [])
+            profile.readOnly = readOnly
+            let process = Process()
+            process.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
+            process.arguments = ["-p", profile.render(), program, file.path(percentEncoded: false)]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus
+        }
+        #expect(try run("/bin/cat", settings, readOnly: []) != 0)
+        #expect(try run("/bin/cat", settings, readOnly: [folder]) == 0)
+        let planted = folder.appending(path: "planted")
+        #expect(try run("/usr/bin/touch", planted, readOnly: [folder]) != 0)
+        #expect(!FileManager.default.fileExists(atPath: planted.path(percentEncoded: false)))
+    }
+
     /// Policies narrowed by `builtins`, at every tools level, contained and with developer access.
     func narrowed(_ builtins: [BuiltinGroup], tools: String = "workspace", developer: Bool = false) throws
         -> SessionPolicy

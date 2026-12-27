@@ -113,6 +113,7 @@ if let ports = options.confine {
                         path: "Library/Keychains", directoryHint: .isDirectory)
                 ] : []),
         loopbackPorts: ports, remotePorts: [443])
+    if options.env["CLAUDE_CONFIG_DIR"] != nil { profile.readOnly = [ClaudeCodeSignIn.managedSettings] }
     if let broker { profile.unixSockets = [URL(filePath: broker.socketPath)] }
     let file = launch.home.appending(path: "engine.sb")
     try profile.render().write(to: file, atomically: true, encoding: .utf8)

@@ -2,6 +2,12 @@
 
 Notable changes to Agneta, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0, the app protocol may change between minor versions, and each change says how.
 
+## Unreleased
+
+**For you**
+
+- Tasks on a Claude account run again on a Mac with managed settings for Claude Code in `/Library/Application Support/ClaudeCode` (put there by an organization, or by an app's installer). Agneta's sandbox hid them, and a session doesn't start when they can't be read. The engines that run Claude Code may now read that folder, never write it, and the settings apply to Agneta's sessions too.
+
 ## 0.14.1 (2026-12-18)
 
 **For apps**

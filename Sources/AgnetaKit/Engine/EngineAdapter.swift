@@ -141,7 +141,8 @@ public struct EngineLaunch: Sendable {
     /// Folders the engine may not read or write, and parts of them it may (a session's own share of an account folder).
     public var denied: [URL] = []
     public var exceptions: [URL] = []
-    /// Never written, though inside a writable folder: files a shell would read on start (an engine home's dotfiles).
+    /// Readable, never written, even inside a writable folder: files a shell would read on start (an engine home's
+    /// dotfiles), and Claude Code's managed settings.
     public var readOnly: [URL] = []
     /// Folders the session's shell commands, run by Agneta's broker, write besides the policy's: an engine's own
     /// bookkeeping that its commands keep (Claude Code's current-folder file and background output).

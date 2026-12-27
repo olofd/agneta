@@ -113,6 +113,7 @@ public struct ClaudeCodeAdapter: EngineAdapter {
         // Settings Claude Code reads when Agneta runs it outside any sandbox (sign-in, its status, sign-out): a helper
         // command or environment there would run as the user. Never written by its engines; cleared before those runs.
         launch.readOnly += ClaudeCodeSignIn.trustedSettings.map { config.appending(path: $0) }
+        launch.readOnly.append(ClaudeCodeSignIn.managedSettings)
         return launch
     }
 

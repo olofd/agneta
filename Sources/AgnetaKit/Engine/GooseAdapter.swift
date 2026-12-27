@@ -67,6 +67,8 @@ public struct GooseAdapter: EngineAdapter {
             executable: executable, arguments: [], environment: launch.environment(),
             writable: writable, readable: readable, stateRoot: launch.gooseRoot)
         engine.programs = programs
+        // On a Claude plan Goose runs Claude Code, which reads them as it does on its own.
+        if setup.subscription?.route == .claudeCode { engine.readOnly.append(ClaudeCodeSignIn.managedSettings) }
         return engine
     }
 

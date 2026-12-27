@@ -386,6 +386,13 @@ public struct ClaudeCodeSignIn: Sendable {
         "hooks"
     ]
 
+    /// Where an administrator, or an installer the user let in, manages Claude Code on this Mac: root's folder, which
+    /// no session may write. `claude-agent-acp` refuses to start a session when Claude Code had to skip settings it
+    /// couldn't read, so the engines that run Claude Code may read it. This opens nothing those settings point to
+    /// elsewhere (a plugin's own folder).
+    public static let managedSettings = URL(
+        filePath: "/Library/Application Support/ClaudeCode", directoryHint: .isDirectory)
+
     public static func linkKeychains(into home: URL) throws {
         // A real folder first: an engine may have replaced its home's Library with a link, and removing the old
         // Keychains link through it would delete wherever that points.
