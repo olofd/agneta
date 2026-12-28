@@ -62,8 +62,8 @@ Every line has these fields:
 | `init` | model, config options, MCP servers, the engine's extension results, engine name and version |
 | `prompt` | `n`, the full prompt |
 | `text-delta`, `thinking-delta` | message id, delta |
-| `tool-call` | `call` (task-scoped id, `c1`, `c2`, …), `engineCall`, `tool` and `extension` (the tool's own name and the server it came from), `message` (the model response id, when known), `name` (the engine's title, which may carry arguments), `toolKind`, full `input`, `tStart` |
-| `tool-input` | `call`, and input or name that arrived after the first sighting (ACP updates are upserts) |
+| `tool-call` | `call` (task-scoped id, `c1`, `c2`, …), `engineCall`, `tool` and `extension` (the tool's own name and the server it came from), `message` (the model response id, when known), `name` (the engine's title, which may carry arguments), `toolKind`, `files` (those its diffs change, when it carries any), full `input`, `tStart` |
+| `tool-input` | `call`, and input, name or `files` that arrived after the first sighting (ACP updates are upserts) |
 | `tool-result` | `call`, status, `isError`, full `content` and `rawOutput`, `tEnd`, `ms`, `bytes`, `estTokens` |
 | `model-call` | `n` (per task), model, input, output, cacheRead, cacheWrite, cost, `costKind` (`estimated` or `plan-equivalent`), `costSource`, compaction, `outputPartial` (Claude Code: `false` when the output count is final, `true` when it's the stream's opening count), `basis` (`engine-ledger`; on Claude Code `engine-transcript`, or `engine-stream` when the transcript didn't give the call in time or isn't there; [ENGINES.md](ENGINES.md#claude-code)), `taskCost` (the task's known cost so far) |
 | `usage` | Context `size` and `used`, **marked cumulative**, with the engine's cost when it sends one |

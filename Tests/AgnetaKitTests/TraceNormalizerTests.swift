@@ -86,6 +86,36 @@ import Testing
         #expect(records.allSatisfy { $0["type"]?.stringValue == "event" ? $0["turn"]?.intValue == 1 : true })
     }
 
+    /// codex-acp's file change: a display title, no input, and one diff per hunk. The record names Codex's own
+    /// tool and the files, so a reader needn't guess what "Editing files" was.
+    @Test func aCodexFileChangeNamesItsToolAndItsFiles() throws {
+        let folder = try scratch()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let traces = Traces(folder: folder)
+        let session = traces.open(task: "t", lease: "acct/x", engineSession: "e1")
+        let none = URL(filePath: "/usr/bin/false")
+        session.identify(
+            with: CodexAdapter(node: none, script: none, cli: InstalledCLI(path: none, version: "0.167.0", source: "path")))
+        func diff(_ path: String) -> JSONValue {
+            ["type": "diff", "path": .string(path), "oldText": "a", "newText": "b", "_meta": ["kind": "update"]]
+        }
+        session.update([
+            "sessionUpdate": "tool_call", "toolCallId": "exec-1", "title": "Editing files", "kind": "edit",
+            "status": "in_progress", "content": [diff("/w/a.rs"), diff("/w/a.rs"), diff("/w/b.rs")]
+        ])
+        // Words in a title never name a tool: an edit without diffs keeps what it had.
+        session.update([
+            "sessionUpdate": "tool_call", "toolCallId": "exec-2", "title": "Editing files", "kind": "edit",
+            "status": "in_progress"
+        ])
+        traces.close(task: "t")
+        let calls = events(try read(traces, "t"), "tool-call")
+        #expect(calls.map { $0["tool"]?.stringValue } == ["apply_patch", "Editing files"])
+        #expect(calls.first?["name"]?.stringValue == "Editing files")
+        #expect(calls.first?["files"] == ["/w/a.rs", "/w/b.rs"])
+        #expect(calls.last?["files"] == .null)
+    }
+
     @Test func framesAreAttributedBySessionOrByTheRequestTheyAnswer() throws {
         let folder = try scratch()
         defer { try? FileManager.default.removeItem(at: folder) }

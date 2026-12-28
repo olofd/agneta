@@ -7,6 +7,16 @@ import Foundation
 import GRDB
 
 public final class Traces: @unchecked Sendable {
+    /// The files a tool call's diffs change (ACP `diff` content), each once, in their order.
+    static func editedFiles(in update: JSONValue) -> [String] {
+        guard case .array(let content)? = update["content"] else { return [] }
+        var seen: Set<String> = []
+        return content.compactMap { part in
+            guard part["type"]?.stringValue == "diff", let path = part["path"]?.stringValue else { return nil }
+            return seen.insert(path).inserted ? path : nil
+        }
+    }
+
     public let folder: URL
     public let mask = SecretMask()
     private let limits: TraceWriter.Limits
@@ -375,6 +385,7 @@ public final class TraceSession: @unchecked Sendable {
     private func toolCall(_ update: JSONValue, at now: ContinuousClock.Instant) {
         guard let engineID = update["toolCallId"]?.stringValue else { return }
         let status = update["status"]?.stringValue
+        let files = Traces.editedFiles(in: update)
         let (entry, isNew): ((call: String, started: ContinuousClock.Instant, name: String?), Bool) = lock.withLock {
             if let known = calls[engineID] { return (known, false) }
             nextCall += 1
@@ -393,16 +404,17 @@ public final class TraceSession: @unchecked Sendable {
                     "tool": identity.tool.map(JSONValue.string) ?? .null,
                     "extension": identity.server.map(JSONValue.string) ?? .null,
                     "message": identity.message.map(JSONValue.string) ?? .null, "name": update["title"] ?? .null,
-                    "toolKind": update["kind"] ?? .null,
+                    "toolKind": update["kind"] ?? .null, "files": files.isEmpty ? .null : .array(files.map(JSONValue.string)),
                     "input": update["rawInput"] ?? .null, "tStart": .string(TraceWriter.timestamp(Date()))
                 ])
-        } else if update["rawInput"] != nil || update["title"] != nil,
+        } else if update["rawInput"] != nil || update["title"] != nil || !files.isEmpty,
             status == nil || status == "pending" || status == "in_progress"
         {
             // ACP updates are upserts: the input or title can arrive after the first sighting.
             var fields: [String: JSONValue] = ["kind": "tool-input", "call": .string(entry.call)]
             if let input = update["rawInput"] { fields["input"] = input }
             if let title = update["title"] { fields["name"] = title }
+            if !files.isEmpty { fields["files"] = .array(files.map(JSONValue.string)) }
             writer.record("event", fields)
         }
         guard status == "completed" || status == "failed" else { return }
