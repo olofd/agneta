@@ -10,7 +10,7 @@ Notable changes to Agneta, newest first. Versions follow [semantic versioning](h
 
 **For apps**
 
-- A Codex file change is recorded under its tool's own name (`tool: "apply_patch"`, before its display title, "Editing files"), and a `tool-call` or `tool-input` record whose call carries diffs names the files they change (`files`).
+- A Codex file change that carries its diffs is recorded under its tool's own name (`tool: "apply_patch"`, before its display title, "Editing files"), and a `tool-call` or `tool-input` record whose call carries diffs names the files they change (`files`).
 
 ## 0.14.1 (2026-12-18)
 

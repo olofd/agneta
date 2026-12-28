@@ -404,7 +404,8 @@ public final class TraceSession: @unchecked Sendable {
                     "tool": identity.tool.map(JSONValue.string) ?? .null,
                     "extension": identity.server.map(JSONValue.string) ?? .null,
                     "message": identity.message.map(JSONValue.string) ?? .null, "name": update["title"] ?? .null,
-                    "toolKind": update["kind"] ?? .null, "files": files.isEmpty ? .null : .array(files.map(JSONValue.string)),
+                    "toolKind": update["kind"] ?? .null,
+                    "files": files.isEmpty ? .null : .array(files.map(JSONValue.string)),
                     "input": update["rawInput"] ?? .null, "tStart": .string(TraceWriter.timestamp(Date()))
                 ])
         } else if update["rawInput"] != nil || update["title"] != nil || !files.isEmpty,

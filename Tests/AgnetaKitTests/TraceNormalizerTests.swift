@@ -95,7 +95,8 @@ import Testing
         let session = traces.open(task: "t", lease: "acct/x", engineSession: "e1")
         let none = URL(filePath: "/usr/bin/false")
         session.identify(
-            with: CodexAdapter(node: none, script: none, cli: InstalledCLI(path: none, version: "0.167.0", source: "path")))
+            with: CodexAdapter(
+                node: none, script: none, cli: InstalledCLI(path: none, version: "0.167.0", source: "path")))
         func diff(_ path: String) -> JSONValue {
             ["type": "diff", "path": .string(path), "oldText": "a", "newText": "b", "_meta": ["kind": "update"]]
         }
@@ -108,12 +109,28 @@ import Testing
             "sessionUpdate": "tool_call", "toolCallId": "exec-2", "title": "Editing files", "kind": "edit",
             "status": "in_progress"
         ])
+        // The diffs can come after the call; and a name the adapter sends is the one recorded.
+        session.update([
+            "sessionUpdate": "tool_call_update", "toolCallId": "exec-2", "status": "in_progress",
+            "content": [diff("/w/c.rs")]
+        ])
+        session.update([
+            "sessionUpdate": "tool_call", "toolCallId": "exec-3", "title": "Editing files", "kind": "edit",
+            "status": "in_progress", "content": [diff("/w/d.rs")], "_meta": ["codex": ["toolName": "other_edit"]]
+        ])
         traces.close(task: "t")
-        let calls = events(try read(traces, "t"), "tool-call")
-        #expect(calls.map { $0["tool"]?.stringValue } == ["apply_patch", "Editing files"])
+        let records = try read(traces, "t")
+        let calls = events(records, "tool-call")
+        #expect(calls.map { $0["tool"]?.stringValue } == ["apply_patch", "Editing files", "other_edit"])
+        let late = try #require(events(records, "tool-input").first)
+        #expect(late["files"] == ["/w/c.rs"])
+        // An export without content names no file.
+        var shared = ""
+        TraceJSON.encode(TraceRedactor().redact(late), into: &shared)
+        #expect(!shared.contains("c.rs"))
         #expect(calls.first?["name"]?.stringValue == "Editing files")
         #expect(calls.first?["files"] == ["/w/a.rs", "/w/b.rs"])
-        #expect(calls.last?["files"] == .null)
+        #expect(calls[1]["files"] == .null)
     }
 
     @Test func framesAreAttributedBySessionOrByTheRequestTheyAnswer() throws {
