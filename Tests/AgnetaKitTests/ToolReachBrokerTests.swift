@@ -4,6 +4,7 @@
 // session, the app hears its session stopped with `stoppedBy: "reach"` and why.
 import Foundation
 import Testing
+import os
 
 @testable import AgnetaKit
 
@@ -94,6 +95,8 @@ extension ToolBrokerTests {
             app: ToolReach.App(team: nil, processes: [me]), name: "Example", endpoints: [own.endpoint])
         let profile = SandboxProfile(kind: .tool, writable: [workspace], denied: [], loopbackPorts: [own.port]).render()
         let lost = LostReach()
+        // Held while the port changes hands: asked in between, the watch rightly finds that nothing listens there.
+        let changingHands = OSAllocatedUnfairLock(initialState: false)
         let broker = ToolBroker(
             socketPath: root.appending(path: "b.sock").path(percentEncoded: false),
             holder: Self.shell.path(percentEncoded: false),
@@ -102,8 +105,12 @@ extension ToolBrokerTests {
                 return .init(
                     profile: profile, environment: ["PATH": "/usr/bin:/bin"],
                     reach: {
-                        ToolReach.lost(check, lookup: .system, retry: .milliseconds(50)).map {
-                            ToolReach.reason($0.0, $0.1, app: "Example")
+                        changingHands.withLock { changing in
+                            changing
+                                ? nil
+                                : ToolReach.lost(check, lookup: .system, retry: .milliseconds(50)).map {
+                                    ToolReach.reason($0.0, $0.1, app: "Example")
+                                }
                         }
                     })
             }, lost: lost.add, watchEvery: .milliseconds(200))
@@ -114,11 +121,15 @@ extension ToolBrokerTests {
         try await Task.sleep(for: .milliseconds(600))
         #expect(broker.runningCommands(token: "t0ken") == 1 && lost.all.isEmpty)
 
+        changingHands.withLock { $0 = true }
         own.stop()
         let other = try await ReachListener.nc(port: own.port, unrelated: true)
         defer { other.stop() }
+        changingHands.withLock { $0 = false }
         for _ in 0..<100 where lost.all.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
-        #expect(lost.all.first?.reason.contains("port \(own.port) is served by another program now") == true)
+        #expect(
+            lost.all.first?.reason.contains("port \(own.port) is served by another program now") == true,
+            "\(lost.all)")
         #expect(broker.runningCommands(token: "t0ken") == 0)
     }
 }
